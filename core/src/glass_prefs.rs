@@ -198,16 +198,6 @@ impl GlassPrefs {
     }
 }
 
-/// Lo que enseña un deslizador: el porcentaje sobre el de serie, o sobre
-/// el máximo si el de serie es 0.
-pub fn shown_percent(value: f32, serie: f32, range: Range) -> u32 {
-    let of = if serie > 0.0 { serie } else { range.max };
-    if of <= 0.0 {
-        return 0;
-    }
-    (value / of * 100.0).round().max(0.0) as u32
-}
-
 /// Lo mínimo entre dos copias de la pantalla, en ms (D134), según la
 /// fluidez, si el notch está abierto o moviéndose y la frecuencia del
 /// monitor (0 si no se sabe).
@@ -390,14 +380,6 @@ mod tests {
         assert_eq!(pace_ms(Fluency::Max, true, 144), 6);
         assert_eq!(pace_ms(Fluency::Max, false, 0), 16, "sin saber la frecuencia, 60 Hz");
         assert_eq!(pace_ms(Fluency::Max, false, 500), 4, "tope de 240 Hz");
-    }
-
-    #[test]
-    fn percent_shown() {
-        assert_eq!(shown_percent(1.0, 1.0, BLUR), 100);
-        assert_eq!(shown_percent(0.5, 1.0, BLUR), 50);
-        assert_eq!(shown_percent(0.0, 0.0, LENS), 0);
-        assert_eq!(shown_percent(LENS.max, 0.0, LENS), 100);
     }
 
     #[test]

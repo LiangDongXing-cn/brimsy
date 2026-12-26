@@ -65,6 +65,7 @@ pub mod spring;
 pub mod start;
 pub mod step_aside;
 pub mod store;
+pub mod style_presets;
 pub mod svgpath;
 pub mod sweep;
 pub mod swipe;

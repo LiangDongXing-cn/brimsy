@@ -8,6 +8,7 @@ use crate::agent::{own_key, visible, Who};
 use crate::agent_hooks::Helper;
 use crate::glass_prefs::GlassPrefs;
 use crate::panels::{BackArrow, KeepPlace, NoteTime, PullPick, RadioColors, WayUp};
+use crate::style_presets::SolidPrefs;
 use crate::todo::{lenient, lenient_list};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,29 @@ fn or_glass<'de, D: serde::Deserializer<'de>, const LIQUID: bool>(d: D) -> Resul
     let v = serde_json::Value::deserialize(d)?;
     let style = if LIQUID { Style::Liquid } else { Style::Frost };
     Ok(GlassPrefs::from_value(&v, style))
+}
+
+/// Lo de un estilo sin cristal: un campo que falta o no se entiende, el suyo de serie.
+fn solid_or(v: serde_json::Value, style: Style) -> SolidPrefs {
+    let d = SolidPrefs::defaults(style);
+    let num = |key: &str, serie: f32| v.get(key).and_then(|n| n.as_f64()).map_or(serie, |n| n as f32);
+    SolidPrefs {
+        opacity: num("opacity", d.opacity),
+        grey: num("grey", d.grey),
+        edge: num("edge", d.edge),
+    }
+}
+
+fn or_classic<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SolidPrefs, D::Error> {
+    Ok(solid_or(serde_json::Value::deserialize(d)?, Style::Classic))
+}
+
+fn or_smoke<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SolidPrefs, D::Error> {
+    Ok(solid_or(serde_json::Value::deserialize(d)?, Style::Smoke))
+}
+
+fn or_light<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SolidPrefs, D::Error> {
+    Ok(solid_or(serde_json::Value::deserialize(d)?, Style::Light))
 }
 
 /// Como `lenient`, pero un valor que no se puede leer toma el de serie de ese
@@ -437,7 +461,7 @@ impl BatteryStyle {
 }
 
 /// El estilo del notch (spec de ajustes, 7; los pinta el plan C).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Style {
     #[default]
     Classic,
@@ -1207,6 +1231,13 @@ pub struct Settings {
     pub frost_glass: GlassPrefs,
     #[serde(deserialize_with = "or_glass::<_, true>")]
     pub liquid_glass: GlassPrefs,
+    /// Los de los estilos sin cristal.
+    #[serde(deserialize_with = "or_classic")]
+    pub classic_look: SolidPrefs,
+    #[serde(deserialize_with = "or_smoke")]
+    pub smoke_look: SolidPrefs,
+    #[serde(deserialize_with = "or_light")]
+    pub light_look: SolidPrefs,
     /// La batería de los dispositivos inalámbricos (v6).
     #[serde(deserialize_with = "lenient")]
     pub devices: DeviceSettings,
@@ -1299,6 +1330,9 @@ impl Default for Settings {
             style: Style::Classic,
             frost_glass: GlassPrefs::defaults(Style::Frost),
             liquid_glass: GlassPrefs::defaults(Style::Liquid),
+            classic_look: SolidPrefs::defaults(Style::Classic),
+            smoke_look: SolidPrefs::defaults(Style::Smoke),
+            light_look: SolidPrefs::defaults(Style::Light),
             devices: DeviceSettings::default(),
             keep_clipboard: false,
             clip_images: true,
@@ -1417,6 +1451,31 @@ impl Settings {
         }
     }
 
+    /// Los de un estilo sin cristal.
+    pub fn solid_prefs(&self, style: Style) -> Option<&SolidPrefs> {
+        match style {
+            Style::Classic => Some(&self.classic_look),
+            Style::Smoke => Some(&self.smoke_look),
+            Style::Light => Some(&self.light_look),
+            Style::Frost | Style::Liquid => None,
+        }
+    }
+
+    pub fn solid_prefs_mut(&mut self, style: Style) -> Option<&mut SolidPrefs> {
+        match style {
+            Style::Classic => Some(&mut self.classic_look),
+            Style::Smoke => Some(&mut self.smoke_look),
+            Style::Light => Some(&mut self.light_look),
+            Style::Frost | Style::Liquid => None,
+        }
+    }
+
+    /// Un estilo de cristal que no puede verse: el notch sale en las capturas,
+    /// y el cristal se copiaría a sí mismo (D118).
+    pub fn glass_paused(&self) -> bool {
+        self.style.is_glass() && !self.hide_in_capture
+    }
+
     /// El archivo lo escribió una versión más nueva de la app: se puede leer
     /// (serde ignora lo que no conoce) pero no debe sobrescribirse.
     pub fn from_a_newer_version(&self) -> bool {
@@ -1501,6 +1560,9 @@ impl Settings {
         self.settings_version = SETTINGS_VERSION;
         self.frost_glass = self.frost_glass.clamped(Style::Frost);
         self.liquid_glass = self.liquid_glass.clamped(Style::Liquid);
+        self.classic_look = self.classic_look.clamped(Style::Classic);
+        self.smoke_look = self.smoke_look.clamped(Style::Smoke);
+        self.light_look = self.light_look.clamped(Style::Light);
         self.scale = if self.scale.is_finite() {
             self.scale.clamp(SCALE_MIN, SCALE_MAX)
         } else {
@@ -1782,6 +1844,29 @@ b	c"
         let json = serde_json::to_string(&s).unwrap();
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.liquid_glass.blur, 2.0, "se guarda y se vuelve a leer");
+    }
+
+    #[test]
+    fn each_plain_style_keeps_its_own_look() {
+        let s: Settings = serde_json::from_str(r#"{"smoke_look":{"opacity":0.1,"edge":"x"},"light_look":7}"#).unwrap();
+        let s = s.sanitized();
+        assert_eq!(s.smoke_look.opacity, crate::style_presets::OPACITY.min);
+        assert_eq!(s.smoke_look.edge, 1.0);
+        assert_eq!(s.light_look, SolidPrefs::defaults(Style::Light));
+        assert_eq!(s.classic_look, SolidPrefs::defaults(Style::Classic));
+        for style in [Style::Classic, Style::Smoke, Style::Frost, Style::Liquid, Style::Light] {
+            assert!(s.solid_prefs(style).is_some() != s.glass_prefs(style).is_some());
+        }
+    }
+
+    #[test]
+    fn glass_is_paused_only_while_the_notch_is_in_captures() {
+        let mut s = Settings::default();
+        assert!(!s.glass_paused());
+        s.choose_style(Style::Frost);
+        assert!(!s.glass_paused());
+        s.hide_in_capture = false;
+        assert!(s.glass_paused());
     }
 
     #[test]

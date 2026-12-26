@@ -117,6 +117,13 @@ pub const ICON_STEP: f32 = 18.0 + 16.0;
 const TOLD_UP: f32 = 8.0;
 const TOLD_PAD: f32 = 14.0;
 
+/// Lo movido a mano de un estilo.
+#[derive(Clone, Copy)]
+pub enum Own {
+    Glass(notchi_core::glass_prefs::GlassPrefs),
+    Solid(notchi_core::style_presets::SolidPrefs),
+}
+
 #[derive(Default)]
 pub struct Ctl {
     /// Las filas que se dibujan ahora no hacen nada (`enable`).
@@ -164,6 +171,11 @@ pub struct Ctl {
     pub taken: Vec<notchi_core::shortcuts::Action>,
     /// Las explicaciones desplegadas.
     told: std::collections::HashSet<WidgetId>,
+    /// Lo que mide desplegada cada fila que guarda otras.
+    folds: HashMap<WidgetId, f32>,
+    /// Lo que el usuario tenía a su gusto en cada estilo antes de probar una
+    /// combinación, mientras la ventana siga abierta.
+    pub own: HashMap<notchi_core::settings::Style, Own>,
     /// La sección que se dibuja: la misma explicación puede salir en dos de
     /// una página, y cada una se despliega por su cuenta.
     pub place: u64,
@@ -380,6 +392,43 @@ impl Ctl {
     /// Pliega todas las explicaciones.
     pub fn fold_all(&mut self) {
         self.told.clear();
+    }
+
+    /// Despliega la fila `id` (el buscador lleva a algo de dentro).
+    pub fn unfold(&mut self, id: WidgetId) {
+        self.told.insert(id);
+    }
+
+    /// La cabeza de una fila que guarda otras: un clic la abre o la cierra.
+    /// Devuelve cuánto se ha desplegado (0 a 1).
+    pub fn fold_head(&mut self, ui: &mut Ui, id: WidgetId, r: Rect, title: &str, sub: &str) -> f32 {
+        let c = self.c();
+        let resp = ui.interact(id, r, CursorKind::Hand);
+        let (_, key) = self.focus(r, notchi_core::settings_layout::CARD_R);
+        if (resp.clicked || key == Some(CtlKey::Activate)) && !self.told.remove(&id) {
+            self.told.insert(id);
+        }
+        let open = self.slide(ui, id, if self.told.contains(&id) { 1.0 } else { 0.0 });
+        if resp.hovered {
+            ui.c.fill_rrect(r, notchi_core::settings_layout::CARD_R, c.hover);
+        }
+        row(ui, r, None, title, Some(sub), 40.0, c);
+        chevron(
+            ui,
+            Point::new(r.right() - 26.0, r.center().y),
+            open,
+            if resp.hovered { c.text } else { c.text2 },
+        );
+        open
+    }
+
+    pub fn fold_height(&self, id: WidgetId) -> f32 {
+        self.folds.get(&id).copied().unwrap_or(0.0)
+    }
+
+    /// Apunta lo que mide; `true` si no era lo que se sabía.
+    pub fn set_fold_height(&mut self, id: WidgetId, h: f32) -> bool {
+        self.folds.insert(id, h) != Some(h)
     }
 
     /// Las filas `heads` (seguidas, de arriba abajo), con lo que hay que

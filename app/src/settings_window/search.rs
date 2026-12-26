@@ -31,20 +31,40 @@ struct Noted {
     title: String,
     detail: String,
     rect: Rect,
+    fold: Option<WidgetId>,
 }
 
 thread_local! {
     static NOTED: RefCell<Option<Vec<Noted>>> = const { RefCell::new(None) };
+    /// La fila plegada de la que se dibuja lo de dentro, y dónde está.
+    static INSIDE: std::cell::Cell<Option<(WidgetId, Rect)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Si se está buscando: las filas plegadas también se dibujan, para apuntarlas.
+pub fn looking() -> bool {
+    NOTED.with_borrow(Option::is_some)
+}
+
+/// Dibuja lo de dentro de la fila `fold`: lo que se encuentre lleva a ella.
+pub fn inside(fold: WidgetId, head: Rect, body: impl FnOnce()) {
+    INSIDE.set(Some((fold, head)));
+    body();
+    INSIDE.set(None);
 }
 
 /// Una fila (o un rótulo) que se está dibujando. Solo se apunta al buscar.
 pub fn note(title: &str, detail: Option<&str>, rect: Rect) {
+    let (fold, rect) = match INSIDE.get() {
+        Some((id, head)) => (Some(id), head),
+        None => (None, rect),
+    };
     NOTED.with_borrow_mut(|n| {
         if let Some(n) = n {
             n.push(Noted {
                 title: title.to_string(),
                 detail: detail.unwrap_or_default().to_string(),
                 rect,
+                fold,
             });
         }
     });
@@ -55,6 +75,7 @@ struct Found {
     section: Section,
     title: String,
     rect: Rect,
+    fold: Option<WidgetId>,
     content_h: f32,
 }
 
@@ -70,6 +91,8 @@ pub struct Page<'a> {
 pub struct Jump {
     pub section: Section,
     pub scroll: f32,
+    /// La fila que hay que desplegar para verlo.
+    pub fold: Option<WidgetId>,
 }
 
 #[derive(Default)]
@@ -191,6 +214,7 @@ impl Search {
         Some(Jump {
             section,
             scroll: clamp_scroll(f.rect.y - page.size.1 * 0.3, f.content_h, page.size.1),
+            fold: f.fold,
         })
     }
 
@@ -252,6 +276,7 @@ impl Search {
                 title: section.title().to_string(),
                 detail: String::new(),
                 rect: Rect::new(area.x, 0.0, 0.0, 0.0),
+                fold: None,
             };
             let from = found.len();
             for n in std::iter::once(whole).chain(noted) {
@@ -261,13 +286,14 @@ impl Search {
                 if found[from..].iter().any(|(_, f): &(u32, Found)| f.title == n.title) {
                     continue;
                 }
-                let (title, rect) = (n.title, n.rect);
+                let (title, rect, fold) = (n.title, n.rect, n.fold);
                 found.push((
                     rank,
                     Found {
                         section,
                         title,
                         rect,
+                        fold,
                         content_h,
                     },
                 ));

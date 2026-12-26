@@ -18,7 +18,16 @@ fn keys(s: Section) -> &'static [&'static str] {
         Section::General => &["hover", "hover_close", "keep_place", "lift_on_hover", "right_click", "aside"],
         Section::Shortcuts => &["shortcuts"],
         Section::Display => &["monitor"],
-        Section::Appearance => &["style", "frost_glass", "liquid_glass", "follow_rusty_skin", "follow_rusty_alone"],
+        Section::Appearance => &[
+            "style",
+            "frost_glass",
+            "liquid_glass",
+            "classic_look",
+            "smoke_look",
+            "light_look",
+            "follow_rusty_skin",
+            "follow_rusty_alone",
+        ],
         Section::Shape => &["scale", "notch_width", "minimal", "closed_battery", "battery_style"],
         Section::Taskbar => &[
             "taskbar_row",

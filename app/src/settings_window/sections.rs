@@ -13,10 +13,10 @@ use notchi_core::t;
 mod about;
 mod agents;
 mod general;
-mod glass_controls;
 mod news;
 pub mod reset;
 pub mod shortcuts;
+mod style_controls;
 mod taskbar;
 mod updates;
 use crate::gfx::{TextStyle, Weight};
@@ -152,6 +152,50 @@ impl Panel {
         self.y = r.bottom() + CARD_GAP;
         self.after_card = true;
         r
+    }
+
+    /// Una fila que se despliega: lo de dentro (`body`) sale debajo, y sigue
+    /// en su sitio al plegarla. El buscador lo encuentra también plegado.
+    fn fold(
+        &mut self,
+        ui: &mut Ui,
+        ctl: &mut Ctl,
+        key: &'static str,
+        title: &str,
+        sub: &str,
+        body: impl FnOnce(&mut Ui, &mut Ctl, &mut Panel),
+    ) {
+        let id = wid(key);
+        let head = self.free_card(ui, ctl, notchi_core::settings_layout::ROW_H2);
+        let open = ctl.fold_head(ui, id, head, title, sub);
+        let mut inner = Panel {
+            x: self.x,
+            w: self.w,
+            y: self.y - CARD_GAP + notchi_core::settings_layout::ROW_GAP,
+            after_card: false,
+        };
+        if super::search::looking() {
+            super::search::inside(id, head, || body(ui, ctl, &mut inner));
+            return;
+        }
+        if open <= 0.0 {
+            return;
+        }
+        let top = inner.y;
+        let shown = ctl.fold_height(id) * open;
+        // Desplegada del todo no se recorta: el anillo del foco sobresale.
+        if open < 1.0 {
+            ui.c.clip(Rect::new(self.x, top, self.w, shown));
+        }
+        body(ui, ctl, &mut inner);
+        if open < 1.0 {
+            ui.c.unclip();
+        }
+        let full = inner.y - top;
+        if ctl.set_fold_height(id, full) {
+            ui.request_anim();
+        }
+        self.y = top + full * open + (self.y - top) * (1.0 - open);
     }
 
     /// El rótulo de un grupo de tarjetas, en seminegrita como los de Rusty
@@ -475,10 +519,10 @@ fn follow_rusty(s: &mut Settings, addon: bool, on: bool) {
 
 fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     styles(ui, ctl, p, s);
-    // Los ajustes del cristal elegido (D133); con la skin de Rusty Files, el
-    // cristal es el suyo y no salen.
+    // Los ajustes del estilo elegido (D133); con la skin de Rusty Files, el
+    // aspecto es el suyo y no salen.
     if !follows_rusty_skin(s) {
-        glass_controls::draw(ui, ctl, p, s);
+        style_controls::draw(ui, ctl, p, s);
     }
 }
 

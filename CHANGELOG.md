@@ -8,6 +8,8 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Any wireless device that connects says so on the notch, with its battery: mice, keyboards and controllers too, not only headphones. Click it for the Devices page. Those with a receiver of their own join in when *Read device battery* is on. Choose all, audio only or off in Settings → Notifications → *Devices*.
 
 ### Better
+- Every style now comes with a few ready-made looks, such as Calm, Clear and Outline, each with a small preview. The sliders moved into Advanced, in one tidy card, and your own mix stays there as Custom while you try the others. Classic, Smoked and Light can be fine-tuned too.
+- Frosted and Liquid tell you when the glass is off because the notch shows in screenshots, with a button to turn it back on. Before, the sliders simply did nothing.
 - The Music page is redrawn: a bigger cover with everything else in one column beside it, and a play button filled with the cover's colour. Black-and-white covers get a white one, so it no longer looks switched off. A new song slides in.
 - Synced lyrics stand still while a line is sung and glide to the next one, instead of creeping up all the time in small jerks. That also asks far less of your PC. Point at a line to see it light up.
 - A mouse you switch from Bluetooth to its own receiver shows up again by itself (receivers of Ajazz, Inphic and others). Brimsy looked once, often before the mouse was there. Switched off, it leaves the Devices page within some ten seconds.

@@ -1013,6 +1013,9 @@ impl SettingsWindow {
                     go = Some((to.section, to.scroll));
                     // El buscador mide las páginas con todo plegado.
                     self.ctl.fold_all();
+                    if let Some(fold) = to.fold {
+                        self.ctl.unfold(fold);
+                    }
                 }
                 let panel = Rect::new(SIDEBAR_W, 0.0, size.0 - SIDEBAR_W, size.1);
                 // Acotada antes de dibujar: si no, una sección que cabe entera

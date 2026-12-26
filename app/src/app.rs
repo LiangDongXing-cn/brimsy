@@ -578,6 +578,8 @@ pub struct App {
     /// Los ajustes del cristal que se arrastran en Ajustes, sin guardar
     /// todavía: el notch se dibuja con ellos (D133).
     glass_preview: Option<GlassPrefs>,
+    /// Lo mismo, con un estilo sin cristal.
+    solid_preview: Option<notchi_core::style_presets::SolidPrefs>,
     /// El último cristal dibujado era claro: tinta oscura, también mientras
     /// está congelado (D133).
     glass_dark_ink: bool,
@@ -763,6 +765,7 @@ impl App {
             early_notes: Vec::new(),
             hushed: Vec::new(),
             glass_preview: None,
+            solid_preview: None,
             glass_dark_ink: false,
             skin: None,
             fullscreen_watch: None,
@@ -2428,7 +2431,7 @@ impl App {
         }
         let look = match &self.skin {
             Some(skin) => skin.look(false),
-            None => *notchi_core::look::look_for(self.style()),
+            None => self.own_look(),
         };
         let accent = self.skin.as_ref().map(|s| Color::hex(s.notch_accent));
         let font = self.skin.as_ref().and_then(|s| s.font.as_deref());
@@ -3249,7 +3252,7 @@ impl App {
         self.gfx.set_look(match &self.skin {
             Some(skin) => skin.look(dark_ink),
             None if dark_ink => notchi_core::look::GLASS_LIGHT,
-            None => *notchi_core::look::look_for(style),
+            None => self.own_look(),
         });
         // Un cambio de lado que espera: un frame cuando venza, no un ritmo.
         if let Some(due) = glass_flip_due {
@@ -3929,6 +3932,16 @@ impl App {
             .unwrap_or_else(|| GlassPrefs::defaults(style))
     }
 
+    /// Cómo pinta el estilo elegido, con lo que se arrastra en Ajustes. El
+    /// cristal, mientras no corre, como el Ahumado de serie.
+    fn own_look(&self) -> notchi_core::look::Look {
+        let style = self.style();
+        match self.solid_preview.as_ref().or_else(|| self.st.settings.solid_prefs(style)) {
+            Some(p) => p.look(style),
+            None => *notchi_core::look::look_for(style),
+        }
+    }
+
     /// El estilo que se pinta: el de Rusty Files si se sigue su skin (D157);
     /// si no, el elegido.
     fn style(&self) -> notchi_core::settings::Style {
@@ -4502,14 +4515,17 @@ impl App {
             let new = win.paint(&settings, clock::mono());
             // Un deslizador del cristal que se arrastra: el notch lo enseña
             // sin guardarlo; al soltarlo, `apply_settings` lo aplica (D133).
-            let preview = win.take_preview().and_then(|s| s.glass_prefs(s.style).copied());
+            let shown = win.take_preview();
+            let preview = shown.as_ref().and_then(|s| s.glass_prefs(s.style).copied());
+            let solid = shown.as_ref().and_then(|s| s.solid_prefs(s.style).copied());
             let recording = win.recording();
             if let Some(new) = new {
                 self.apply_settings(new);
             }
             self.sync_hotkeys(recording);
-            if preview != self.glass_preview {
+            if preview != self.glass_preview || solid != self.solid_preview {
                 self.glass_preview = preview;
+                self.solid_preview = solid;
                 self.request_frame();
             }
             return Some(LRESULT(0));
@@ -4520,7 +4536,7 @@ impl App {
         if close {
             self.settings_win = None;
             pinfo!("settings: closed");
-            if self.glass_preview.take().is_some() {
+            if self.glass_preview.take().is_some() | self.solid_preview.take().is_some() {
                 self.request_frame();
             }
             return Some(LRESULT(0));
@@ -4555,6 +4571,7 @@ impl App {
         let new = new.sanitized();
         // Lo que se arrastraba ya es de verdad (o se soltó): sin vista previa.
         self.glass_preview = None;
+        self.solid_preview = None;
         let old = std::mem::replace(&mut self.st.settings, new.clone());
         if old == new {
             return;
