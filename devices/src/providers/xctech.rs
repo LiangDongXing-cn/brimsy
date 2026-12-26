@@ -4,6 +4,7 @@
 // The frames are documented by aj179-linux (Rockeyxx, MIT) and MouseDock (late-autumn-gif,
 // MIT); on 248A:5C2F the answer without a mouse was seen on a real receiver.
 
+use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::hid_util::{HidDeviceEntry, HidHandle};
@@ -27,6 +28,30 @@ struct Info {
     charging: bool,
     connected: bool,
 }
+
+/// What a receiver says when asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Answer {
+    Mouse(Info),
+    /// It is there, but no mouse is on it: off, asleep or on Bluetooth, which it does not
+    /// tell apart. A mouse that is switched over takes some seconds to arrive.
+    Empty,
+}
+
+/// How many looks in a row a mouse that is still listed on Bluetooth is left out. Just
+/// after it is switched over, the receiver gives 100 % for a few seconds.
+const UNSETTLED_LOOKS: u8 = 3;
+
+/// What was seen at the last look.
+#[derive(Default)]
+struct Memory {
+    /// The receivers, and whether their mouse was there. They say nothing by themselves
+    /// when it comes or goes.
+    receivers: Vec<(HidDeviceEntry, bool)>,
+    unsettled: u8,
+}
+
+static MEMORY: Mutex<Option<Memory>> = Mutex::new(None);
 
 fn speaks_it(dev: &HidDeviceEntry) -> bool {
     let known = (MAKERS.contains(&dev.vid) && dev.pid == RECEIVER)
@@ -62,7 +87,18 @@ fn parse(reply: &[u8]) -> Option<Info> {
     })
 }
 
-fn ask(dev: &HidDeviceEntry) -> Option<Info> {
+fn answer(reply: &[u8]) -> Option<Answer> {
+    let empty = reply.len() >= 16
+        && reply[0] == 0
+        && reply[1] == INFO
+        && reply[3..16].iter().all(|b| *b == 0);
+    if empty {
+        return Some(Answer::Empty);
+    }
+    parse(reply).map(Answer::Mouse)
+}
+
+fn ask(dev: &HidDeviceEntry) -> Option<Answer> {
     let handle = HidHandle::open_rw_overlapped(&dev.path)?;
     handle.flush_queue();
     // The last byte is the sum of the arguments: there are none.
@@ -76,7 +112,7 @@ fn ask(dev: &HidDeviceEntry) -> Option<Info> {
     for _ in 0..4 {
         let len = handle.read_overlapped(&mut reply, 150)?;
         if reply[..len].starts_with(&[0, INFO]) {
-            return parse(&reply[..len]);
+            return answer(&reply[..len]);
         }
     }
     None
@@ -105,19 +141,60 @@ fn on_bluetooth(entries: &[HidDeviceEntry]) -> bool {
 }
 
 pub fn poll(entries: &[HidDeviceEntry]) -> Vec<DeviceBattery> {
-    poll_with(entries, ask)
+    let mut memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+    poll_with(entries, memory.get_or_insert_default(), ask)
+}
+
+/// Whether there is a receiver to keep an eye on, and if so whether each has its mouse.
+pub fn all_here() -> Option<bool> {
+    let memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+    let receivers = &memory.as_ref()?.receivers;
+    (!receivers.is_empty()).then(|| receivers.iter().all(|(_, here)| *here))
+}
+
+/// Asks only the receivers: whether a mouse came or went since the last look.
+pub fn changed() -> bool {
+    let memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+    memory.as_ref().is_some_and(|m| changed_with(m, ask))
+}
+
+fn changed_with(memory: &Memory, mut ask: impl FnMut(&HidDeviceEntry) -> Option<Answer>) -> bool {
+    memory.receivers.iter().any(|(dev, here)| match ask(dev) {
+        Some(Answer::Mouse(info)) => info.connected != *here,
+        Some(Answer::Empty) => *here,
+        None => false,
+    })
 }
 
 fn poll_with(
     entries: &[HidDeviceEntry],
-    mut ask: impl FnMut(&HidDeviceEntry) -> Option<Info>,
+    memory: &mut Memory,
+    mut ask: impl FnMut(&HidDeviceEntry) -> Option<Answer>,
 ) -> Vec<DeviceBattery> {
     let mut out = Vec::new();
+    let before = std::mem::take(&mut memory.receivers);
+    let bluetooth = on_bluetooth(entries);
+    let mut unsettled = false;
     for dev in entries.iter().filter(|d| speaks_it(d)) {
-        let Some(info) = ask(dev) else { continue };
         let cable = dev.pid != RECEIVER;
-        let awake = cable || info.connected;
-        if !awake && on_bluetooth(entries) {
+        let was_here = before.iter().any(|(d, here)| *here && d.path == dev.path);
+        let mut said = ask(dev);
+        // One that was there is asked twice before it is taken for gone.
+        if was_here && !matches!(said, Some(Answer::Mouse(_))) {
+            said = ask(dev);
+        }
+        let info = match said {
+            Some(Answer::Mouse(info)) => Some(info),
+            _ => None,
+        };
+        let awake = cable || info.as_ref().is_some_and(|i| i.connected);
+        let early = awake && !cable && bluetooth && memory.unsettled < UNSETTLED_LOOKS;
+        unsettled |= early;
+        if !cable {
+            memory.receivers.push((dev.clone(), awake && !early));
+        }
+        let Some(info) = info else { continue };
+        if early || (!awake && bluetooth) {
             continue;
         }
         out.push(DeviceBattery {
@@ -143,6 +220,11 @@ fn poll_with(
             history_points: Vec::new(),
             last_seen: Instant::now(),
         });
+    }
+    if unsettled {
+        memory.unsettled += 1;
+    } else if !bluetooth {
+        memory.unsettled = 0;
     }
     out
 }
@@ -181,6 +263,7 @@ mod tests {
         let mut r = [0u8; LEN];
         (r[1], r[2]) = (INFO, 0x02);
         assert_eq!(parse(&r), None);
+        assert_eq!(answer(&r), Some(Answer::Empty));
     }
 
     #[test]
@@ -208,11 +291,59 @@ mod tests {
     #[test]
     fn asleep_keeps_its_place_unless_it_is_on_bluetooth() {
         let receiver = entry(0x248A, 0x5C2F, (0xFF01, 0x10), "mi_02");
-        let asleep = |_: &HidDeviceEntry| parse(&reply(b"M999", 0, 60, 0));
-        let found = poll_with(std::slice::from_ref(&receiver), asleep);
+        let asleep = |_: &HidDeviceEntry| answer(&reply(b"M999", 0, 60, 0));
+        let mut m = Memory::default();
+        let found = poll_with(std::slice::from_ref(&receiver), &mut m, asleep);
         assert_eq!(found[0].status, ChargeStatus::Sleeping);
         assert_eq!((found[0].percent, found[0].name.as_str()), (None, UNNAMED));
         let bluetooth = entry(0x248A, 0x82E0, (1, 2), "hid#{00001812-0000-1000}");
-        assert!(poll_with(&[receiver, bluetooth], asleep).is_empty());
+        assert!(poll_with(&[receiver, bluetooth], &mut m, asleep).is_empty());
+    }
+
+    #[test]
+    fn a_mouse_that_comes_or_goes_is_noticed() {
+        let receiver = entry(0x248A, 0x5C2F, (0xFF01, 0x10), "mi_02");
+        let bluetooth = entry(0x248A, 0x82E0, (1, 2), "hid#{00001812-0000-1000}");
+        let both = [receiver.clone(), bluetooth];
+        let alone = std::slice::from_ref(&receiver);
+        let empty = |_: &HidDeviceEntry| Some(Answer::Empty);
+        let says = |level| move |_: &HidDeviceEntry| answer(&reply(b"C057", 0, level, 1));
+        let mut m = Memory::default();
+        assert!(poll_with(alone, &mut m, empty).is_empty());
+        assert!(!changed_with(&m, empty));
+        assert!(changed_with(&m, says(100)), "it arrives");
+        assert!(
+            poll_with(&both, &mut m, says(100)).is_empty(),
+            "not settled yet"
+        );
+        assert!(changed_with(&m, says(96)), "looked at again");
+        assert_eq!(poll_with(alone, &mut m, says(96))[0].percent, Some(96));
+        assert!(!changed_with(&m, says(95)));
+        assert!(!changed_with(&m, |_| None), "no answer is no news");
+        // One empty answer is not enough; switched off, it goes.
+        let mut first = true;
+        let blip = |d: &HidDeviceEntry| {
+            if std::mem::take(&mut first) {
+                Some(Answer::Empty)
+            } else {
+                says(96)(d)
+            }
+        };
+        assert_eq!(poll_with(alone, &mut m, blip).len(), 1);
+        assert!(changed_with(&m, empty));
+        assert!(poll_with(alone, &mut m, empty).is_empty());
+        assert!(!changed_with(&m, empty));
+    }
+
+    #[test]
+    fn another_mouse_on_bluetooth_does_not_hide_it_for_long() {
+        let receiver = entry(0x248A, 0x5C2F, (0xFF01, 0x10), "mi_02");
+        let other = entry(0x248A, 0x82E0, (1, 2), "hid#{00001812-0000-1000}");
+        let mut m = Memory::default();
+        let says = |_: &HidDeviceEntry| answer(&reply(b"C057", 0, 80, 1));
+        let looks: Vec<usize> = (0..6)
+            .map(|_| poll_with(&[receiver.clone(), other.clone()], &mut m, says).len())
+            .collect();
+        assert_eq!(looks, [0, 0, 0, 1, 1, 1]);
     }
 }

@@ -29,9 +29,29 @@ pub fn wake_round(last_round_s: Option<f64>, now_s: f64) -> f64 {
     last_round_s.map_or(soon, |t| soon.max(t + STALE_AFTER_S))
 }
 
+/// Cada cuánto se mira si llegó o se fue el ratón de un receptor que no lo dice.
+/// Si está (`here`), para que no se quede en la lista apagado. Si falta, a menudo
+/// tras un cambio (al pasarlo de Bluetooth tarda unos segundos), y luego de vez
+/// en cuando. `since_s`: lo que hace del cambio.
+pub fn look_again(here: bool, since_s: f64) -> f64 {
+    match (here, since_s < 30.0) {
+        (true, _) => 10.0,
+        (false, true) => 2.0,
+        (false, false) => 20.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_receiver_is_asked_often_only_at_first() {
+        assert_eq!(look_again(false, 0.0), 2.0);
+        assert_eq!(look_again(false, 29.0), 2.0);
+        assert_eq!(look_again(false, 600.0), 20.0);
+        assert_eq!(look_again(true, 600.0), 10.0);
+    }
 
     #[test]
     fn stale_after_60s() {

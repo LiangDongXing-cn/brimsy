@@ -35,6 +35,17 @@ impl Wireless {
         Self { poller }
     }
 
+    /// Si hay un receptor que no avisa cuando su ratón llega o se va, y si en la
+    /// última ronda cada uno tenía el suyo.
+    pub fn all_here(&self) -> Option<bool> {
+        self.poller.all_here()
+    }
+
+    /// Pregunta solo a esos: `true` si ya merece una ronda.
+    pub fn changed(&mut self) -> bool {
+        self.poller.changed()
+    }
+
     /// Una ronda, sin tocar los dispositivos que ya leyó otro (`done`).
     pub fn round(&mut self, done: &[DeviceReading]) -> Found {
         let leave: HashSet<String> = done.iter().filter_map(|r| r.id.guid()).map(unbraced).collect();

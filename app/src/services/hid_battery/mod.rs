@@ -14,7 +14,7 @@ pub mod table;
 mod wireless;
 
 use crate::events::{AppEvent, EventSink};
-use notchi_core::devices::schedule::{next_round, wake_round, SETTLE_S};
+use notchi_core::devices::schedule::{look_again, next_round, wake_round, SETTLE_S};
 use notchi_core::devices::{DeviceId, DeviceReading, Source};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,6 +170,8 @@ fn run(sink: EventSink, rx: Receiver<Msg>, tx: Sender<Msg>, stop: Arc<AtomicBool
     let mut arrival: Option<f64> = None;
     let mut wake: Option<f64> = None;
     let mut due = true; // la primera ronda, al arrancar
+    let mut changed = secs();
+    let mut look: Option<f64> = None;
     loop {
         if due {
             due = false;
@@ -189,6 +191,7 @@ fn run(sink: EventSink, rx: Receiver<Msg>, tx: Sender<Msg>, stop: Arc<AtomicBool
             readings.extend(rest);
             readings.extend(pads);
             last_round = Some(secs());
+            look = wireless.all_here().map(|here| secs() + look_again(here, secs() - changed));
             for ev in changes(&mut sent, readings) {
                 sink.send(ev);
             }
@@ -200,6 +203,10 @@ fn run(sink: EventSink, rx: Receiver<Msg>, tx: Sender<Msg>, stop: Arc<AtomicBool
             Some(t) => Some(Duration::from_secs_f64((t + SETTLE_S - now).max(0.0))),
             None => plan_wait(now, last_round, any_polled, wake),
         };
+        // Un receptor que no avisa: se le pregunta solo a él, sin una ronda.
+        let first = look.map(|t| Duration::from_secs_f64((t - now).max(0.0)));
+        let looking = first.is_some_and(|f| wait.is_none_or(|w| f < w));
+        let wait = if looking { first } else { wait };
         let msg = match wait {
             Some(d) => rx.recv_timeout(d),
             None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -207,8 +214,18 @@ fn run(sink: EventSink, rx: Receiver<Msg>, tx: Sender<Msg>, stop: Arc<AtomicBool
         match msg {
             Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(Msg::Refresh) => due = true,
-            Ok(Msg::Arrival) => arrival = Some(secs()),
+            Ok(Msg::Arrival) => {
+                changed = secs();
+                arrival = Some(changed);
+            }
             Ok(Msg::Wake) => wake = wake.or_else(|| Some(wake_round(last_round, secs()))),
+            Err(RecvTimeoutError::Timeout) if looking => {
+                due = wireless.changed();
+                if due {
+                    changed = secs();
+                }
+                look = wireless.all_here().map(|here| secs() + look_again(here, secs() - changed));
+            }
             Err(RecvTimeoutError::Timeout) => due = true,
         }
     }

@@ -146,6 +146,17 @@ mod poller {
                 .poll(&hid, self.extra.standard_hid, self.extra.bluetooth);
             devices.into_iter().map(|d| reading(d, &hid)).collect()
         }
+
+        /// Whether there is a receiver that does not tell when its mouse comes or goes,
+        /// and if so whether each had its mouse at the last look.
+        pub fn all_here(&self) -> Option<bool> {
+            crate::providers::xctech::all_here()
+        }
+
+        /// Asks only those receivers, some milliseconds: true when it is worth a look.
+        pub fn changed(&mut self) -> bool {
+            crate::providers::xctech::changed()
+        }
     }
 
     /// `hid:<hash of the container or path>[:slot]`, or another id without a slot.
