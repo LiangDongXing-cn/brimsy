@@ -144,7 +144,11 @@ const PEEK_S: f64 = 20.0;
 /// Lo que dura un aviso del sistema (spec de avisos y HUDs, 5.1; D91).
 const SYSTEM_PEEK_S: f64 = 2.5;
 /// Y el de un ayudante de IA o de otro programa: dos líneas que quizá haya que buscar con la vista.
-const AGENT_PEEK_S: f64 = 6.0;
+const UPDATE_PEEK_S: f64 = 6.0;
+/// Lo que espera el aviso de un programa a que el notch pueda enseñarlo.
+const LATE_NOTE_S: f64 = 600.0;
+/// Los que se recuerdan hasta que Windows los pone en su lista.
+const EARLY_NOTES: usize = 16;
 /// Lo que queda como mínimo al quitar el puntero de encima del aviso.
 const PEEK_LEAVE_S: f64 = 3.0;
 
@@ -498,6 +502,8 @@ pub struct App {
     saver: Saver,
     /// Si la ventana auxiliar escucha `WM_CLIPBOARDUPDATE` (D142).
     clip_listening: bool,
+    /// La vigilancia de Descargas, si está encendida.
+    downloads: Option<services::downloads::Watch>,
     /// Ya se anotó que `data.json` es grande (O42).
     big_store_logged: bool,
     /// Cuándo vence el `TIMER_POMODORO` armado (reloj de pared), para no
@@ -543,6 +549,9 @@ pub struct App {
     slide: Option<(Mode, Geom, PageSlide)>,
     /// Cuándo cerró el notch por última vez el puntero al salir.
     left_at: f64,
+    /// Lo que enseñaba entonces (un panel, o la página), hasta que se abra de
+    /// otra forma.
+    left: Option<Option<notchi_core::panels::Kind>>,
     tray: Option<Tray>,
     tray_retries: u32,
     taskbar_created_msg: u32,
@@ -558,6 +567,14 @@ pub struct App {
     bar: Option<crate::top_bar::TopBar>,
     /// Los avisos de Windows que ya estaban; None hasta la primera lectura.
     note_ids: Option<std::collections::HashSet<u32>>,
+    /// El último que llegó sin poder salir, y cuándo: ya no hay otro en la
+    /// esquina que lo diga.
+    late_note: Option<(notchi_core::panels::Note, f64)>,
+    /// Los que ya se dijeron y aún no están en la lista de Windows.
+    early_notes: Vec<u32>,
+    /// El último de cada ayudante que no salió porque lo contó su mascota: el
+    /// aviso y su app.
+    hushed: Vec<(Who, u32, String)>,
     /// Los ajustes del cristal que se arrastran en Ajustes, sin guardar
     /// todavía: el notch se dibuja con ellos (D133).
     glass_preview: Option<GlassPrefs>,
@@ -706,6 +723,7 @@ impl App {
             saved_store_hash: None,
             saver: Saver::default(),
             clip_listening: false,
+            downloads: None,
             big_store_logged: false,
             pomodoro_due: None,
             dbl_press: false,
@@ -727,6 +745,7 @@ impl App {
             outgoing: None,
             slide: None,
             left_at: f64::NEG_INFINITY,
+            left: None,
             tray: None,
             tray_retries: 0,
             taskbar_created_msg,
@@ -736,6 +755,9 @@ impl App {
             settings_win: None,
             bar: None,
             note_ids: None,
+            late_note: None,
+            early_notes: Vec::new(),
+            hushed: Vec::new(),
             glass_preview: None,
             glass_dark_ink: false,
             skin: None,
@@ -818,6 +840,7 @@ impl App {
         // `notchi.exe --settings` sin otra instancia: arranca y abre Ajustes
         // (con otra, la orden va a esa; D141).
         self.sync_clip_listener();
+        self.sync_downloads();
         self.hotkeys.set(&self.st.settings.shortcuts, false);
         if std::env::args().skip(1).any(|a| a == "--settings") {
             self.open_settings();
@@ -1209,7 +1232,7 @@ impl App {
                         }
                     } else if !self.expanded && now - self.left_at < REOPEN_S {
                         // De vuelta al notch mientras aún se cierra.
-                        self.expand();
+                        self.come_back();
                     } else {
                         self.hover.pointer_inside(now);
                         self.sync_hover_timer();
@@ -1265,11 +1288,15 @@ impl App {
                     // segunda pulsación de un doble clic no: si tocaba abrirlo,
                     // ya lo abrió la primera; si no, la primera fue un botón
                     // del aviso, como Drink (D78).
+                    if self.peek.is_some() {
+                        // Se pulsa el aviso, no lo que se dejó abierto antes.
+                        self.left = None;
+                    }
                     if let Some(page) = self.peek.as_ref().and_then(peek_page) {
                         self.set_page(page);
                     }
                     self.hover.pointer_inside(clock::mono());
-                    self.expand();
+                    self.come_back();
                 } else if press_releases_focus(self.text_focus, hit.map(|h| h.cursor)) {
                     // Fuera de un campo: el campo pierde el cursor ya, y el
                     // teclado vuelve a la otra ventana al terminar el clic; si
@@ -1710,10 +1737,12 @@ impl App {
                     return;
                 }
                 match self.hover.tick(clock::mono()) {
-                    Some(HoverEvent::Open) => self.expand(),
+                    Some(HoverEvent::Open) => self.come_back(),
                     Some(HoverEvent::Close) if self.free_to_collapse() => {
+                        let was = self.expanded.then_some(self.st.panel);
                         self.collapse();
                         self.left_at = clock::mono();
+                        self.left = was;
                     }
                     Some(HoverEvent::Close) | None => {}
                 }
@@ -2021,6 +2050,7 @@ impl App {
                         folder: String::new(),
                         kind,
                         from: (*h).into(),
+                        window: 0,
                     }));
                 }
                 self.refresh_settings_window();
@@ -2053,6 +2083,7 @@ impl App {
             }
             AppEvent::MediaArt { track_key, art } => state::apply_art(&mut self.st, &track_key, art),
             AppEvent::Lyrics { track_key, result } => state::apply_lyrics(&mut self.st, &track_key, result),
+            AppEvent::Downloaded(paths) => self.add_downloads(paths),
             AppEvent::ShelfStat(found) => self.apply_shelf_stat(found),
             AppEvent::ShelfThumb { path, image } => {
                 // Solo si aún se espera (un reposo del GPU pudo vaciarlas).
@@ -2097,6 +2128,10 @@ impl App {
             AppEvent::Notes(notes) => {
                 self.st.count_notes(&notes);
                 self.new_notes(&notes);
+                self.request_frame();
+            }
+            AppEvent::NewNote(n) => {
+                self.new_note(n);
                 self.request_frame();
             }
             // Un dock que no presta la tecla ya ha abierto su Inicio: dos serían demasiados.
@@ -2459,8 +2494,12 @@ impl App {
         if self.st.limit_ask == crate::state::LimitAsk::Failed {
             self.st.limit_ask = Default::default();
         }
-        self.st.panel = Some(kind);
         self.st.ui.panels = pages::panels::PanelsUi::open_at(Date::of(&clock::local_now()));
+        self.start_panel(kind);
+    }
+
+    fn start_panel(&mut self, kind: notchi_core::panels::Kind) {
+        self.st.panel = Some(kind);
         // Como el planificador: la ventana crece antes que el contorno (D62).
         self.big_surface = true;
         if !self.simulate {
@@ -2547,7 +2586,29 @@ impl App {
         self.expanded && clock::mono() - self.shrank_at < SHRANK_S && y > g.h && dx.abs() < g.w / 2.0
     }
 
+    /// Lo abre el puntero: si se fue hace poco, con lo que enseñaba entonces.
+    fn come_back(&mut self) {
+        let kept = clock::mono() - self.left_at < self.st.settings.keep_place.seconds();
+        let Some(panel) = self.left.take().filter(|_| kept) else {
+            return self.expand();
+        };
+        self.unfold();
+        // El campo de Inicio no toma el teclado: el puntero solo pasa por ahí.
+        if let Some(kind) = panel.filter(|_| self.expanded) {
+            self.st.ui.panels.again();
+            self.start_panel(kind);
+        }
+    }
+
+    /// Abre el notch desde el principio de la página.
     fn expand(&mut self) {
+        self.left = None;
+        self.st.ui.devices.back();
+        self.st.ui.agents.back();
+        self.unfold();
+    }
+
+    fn unfold(&mut self) {
         // Escondido por una pantalla completa no se abre (D93): ni la bandeja
         // ni un hover que estaba en marcha. Pero quien lo pide puede haber
         // salido ya de ella.
@@ -2556,8 +2617,6 @@ impl App {
             return;
         }
         self.leave_rest(RestExit::Open);
-        self.st.ui.devices.back();
-        self.st.ui.agents.back();
         self.st.visits.clear();
         self.st.crowd.clear();
         // Abrir el notch descarta el aviso o el HUD que se veía (cuenta como
@@ -3561,6 +3620,9 @@ impl App {
             None => {
                 if let Some(n) = self.st.agents.take_late(clock::mono()) {
                     self.show_agent(n);
+                } else if let Some(n) = self.take_late_note() {
+                    pinfo!("peek: notification, late");
+                    self.show_peek(PeekKind::Note(n), true);
                 }
             }
         }
@@ -4222,6 +4284,48 @@ impl App {
         }
     }
 
+    /// Vigila Descargas solo si sus archivos van al Estante.
+    fn sync_downloads(&mut self) {
+        let want = shelf_takes_downloads(&self.st.settings);
+        if want == self.downloads.is_some() {
+            return;
+        }
+        self.downloads = match crate::paths::downloads_dir() {
+            Some(dir) if want => services::downloads::start(dir, self.sink.clone()),
+            _ => None,
+        };
+        pinfo!("downloads: {}", if self.downloads.is_some() { "watched" } else { "not watched" });
+    }
+
+    /// Terminaron estas descargas: al Estante las que quepan, y se dice.
+    fn add_downloads(&mut self, mut paths: Vec<String>) {
+        use notchi_core::shelf::{path_name, DropVerdict};
+        // Pudo apagarse con el aviso en camino.
+        let Some(first) = paths.first().filter(|_| shelf_takes_downloads(&self.st.settings)) else {
+            return;
+        };
+        let (name, more) = (path_name(first), paths.len() - 1);
+        let kept = match self.st.store.shelf.verdict(&paths) {
+            DropVerdict::Room(n) => {
+                paths.truncate(n);
+                true
+            }
+            DropVerdict::Keep(_) => true,
+            DropVerdict::Full | DropVerdict::Nothing => false,
+        };
+        if kept {
+            let n = self.st.store.shelf.add(&paths, clock::local_now());
+            pinfo!("shelf: added {n} downloaded");
+            self.refresh_shelf();
+            self.store_changed();
+            if self.shelf_visible {
+                self.island.gulp();
+            }
+        }
+        self.offer_system(PeekKind::Download { name, more, kept });
+        self.request_frame();
+    }
+
     /// Alguien copió algo: al historial, salvo lo privado (D142). El log no
     /// dice el texto.
     fn on_clipboard_update(&mut self) {
@@ -4502,6 +4606,7 @@ impl App {
         self.sync_win_key();
         if !new.taskbar_row {
             self.close_panel();
+            self.left = None;
         }
         if !self.rest_env {
             self.rest_after = new.mascot_after_s as f64;
@@ -4516,6 +4621,7 @@ impl App {
             s.reconcile(&needs(&new), &self.sink);
         }
         self.sync_clip_listener();
+        self.sync_downloads();
         if old.keep_clipboard != new.keep_clipboard {
             if new.keep_clipboard {
                 self.save_clips();
@@ -5019,16 +5125,83 @@ impl App {
         let seen = self.note_ids.replace(all.iter().map(|n| n.id).collect());
         // Los que ya estaban al arrancar no son noticia.
         let Some(seen) = seen else { return };
-        let Some(n) = all.iter().find(|n| !seen.contains(&n.id)) else {
+        let early = &mut self.early_notes;
+        let new = all.iter().find(|n| !seen.contains(&n.id) && !early.contains(&n.id));
+        early.retain(|id| !all.iter().any(|n| n.id == *id));
+        if let Some(n) = new {
+            self.tell_note(n);
+        }
+    }
+
+    /// Uno recién llegado, antes de que Windows lo ponga en su lista.
+    fn new_note(&mut self, n: notchi_core::panels::Note) {
+        let known = self.note_ids.as_ref().is_some_and(|ids| ids.contains(&n.id));
+        if known || self.early_notes.contains(&n.id) {
             return;
-        };
-        let kind = PeekKind::Note(n.clone());
-        let free = arrive(self.blocked(), self.showing(), Incoming::System) == Verdict::Show;
-        if self.st.settings.windows_notes && free {
+        }
+        if self.early_notes.len() == EARLY_NOTES {
+            self.early_notes.remove(0);
+        }
+        self.early_notes.push(n.id);
+        self.tell_note(&n);
+    }
+
+    fn tell_note(&mut self, n: &notchi_core::panels::Note) {
+        if !self.st.settings.windows_notes {
+            return;
+        }
+        if let Some(who) = self.told_by_mascot(n) {
+            pinfo!("notes: one left to its mascot");
+            self.hushed.retain(|(w, _, _)| *w != who);
+            self.hushed.push((who, n.id, n.app_id.clone()));
+            return;
+        }
+        if arrive(self.blocked(), self.showing(), Incoming::System) == Verdict::Show {
+            let kind = PeekKind::Note(n.clone());
             pinfo!("peek: {}", system_log_name(&kind));
             self.dismiss_peek();
             self.show_peek(kind, true);
+        } else if !self.st.settings.dnd {
+            self.late_note = Some((n.clone(), clock::mono()));
         }
+    }
+
+    /// El ayudante de la app que manda `n`, si su mascota ya cuenta lo mismo.
+    fn told_by_mascot(&self, n: &notchi_core::panels::Note) -> Option<Who> {
+        let s = &self.st.settings;
+        let h = notchi_core::agent::helper_of_app(&n.app_id)?;
+        let who = Who::Built(h);
+        let its_own = s.agents.once && s.mascot && s.agent_links.get(h) && s.own_mascot(who).is_some();
+        (its_own && self.st.agents.tells(who, clock::mono(), &s.agents)).then_some(who)
+    }
+
+    /// Un clic en el aviso de un ayudante: a su ventana. Lo que su app dejó en la
+    /// lista de Windows ya está visto.
+    fn go_to_agent(&mut self) {
+        let Some(PeekKind::Agent(n)) = self.peek.clone() else { return };
+        let exe = match n.from {
+            Who::Built(h) => Some(h.id()),
+            Who::Own(_) => None,
+        };
+        let shown = crate::shell::show_agent_window(n.window, exe);
+        let at = self.hushed.iter().position(|(w, _, _)| *w == n.from);
+        match at.map(|i| self.hushed.remove(i)) {
+            Some((_, id, _)) if shown => services::note_open::seen(id),
+            Some((_, id, app)) => services::note_open::open(id, app),
+            None if !shown => pinfo!("agents: no window to go to"),
+            None => {}
+        }
+        self.end_peek();
+        self.collapse();
+    }
+
+    /// El aviso de un programa que esperaba, si sigue siendo noticia y nadie lo
+    /// ha quitado ni leído.
+    fn take_late_note(&mut self) -> Option<notchi_core::panels::Note> {
+        let (n, at) = self.late_note.take()?;
+        let there = self.early_notes.contains(&n.id) || self.note_ids.as_ref().is_some_and(|ids| ids.contains(&n.id));
+        let there = there && self.told_by_mascot(&n).is_none();
+        (there && self.st.settings.windows_notes && clock::mono() - at < LATE_NOTE_S).then_some(n)
     }
 
     /// Pregunta una vez si conecta aquí los ayudantes que tenía Notchi, cuando
@@ -5047,7 +5220,7 @@ impl App {
     /// Muestra un aviso con el notch cerrado, con su caducidad y, si `sound`,
     /// el sonido de aviso.
     fn show_peek(&mut self, kind: PeekKind, sound: bool) {
-        let secs = peek_secs(&kind);
+        let secs = peek_secs(&kind, self.st.settings.note_time);
         self.peek = Some(kind);
         self.peek_held = false;
         self.peek_until = clock::mono() + secs;
@@ -5207,6 +5380,8 @@ impl App {
 
     fn set_page(&mut self, p: PageKind) {
         self.close_panel();
+        // Se pide una página: ya no se vuelve a lo de antes.
+        self.left = None;
         if p != self.st.page {
             self.st.page = p;
             // Viaja con el siguiente guardado o al salir: cambiar de página
@@ -5405,18 +5580,13 @@ impl App {
                     crate::shell::open_uri(page);
                 }
                 Command::OpenNote { id, app } => {
-                    match &mut self.panel_service {
-                        Some(s) => s.ask(notchi_core::panels::Do::Dismiss(vec![id])),
-                        None => services::panels::notes::dismiss_soon(id),
-                    }
+                    services::note_open::open(id, app);
                     if self.peek.is_some() {
                         self.end_peek();
                     }
                     self.collapse();
-                    if !app.is_empty() {
-                        crate::shell::show_or_open(&app);
-                    }
                 }
+                Command::OpenAgent => self.go_to_agent(),
                 Command::PlanDay(day) => {
                     self.open_planner(None);
                     self.st.ui.planner.select(day);
@@ -5564,6 +5734,15 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Peek(PeekKind::AskAutostart) => activities::draw_autostart_peek(ui, st, body),
         Mode::Peek(k @ (PeekKind::Note(_) | PeekKind::Updated | PeekKind::Update(_))) => activities::draw_click_peek(ui, st, body, k),
         Mode::Peek(k) => {
+            if let PeekKind::Agent(n) = k {
+                if activities::whole_click(ui, body) {
+                    use notchi_core::agent::NoticeKind::{NotFound, Unreadable};
+                    st.cmd(match n.kind {
+                        NotFound | Unreadable => Command::OpenAgentSettings,
+                        _ => Command::OpenAgent,
+                    });
+                }
+            }
             let told = matches!(k, PeekKind::Agent(n) if crate::agent_peek::draw(ui, st, body, n));
             if !told {
                 activities::draw_system_peek(ui, st, body, k);
@@ -5907,13 +6086,13 @@ fn pomodoro_on_phase_end(quiet: bool) -> PomodoroAction {
     }
 }
 
-/// Cuánto dura un aviso: 20 s un recordatorio (D52), 2,5 s uno del sistema.
-fn peek_secs(kind: &PeekKind) -> f64 {
-    if matches!(
-        kind,
-        PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Updated | PeekKind::Update(_)
-    ) {
-        AGENT_PEEK_S
+/// Cuánto dura un aviso: 20 s un recordatorio (D52), 2,5 s uno del sistema, y los
+/// de programas y ayudantes lo que diga el usuario.
+fn peek_secs(kind: &PeekKind, notes: notchi_core::panels::NoteTime) -> f64 {
+    if matches!(kind, PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Download { .. }) {
+        notes.seconds()
+    } else if matches!(kind, PeekKind::Updated | PeekKind::Update(_)) {
+        UPDATE_PEEK_S
     } else if is_reminder(kind) {
         PEEK_S
     } else {
@@ -5928,6 +6107,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Charger { charging: true, .. } => "charger on",
         PeekKind::Charger { charging: false, .. } => "charger off",
         PeekKind::Agent(_) => "agent",
+        PeekKind::Download { .. } => "download",
         PeekKind::Headphones { .. } => "headphones",
         PeekKind::LowBattery { .. } => "low battery",
         PeekKind::Network { online: false, .. } => "network lost",
@@ -5966,6 +6146,7 @@ fn peek_page(kind: &PeekKind) -> Option<PageKind> {
     match kind {
         PeekKind::Water => Some(PageKind::Water),
         PeekKind::Task(_) => Some(PageKind::Todo),
+        PeekKind::Download { .. } => Some(PageKind::Shelf),
         _ => None,
     }
 }
@@ -6110,6 +6291,11 @@ fn hud_allowed(k: &HudKind, s: &Settings) -> bool {
     }
 }
 
+/// Si las descargas van solas al Estante: con su página encendida.
+fn shelf_takes_downloads(s: &Settings) -> bool {
+    s.pages.shelf && s.shelf_downloads
+}
+
 /// Si un aviso está encendido en los ajustes: los del sistema por su
 /// interruptor; los recordatorios, por su página y su opción (D105).
 fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
@@ -6122,6 +6308,7 @@ fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Water => s.pages.water && s.water.reminders,
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
         PeekKind::Move => s.moves.on,
+        PeekKind::Download { .. } => shelf_takes_downloads(s),
         PeekKind::AskAutostart | PeekKind::AskLinks => true,
         PeekKind::Update(_) => s.update_check,
         PeekKind::Updated => true,
@@ -6660,18 +6847,24 @@ mod tests {
 
     #[test]
     fn system_peeks_last_two_and_a_half_seconds() {
+        use notchi_core::panels::{Note, NoteTime};
+        // Los de programas, lo que diga el usuario.
+        for t in NoteTime::ALL {
+            assert_eq!(peek_secs(&PeekKind::Note(Note::default()), t), t.seconds());
+        }
+        assert_eq!(peek_secs(&PeekKind::Updated, NoteTime::Brief), 6.0);
         let charger = PeekKind::Charger {
             charging: true,
             percent: Some(64),
         };
-        assert_eq!(peek_secs(&charger), 2.5);
-        assert_eq!(peek_secs(&PeekKind::Water), 20.0);
-        assert_eq!(peek_secs(&PeekKind::Task(1)), 20.0);
+        assert_eq!(peek_secs(&charger, NoteTime::Long), 2.5);
+        assert_eq!(peek_secs(&PeekKind::Water, NoteTime::Long), 20.0);
+        assert_eq!(peek_secs(&PeekKind::Task(1), NoteTime::Long), 20.0);
         assert!(is_reminder(&PeekKind::Water) && is_reminder(&PeekKind::Task(1)));
         // La pregunta de arranque (D148) espera como un recordatorio y no
         // se apaga con ningún ajuste: solo se contesta.
         assert!(is_reminder(&PeekKind::AskAutostart));
-        assert_eq!(peek_secs(&PeekKind::AskAutostart), 20.0);
+        assert_eq!(peek_secs(&PeekKind::AskAutostart, NoteTime::Long), 20.0);
         assert!(system_peek_allowed(&PeekKind::AskAutostart, &Settings::default()));
         assert_eq!(peek_page(&PeekKind::AskAutostart), None);
         assert!(!is_reminder(&charger));
@@ -6978,6 +7171,23 @@ mod tests {
             !settings_effects(&old, &new, PageKind::Pomodoro).media_off,
             "el ecualizador sigue necesitando los medios"
         );
+    }
+
+    #[test]
+    fn downloads_need_the_switch_and_the_page() {
+        let mut s = Settings::default();
+        assert!(!shelf_takes_downloads(&s), "apagado de serie");
+        s.shelf_downloads = true;
+        assert!(shelf_takes_downloads(&s));
+        s.pages.shelf = false;
+        assert!(!shelf_takes_downloads(&s));
+        let done = PeekKind::Download {
+            name: "report.pdf".into(),
+            more: 0,
+            kept: true,
+        };
+        assert!(!system_peek_allowed(&done, &s));
+        assert_eq!(peek_page(&done), Some(PageKind::Shelf));
     }
 
     #[test]

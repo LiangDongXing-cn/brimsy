@@ -10,21 +10,25 @@
 //! El log no lleva rutas.
 
 use notchi_core::nowplaying::{pick_window, WindowInfo};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use windows::core::{w, GUID, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, TRUE};
+use windows::Win32::Foundation::{CloseHandle, BOOL, FILETIME, HWND, LPARAM, TRUE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Threading::{
-    GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcessId, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GetLastActivePopup, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindowAsync, ASFW_ANY, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, SW_SHOWNORMAL,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    AllowSetForegroundWindow, EnumWindows, GetAncestor, GetClassNameW, GetLastActivePopup, GetWindow, GetWindowLongPtrW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow,
+    ShowWindowAsync, ASFW_ANY, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, SW_SHOWNORMAL, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 /// Llamadas al Shell a la vez. Las que se quedan colgadas en un recurso de
@@ -223,6 +227,15 @@ pub fn show_or_open(app_id: &str) {
     }
 }
 
+/// Lo mismo, de un programa por su `.exe`. Los de Windows no se abren: uno como
+/// `rundll32` a solas no hace nada.
+pub fn show_or_start(exe: &str) {
+    let of_windows = std::env::var("SystemRoot").is_ok_and(|w| exe.get(..w.len()).is_some_and(|p| p.eq_ignore_ascii_case(&w)));
+    if !show_window(exe, "") && !of_windows {
+        open(exe);
+    }
+}
+
 /// Si había una ventana que traer.
 fn show_window(app_id: &str, title: &str) -> bool {
     let mut windows = desktop_windows();
@@ -234,7 +247,11 @@ fn show_window(app_id: &str, title: &str) -> bool {
         crate::pinfo!("shell: no window of that app");
         return false;
     };
-    let root = windows[i].hwnd;
+    bring(windows[i].hwnd);
+    true
+}
+
+fn bring(root: HWND) {
     let shown = unsafe {
         if IsIconic(root).as_bool() {
             // Sin esperar: la ventana de otro programa puede estar colgada.
@@ -250,7 +267,113 @@ fn show_window(app_id: &str, title: &str) -> bool {
     } else {
         crate::pwarn!("shell: Windows did not let the window come to the front");
     }
-    true
+}
+
+/// Trae al frente la ventana en la que trabaja un ayudante: la que dijo él
+/// (`window_of_parents`) o, si ya no está, una de su app (`exe`, sin `.exe`).
+pub fn show_agent_window(window: i64, exe: Option<&str>) -> bool {
+    let told = HWND(window as *mut core::ffi::c_void);
+    if window != 0 && unsafe { IsWindow(told).as_bool() && IsWindowVisible(told).as_bool() } {
+        bring(told);
+        return true;
+    }
+    exe.is_some_and(|exe| show_window(exe, ""))
+}
+
+/// Más padres no tiene un programa lanzado desde una terminal o una app.
+const PARENTS_MAX: usize = 16;
+
+/// La ventana en la que vive quien lanzó este proceso: se sube de padre en padre
+/// (el ayudante, su consola, su app) hasta uno que tenga ventana. 0 si ninguno.
+pub fn window_of_parents() -> i64 {
+    let Some(programs) = programs() else { return 0 };
+    let windows = windows_by_process();
+    let mut pid = unsafe { GetCurrentProcessId() };
+    let mut born = started(pid);
+    for _ in 0..PARENTS_MAX {
+        let Some((parent, _)) = programs.get(&pid) else { break };
+        let Some((_, name)) = programs.get(parent) else { break };
+        let its = started(*parent);
+        // El número de un padre que ya no está puede ser ahora de otro; y todo
+        // cuelga del Explorador, cuyas ventanas no son de nadie de aquí.
+        if its > born || name.eq_ignore_ascii_case("explorer.exe") {
+            break;
+        }
+        if let Some((_, w)) = windows.iter().find(|(p, _)| p == parent) {
+            return w.0 as i64;
+        }
+        (pid, born) = (*parent, its);
+    }
+    0
+}
+
+/// Cada proceso, con su padre y su `.exe`.
+fn programs() -> Option<HashMap<u32, (u32, String)>> {
+    unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut at = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut out = HashMap::new();
+        let mut more = Process32FirstW(all, &mut at).is_ok();
+        while more {
+            let n = at.szExeFile.iter().position(|c| *c == 0).unwrap_or(at.szExeFile.len());
+            let name = String::from_utf16_lossy(&at.szExeFile[..n]);
+            out.insert(at.th32ProcessID, (at.th32ParentProcessID, name));
+            more = Process32NextW(all, &mut at).is_ok();
+        }
+        let _ = CloseHandle(all);
+        Some(out)
+    }
+}
+
+/// Cuándo arrancó un proceso; 0 si Windows no lo dice.
+fn started(pid: u32) -> u64 {
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return 0;
+        };
+        let [mut born, mut a, mut b, mut c] = [FILETIME::default(); 4];
+        let _ = GetProcessTimes(process, &mut born, &mut a, &mut b, &mut c);
+        let _ = CloseHandle(process);
+        ((born.dwHighDateTime as u64) << 32) | born.dwLowDateTime as u64
+    }
+}
+
+/// Las ventanas de cada proceso, de arriba abajo. Un programa dentro de la
+/// Terminal de Windows tiene una suya que no se ve, y la dueña de esa es la buena:
+/// van primero.
+fn windows_by_process() -> Vec<(u32, HWND)> {
+    type Owned = Vec<(u32, HWND)>;
+    unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
+        let (inside, plain) = &mut *(out.0 as *mut (Owned, Owned));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
+        if String::from_utf16_lossy(&class[..n]) == "PseudoConsoleWindow" {
+            let owner = GetAncestor(hwnd, GA_ROOTOWNER);
+            if owner != hwnd && IsWindowVisible(owner).as_bool() {
+                inside.push((pid, owner));
+            }
+            return TRUE;
+        }
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.is_invalid());
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        if IsWindowVisible(hwnd).as_bool() && !owned && style & WS_EX_TOOLWINDOW.0 == 0 && cloaked == 0 && GetWindowTextLengthW(hwnd) > 0 {
+            plain.push((pid, hwnd));
+        }
+        TRUE
+    }
+    let mut out: (Owned, Owned) = Default::default();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut _ as isize));
+    }
+    out.0.extend(out.1);
+    out.0
 }
 
 struct DesktopWindow {
@@ -353,6 +476,18 @@ mod tests {
             assert!(!w.info.title.is_empty());
             assert_ne!(w.info.exe_stem, me);
         }
+    }
+
+    /// En este PC, a mano: en qué ventana vive esta terminal, y cuánto cuesta saberlo.
+    #[test]
+    #[ignore = "reads this PC"]
+    fn this_pc_window_of_parents() {
+        let t = std::time::Instant::now();
+        let w = window_of_parents();
+        let took = t.elapsed();
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(HWND(w as *mut _), Some(&mut pid)) };
+        println!("found {} in {took:?}: {:?}", w != 0, process_identity(pid).map(|p| p.0));
     }
 
     #[test]

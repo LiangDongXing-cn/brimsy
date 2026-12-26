@@ -45,6 +45,21 @@ pub fn clipboard_path() -> PathBuf {
     data_dir().join("clipboard.json")
 }
 
+/// La carpeta Descargas del usuario; en una prueba aislada, una suya.
+pub fn downloads_dir() -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    if let Some(home) = home_override() {
+        return Some(home.join("Downloads"));
+    }
+    unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let dir = p.to_string();
+        CoTaskMemFree(Some(p.0.cast()));
+        dir.ok().map(PathBuf::from)
+    }
+}
+
 /// Los PNG de las imágenes copiadas.
 pub fn clip_images_dir() -> PathBuf {
     cache_dir().join("clips")

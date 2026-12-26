@@ -37,6 +37,8 @@ features = [
     "ApplicationModel",
     "UI_Notifications",
     "UI_Notifications_Management",
+    "System",
+    "Win32_UI_Notifications",
     "Win32_NetworkManagement_Ndis",
     "Win32_NetworkManagement_WiFi",
     "Gaming_Input",

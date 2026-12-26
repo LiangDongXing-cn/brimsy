@@ -1,7 +1,10 @@
 //! Los avisos que guarda Windows, para el número de la campana y para enseñar en
 //! el notch los que llegan. Windows no avisa a una app sin paquete cuando llega
 //! uno, pero sí cambia una señal suya (`bell_signal`) y escribe en su carpeta:
-//! el hilo espera a eso, y quieto no gasta nada. Los textos no van al log ni a disco.
+//! los hilos esperan a eso, y quietos no gastan nada. Los textos no van al log ni a disco.
+//!
+//! La señal y la lista tardan (de 0,3 a más de 3 s, medido). El que llega sale antes
+//! por otro camino: se ve en el almacén de Windows (`note_store`) y se lee solo ese.
 //!
 //! Portado de Rusty Files (MIT, de gelenmedya).
 
@@ -20,6 +23,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE};
 
+use super::note_store::Arrivals;
 use super::panels::notes::Reader;
 use crate::events::{AppEvent, EventSink};
 
@@ -29,10 +33,15 @@ const SETTLE_MS: u32 = 200;
 /// más cosas), cada vez más, hasta el máximo.
 const GAP: Duration = Duration::from_secs(1);
 const MAX_GAP: Duration = Duration::from_secs(8);
+/// Lo que se junta de una ráfaga al buscar los que llegan.
+const BURST_MS: u32 = 40;
+/// Cada cuánto, y cuántas veces, se pide uno que Windows aún no da.
+const ONE_GAP_MS: u32 = 40;
+const ONE_TRIES: u32 = 15;
 
 pub struct BellService {
     stop: Event,
-    thread: Option<JoinHandle<()>>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 struct Event(HANDLE);
@@ -46,24 +55,27 @@ impl BellService {
             .filter(|d| d.is_dir())
             .ok_or("no notifications folder")?;
         let stop = unsafe { CreateEventW(None, true, false, None) }.map_err(|e| e.to_string())?;
-        let on = stop.0 as isize;
-        let thread = std::thread::Builder::new()
-            .name("notchi-bell".into())
-            .spawn(move || {
+        let mut started = Self {
+            stop: Event(stop),
+            threads: Vec::new(),
+        };
+        // Si el segundo no arranca, al soltarlo acaba el primero.
+        for (name, work) in [("notchi-bell", watch as Work), ("notchi-bell-new", arrivals)] {
+            let (dir, sink, on) = (dir.clone(), sink.clone(), stop.0 as isize);
+            let run = move || {
                 super::background_thread();
                 let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-                if let Err(e) = watch(&dir, HANDLE(on as *mut _), &sink) {
+                if let Err(e) = work(&dir, HANDLE(on as *mut _), &sink) {
                     crate::pwarn!("bell: no news of the notifications folder ({e})");
                 }
                 if com {
                     unsafe { CoUninitialize() };
                 }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Self {
-            stop: Event(stop),
-            thread: Some(thread),
-        })
+            };
+            let thread = std::thread::Builder::new().name(name.into()).spawn(run);
+            started.threads.push(thread.map_err(|e| e.to_string())?);
+        }
+        Ok(started)
     }
 }
 
@@ -72,7 +84,7 @@ impl Drop for BellService {
         unsafe {
             let _ = SetEvent(self.stop.0);
         }
-        if let Some(t) = self.thread.take() {
+        for t in self.threads.drain(..) {
             // Una lectura a medias termina antes de cerrar el evento que mira.
             let _ = unsafe { WaitForSingleObject(HANDLE(t.as_raw_handle()), INFINITE) };
         }
@@ -82,9 +94,54 @@ impl Drop for BellService {
     }
 }
 
-fn watch(dir: &Path, stop: HANDLE, sink: &EventSink) -> windows::core::Result<()> {
+type Work = fn(&Path, HANDLE, &EventSink) -> windows::core::Result<()>;
+
+fn listen(dir: &Path) -> windows::core::Result<HANDLE> {
     let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
-    let folder = unsafe { FindFirstChangeNotificationW(&HSTRING::from(dir), false, what) }?;
+    unsafe { FindFirstChangeNotificationW(&HSTRING::from(dir), false, what) }
+}
+
+/// Los que llegan, en cuanto Windows los apunta.
+fn arrivals(dir: &Path, stop: HANDLE, sink: &EventSink) -> windows::core::Result<()> {
+    let Some(mut new) = Arrivals::open() else {
+        crate::pwarn!("bell: Windows' own store does not open; new ones come with the list");
+        return Ok(());
+    };
+    let reader = Reader::open();
+    let folder = listen(dir)?;
+    let ended = loop {
+        for id in new.take() {
+            // Está apuntado antes de que Windows lo dé.
+            let mut found = reader.one(id);
+            for _ in 0..ONE_TRIES {
+                if found.is_some() || unsafe { WaitForSingleObject(stop, ONE_GAP_MS) } == WAIT_OBJECT_0 {
+                    break;
+                }
+                found = reader.one(id);
+            }
+            // Si no, saldrá con la lista.
+            if let Some(n) = found {
+                sink.send(AppEvent::NewNote(n));
+            }
+        }
+        // De una ráfaga de escrituras, una lectura cada tanto.
+        if unsafe { WaitForSingleObject(stop, BURST_MS) } == WAIT_OBJECT_0
+            || unsafe { WaitForMultipleObjects(&[stop, folder], false, INFINITE) } == WAIT_OBJECT_0
+        {
+            break Ok(());
+        }
+        if let Err(e) = unsafe { FindNextChangeNotification(folder) } {
+            break Err(e);
+        }
+    };
+    unsafe {
+        let _ = FindCloseChangeNotification(folder);
+    }
+    ended
+}
+
+fn watch(dir: &Path, stop: HANDLE, sink: &EventSink) -> windows::core::Result<()> {
+    let folder = listen(dir)?;
     let told = Event(unsafe { CreateEventW(None, false, false, None) }?);
     let signal = super::bell_signal::Signal::to(told.0);
     if signal.is_none() {
@@ -165,7 +222,7 @@ fn stamp(dir: &Path) -> Stamp {
 mod tests {
     use super::*;
 
-    /// En este PC, a mano: cuenta los avisos durante 12 s, mientras se manda y
+    /// En este PC, a mano: cuenta los avisos durante 24 s, mientras se manda y
     /// se quita uno. No escribe ninguno.
     #[test]
     #[ignore = "reads this PC"]
@@ -173,9 +230,12 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let t = Instant::now();
         let bell = BellService::start(EventSink::new(tx, crate::events::SendHwnd(0))).unwrap();
-        while let Some(left) = Duration::from_secs(12).checked_sub(t.elapsed()) {
-            if let Ok(AppEvent::Notes(Notes::List(l))) = rx.recv_timeout(left) {
-                println!("{} ms: {} notifications", t.elapsed().as_millis(), l.len());
+        while let Some(left) = Duration::from_secs(24).checked_sub(t.elapsed()) {
+            let at = || std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() % 100_000;
+            match rx.recv_timeout(left) {
+                Ok(AppEvent::Notes(Notes::List(l))) => println!("{} list: {} notifications", at(), l.len()),
+                Ok(AppEvent::NewNote(_)) => println!("{} new one", at()),
+                _ => {}
             }
         }
         drop(bell);

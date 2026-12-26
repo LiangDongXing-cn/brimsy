@@ -113,7 +113,7 @@ pub fn device_icon(kind: notchi_core::devices::DeviceKind) -> Icon {
         DeviceKind::Keyboard => Icon::Keyboard,
         DeviceKind::Headset => Icon::Headphones,
         DeviceKind::Gamepad => Icon::Gamepad,
-        DeviceKind::Other => Icon::Battery,
+        DeviceKind::Other => Icon::Devices,
     }
 }
 
@@ -144,6 +144,17 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
         PeekKind::Network { online: false, .. } => (NO_INTERNET.to_string(), CONNECTION_LOST.to_string()),
         PeekKind::Network { online: true, name } => (BACK_ONLINE.to_string(), name.clone().unwrap_or_else(|| ETHERNET.to_string())),
         PeekKind::LowBattery { name, .. } => (name.clone(), LOW_BATTERY_TEXT.to_string()),
+        PeekKind::Download { name, more, kept } => (
+            match more {
+                0 => name.clone(),
+                n => tf!("{} descargas", "{} downloads", n + 1),
+            },
+            if *kept {
+                t!("En el estante", "On the shelf").to_string()
+            } else {
+                t!("El estante está lleno", "The shelf is full").to_string()
+            },
+        ),
         PeekKind::Updated => (
             tf!("Brimsy es ahora la {}", "Brimsy is now {}", env!("CARGO_PKG_VERSION")),
             t!("Un clic y verá qué hay de nuevo", "Click to see what's new").to_string(),
@@ -257,6 +268,10 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
         }
         // Lo dibuja `draw_note_peek`, con el icono del programa.
         PeekKind::Note(_) => title_w = 238.0,
+        PeekKind::Download { .. } => {
+            title_w = 238.0;
+            ui.c.icon(Icon::Tray, Rect::from_center(icon_c, 22.0, 22.0), Color::hex(0xFF9F0A));
+        }
         PeekKind::Updated => {
             title_w = 238.0;
             ui.c.icon(Icon::Sparkle, Rect::from_center(icon_c, 22.0, 22.0), palette::BLUE);
@@ -285,24 +300,33 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
     ui.c.text(&sub, at(56.0, 32.0, title_w, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
 }
 
-/// Los avisos que se pulsan enteros: el de un programa y el de la versión nueva.
-pub fn draw_click_peek(ui: &mut Ui, st: &mut AppState, body: Rect, kind: &PeekKind) {
+/// El aviso entero como un botón, que se ilumina bajo el puntero.
+pub fn whole_click(ui: &mut Ui, body: Rect) -> bool {
     let resp = ui.button(wid("peek.open"), body);
     let glow = ui.ease(wid("peek.open.glow"), 0.0, if resp.hovered { 1.0 } else { 0.0 }, 0.12);
     ui.c.fill_rrect(body.inset(6.0, 6.0), 13.0, Color::white(0.06 * glow));
+    resp.clicked
+}
+
+/// Los avisos que se pulsan enteros: el de un programa y el de la versión nueva.
+pub fn draw_click_peek(ui: &mut Ui, st: &mut AppState, body: Rect, kind: &PeekKind) {
+    let clicked = whole_click(ui, body);
     if let PeekKind::Note(n) = kind {
         let c = Point::new(body.x + 32.0, body.y + 30.0);
-        match st.app_icon(&n.app_id) {
-            Some(i) => ui.c.image(&i, Rect::from_center(c, 26.0, 26.0), 5.0),
-            None => ui.c.icon(Icon::Bell, Rect::from_center(c, 22.0, 22.0), palette::TEXT),
+        if n.app_id.is_empty() && n.app.is_empty() {
+            ui.c.icon(Icon::Bell, Rect::from_center(c, 22.0, 22.0), palette::TEXT);
+        } else {
+            // Como en el panel: su icono o, si no tiene, su inicial.
+            let key = notchi_core::shell_app::key(&n.app_id);
+            crate::pages::panels::app_icon(ui, st, &key, &n.app, c, 26.0, palette::TEXT, 1.0);
         }
-        if resp.clicked {
+        if clicked {
             st.cmd(Command::OpenNote {
                 id: n.id,
                 app: n.app_id.clone(),
             });
         }
-    } else if resp.clicked {
+    } else if clicked {
         // Sin poder instalarla aquí, se abre Ajustes.
         let install = matches!(kind, PeekKind::Update(_)) && crate::services::updater::possible();
         st.cmd(match (install, kind) {

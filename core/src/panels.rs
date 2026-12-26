@@ -196,6 +196,54 @@ impl WayUp {
     }
 }
 
+/// Cuánto se recuerda lo que enseñaba el notch cuando el puntero se fue: quien
+/// vuelve antes lo encuentra como lo dejó.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeepPlace {
+    Off,
+    Short,
+    #[default]
+    Normal,
+    Long,
+}
+
+impl KeepPlace {
+    pub const ALL: [KeepPlace; 4] = [KeepPlace::Off, KeepPlace::Short, KeepPlace::Normal, KeepPlace::Long];
+
+    pub fn seconds(self) -> f64 {
+        match self {
+            KeepPlace::Off => 0.0,
+            KeepPlace::Short => 5.0,
+            KeepPlace::Normal => 10.0,
+            KeepPlace::Long => 30.0,
+        }
+    }
+}
+
+/// Cuánto se ve el aviso de un programa o de un ayudante de IA. Con el puntero
+/// encima no se va.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoteTime {
+    Brief,
+    #[default]
+    Normal,
+    Long,
+    Longer,
+}
+
+impl NoteTime {
+    pub const ALL: [NoteTime; 4] = [NoteTime::Brief, NoteTime::Normal, NoteTime::Long, NoteTime::Longer];
+
+    pub fn seconds(self) -> f64 {
+        match self {
+            NoteTime::Brief => 2.5,
+            NoteTime::Normal => 4.0,
+            NoteTime::Long => 7.0,
+            NoteTime::Longer => 12.0,
+        }
+    }
+}
+
 /// El icono de la fila al que se le pidió su menú.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Place {

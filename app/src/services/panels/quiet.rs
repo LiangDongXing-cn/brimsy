@@ -4,11 +4,11 @@
 //!
 //! Portado de Rusty Files (MIT, de gelenmedya).
 
-use windows::core::{w, GUID, PCWSTR, PWSTR};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
 
 use super::sound::owned;
-use notchi_core::quiet::Before;
+use notchi_core::quiet::Profile;
 use settings::IQuietHoursSettings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -25,8 +25,6 @@ mod settings {
 }
 
 const QUIET_HOURS: GUID = GUID::from_u128(0xf53321fa_34f8_4b7f_b9a3_361877cb94cf);
-const OFF: PCWSTR = w!("Microsoft.QuietHoursProfile.Unrestricted");
-const ON: PCWSTR = w!("Microsoft.QuietHoursProfile.PriorityOnly");
 
 fn open() -> windows::core::Result<IQuietHoursSettings> {
     unsafe { CoCreateInstance(&QUIET_HOURS, None, CLSCTX_LOCAL_SERVER) }
@@ -34,14 +32,23 @@ fn open() -> windows::core::Result<IQuietHoursSettings> {
 
 /// Si está puesto; `None` si este Windows no lo dice.
 pub fn read() -> Option<bool> {
+    profile().map(|p| p != Profile::All)
+}
+
+fn profile() -> Option<Profile> {
     let mut id = PWSTR::null();
     unsafe { open().ok()?.get_profile(&mut id) }.ok().ok()?;
     let id = owned(id);
-    (!id.is_empty()).then(|| id != unsafe { OFF.to_string() }.unwrap_or_default())
+    (!id.is_empty()).then(|| Profile::of(&id))
 }
 
 pub fn set(on: bool) -> windows::core::Result<()> {
-    unsafe { open()?.set_profile(if on { ON } else { OFF }).ok() }
+    put(if on { Profile::Priority } else { Profile::All })
+}
+
+fn put(p: Profile) -> windows::core::Result<()> {
+    let id = HSTRING::from(p.id());
+    unsafe { open()?.set_profile(PCWSTR(id.as_ptr())).ok() }
 }
 
 /// Quien lo pone o lo devuelve, de uno en uno.
@@ -86,8 +93,8 @@ pub fn give_back_now(crashed: bool) {
     }
 }
 
-fn note() -> Option<Before> {
-    Before::parse(&std::fs::read_to_string(crate::paths::quiet_note_path()).ok()?)
+fn note() -> Option<Profile> {
+    Profile::parse(&std::fs::read_to_string(crate::paths::quiet_note_path()).ok()?)
 }
 
 fn forget() {
@@ -95,17 +102,17 @@ fn forget() {
 }
 
 fn hush() {
-    let (before, put) = notchi_core::quiet::hold(note(), read());
+    let (before, needed) = notchi_core::quiet::hold(note(), profile());
     // Primero el apunte: si se cae justo después, sabe qué devolver.
     if let Err(e) = std::fs::write(crate::paths::quiet_note_path(), before.word()) {
         crate::pwarn!("notes: how Windows' do not disturb was is not written down ({e}); left as it is");
         return;
     }
-    if !put {
+    if !needed {
         crate::pinfo!("notes: Windows' own banners were held back already ({} before)", before.word());
         return;
     }
-    match set(true) {
+    match put(Profile::Alarms) {
         Ok(()) => crate::pinfo!("notes: Windows' own banners held back"),
         Err(e) => {
             crate::pwarn!("notes: Windows' do not disturb did not change ({e})");
@@ -116,17 +123,18 @@ fn hush() {
 
 fn give_back() {
     let note = note();
-    if notchi_core::quiet::gives_back(note) {
-        let _com = crate::services::http::MtaGuard::new();
-        if let Err(e) = set(false) {
-            crate::pwarn!("notes: Windows' do not disturb stays on ({e})");
+    if note.is_none() {
+        return;
+    }
+    let _com = crate::services::http::MtaGuard::new();
+    if let Some(p) = notchi_core::quiet::gives_back(note, profile()) {
+        if let Err(e) = put(p) {
+            crate::pwarn!("notes: Windows' do not disturb stays as it is ({e})");
             return;
         }
         crate::pinfo!("notes: Windows' own banners are back");
     }
-    if note.is_some() {
-        forget();
-    }
+    forget();
 }
 
 #[cfg(test)]
@@ -140,13 +148,13 @@ mod tests {
     fn windows_is_left_as_it_was() {
         assert!(std::env::var_os("STABAR_HOME").is_some(), "el apunte, en una carpeta de prueba");
         let _com = crate::services::http::MtaGuard::new();
-        let before = read();
+        let before = profile();
         hush();
-        assert_eq!(read(), Some(true));
+        assert_eq!(profile(), Some(Profile::Alarms));
         assert!(note().is_some());
         // Otra vez, como tras una caída: el apunte sigue siendo el de antes.
         hush();
         give_back_now(false);
-        assert_eq!((read(), note()), (before, None));
+        assert_eq!((profile(), note()), (before, None));
     }
 }

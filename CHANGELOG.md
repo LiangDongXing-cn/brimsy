@@ -6,10 +6,22 @@ What changed for the people who use Brimsy. The newest version is on top.
 
 ### New
 - Click a network in the network panel and its options open under it: connect or disconnect, and whether Windows connects to it automatically. The info button opens the Wi-Fi page of Windows. Bluetooth devices work the same way.
+- *Downloads on the shelf*, in Settings → Pages: every file you download lands on the shelf as soon as it is done, and the notch says so. Click that to open the shelf. It is off until you turn it on.
+- Slipped off the notch by accident? Come back within ten seconds and it is where you left it, panel and all. Change the time in Settings → Behavior → *Remember your place*.
 - *Connect with one click*, in Settings → Taskbar → Panels, connects at once instead. It is off until you turn it on.
+- Click a notification in the notch and the thing itself opens: that screenshot, that mail, that chat. Until now you only got the program. A program that leaves no such address behind still comes to the front.
+- Five sets of alert sounds that each play their own tunes: bells, marimba, glass, a soft chord and an old console. Click a speaker in Settings → Notifications to hear one and choose it.
+- Choose how long a notification stays, from 2.5 to 12 seconds, in Settings → Notifications → *How long they stay*. It was six seconds, now it is four. Under the pointer it waits.
+- Click the notice of an AI helper and its window comes to the front: the app or the terminal it works in.
 - *Network panel colours*, in the same place: all blue, blue and purple, or the accent colour of Rusty Files.
 
 ### Better
+- With app notifications in the notch, Windows keeps its own corner quiet for good. Some programs, like the Snipping Tool, still came through its Do not disturb. Alarms keep ringing.
+- A notification comes out in the notch about half a second after it arrives. It could take four.
+- An AI helper with a mascot of its own tells you once: the notification of its app no longer comes out next to it. Turn that off in Settings → AI helpers → *Don't say it twice*.
+- A notification shows the icon of its program instead of a bell.
+- A notification that arrives while the notch is open or a program is full screen comes out afterwards.
+- The Balanced power mode has scales for an icon, and Devices a keyboard and mouse. Both used to be a plain battery.
 - Wi-Fi and Bluetooth are both blue in the network panel, also next to Rusty Files, so a red theme does not look like a fault. Switches in the notch take the accent colour, like the buttons next to them.
 - The other networks around you show up much sooner when you open the panel.
 - A network without internet says so, like the icon above it, instead of Connected.

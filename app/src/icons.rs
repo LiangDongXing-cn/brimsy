@@ -76,6 +76,10 @@ pub enum Icon {
     /// Ratón y mando: la batería de los dispositivos (dibujo propio).
     Mouse,
     Gamepad,
+    /// Teclado y ratón: la página Dispositivos.
+    Devices,
+    /// Una balanza: el modo de energía equilibrado.
+    Scales,
     /// ⇪: el HUD de Bloq Mayús.
     CapsLock,
     /// Las secciones de la ventana de ajustes (D108): pantalla, paleta,
@@ -265,6 +269,22 @@ pub fn parts(icon: Icon) -> &'static [Part] {
             s("M8 10.5v3M6.5 12h3"),
             s("M15.5 11h.01M17.5 13h.01"),
         ],
+        Devices => p![
+            s("M11.5 17H4A1.5 1.5 0 0 1 2.5 15.5v-7A1.5 1.5 0 0 1 4 7h9"),
+            s("M5.8 10.5h.01M8.5 10.5h.01M11.2 10.5h.01"),
+            s("M6.3 13.7h4"),
+            s("M18 8a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0v-5A3.5 3.5 0 0 1 18 8z"),
+            s("M18 11v1.5"),
+        ],
+        Scales => p![
+            s("M12 3.5V20"),
+            s("M7.5 20h9"),
+            s("M5.5 6.5h13"),
+            s("M2.5 13.5l3-7l3 7"),
+            s("M15.5 13.5l3-7l3 7"),
+            f("M1.5 13.2h8a4 4 0 0 1-8 0z"),
+            f("M14.5 13.2h8a4 4 0 0 1-8 0z"),
+        ],
         Monitor => p![
             s("M4.5 4.5h15A1.5 1.5 0 0 1 21 6v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 15V6a1.5 1.5 0 0 1 1.5-1.5z"),
             s("M12 16.5v4"),
@@ -434,6 +454,8 @@ mod tests {
         Icon::Keyboard,
         Icon::Mouse,
         Icon::Gamepad,
+        Icon::Devices,
+        Icon::Scales,
         Icon::CapsLock,
         Icon::Monitor,
         Icon::Palette,

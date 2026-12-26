@@ -4,6 +4,7 @@
 
 use super::*;
 use notchi_core::i18n::{choice_index, from_choice, Lang};
+use notchi_core::panels::KeepPlace;
 use notchi_core::settings::{HoverClose, HoverOpen, RightClick};
 use notchi_core::shortcuts::Action;
 use notchi_core::step_aside::{Reach, Trigger};
@@ -23,7 +24,7 @@ pub(super) fn general(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
 fn opening(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.header(ui, ctl, t!("Apertura", "Opening"));
     let more = [t!("«Al instante» no espera, y el notch crece más deprisa. Las demás esperan un momento, para que no se abra cuando el puntero solo pasa por arriba. Con «Solo clic», el puntero no lo abre.", "Instant does not wait, and the notch grows faster. The others wait a moment, so it does not open when the pointer only passes along the top. With Click only, the pointer never opens it.")];
-    let rows = p.card_told(ui, ctl, &[RowKind::TwoLine; 3], &more);
+    let rows = p.card_told(ui, ctl, &[RowKind::TwoLine; 4], &more);
     let slot = row(
         ui,
         rows[0],
@@ -83,10 +84,32 @@ fn opening(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     ) {
         s.hover_close = CLOSE[i];
     }
+    let slot = row(
+        ui,
+        rows[2],
+        None,
+        t!("Recordar dónde estaba", "Remember your place"),
+        Some(t!(
+            "Si vuelve antes, sigue donde lo dejó",
+            "Come back in time and pick up where you left off"
+        )),
+        SEGMENTED_W,
+        ctl.c(),
+    );
+    let names = KeepPlace::ALL.map(|k| match k {
+        KeepPlace::Off => t!("Nada", "Off"),
+        KeepPlace::Short => "5 s",
+        KeepPlace::Normal => "10 s",
+        KeepPlace::Long => "30 s",
+    });
+    let at = KeepPlace::ALL.iter().position(|k| *k == s.keep_place).unwrap_or(0);
+    if let Some(i) = segmented(ui, ctl, wid("set.keep_place"), slot, &names, at) {
+        s.keep_place = KeepPlace::ALL[i];
+    }
     switch_row(
         ui,
         ctl,
-        rows[2],
+        rows[3],
         "set.lift",
         None,
         t!("Elevar al pasar", "Lift on hover"),

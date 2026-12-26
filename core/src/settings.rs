@@ -7,7 +7,7 @@
 use crate::agent::{own_key, visible, Who};
 use crate::agent_hooks::Helper;
 use crate::glass_prefs::GlassPrefs;
-use crate::panels::{BackArrow, PullPick, RadioColors, WayUp};
+use crate::panels::{BackArrow, KeepPlace, NoteTime, PullPick, RadioColors, WayUp};
 use crate::todo::{lenient, lenient_list};
 use serde::{Deserialize, Serialize};
 
@@ -677,6 +677,9 @@ pub struct AgentSettings {
     pub waits: bool,
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub sound: bool,
+    /// Lo que ya cuenta su mascota no sale otra vez como aviso de su app.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub once: bool,
     #[serde(deserialize_with = "lenient")]
     pub show: AgentShow,
     #[serde(deserialize_with = "lenient")]
@@ -690,6 +693,7 @@ impl Default for AgentSettings {
             done_after_s: 30,
             waits: true,
             sound: false,
+            once: true,
             show: AgentShow::Glances,
             several: Several::Together,
         }
@@ -741,8 +745,8 @@ impl Default for DeviceSettings {
 /// Cómo suenan los avisos (Pomodoro, tareas, agua).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AlertSound {
-    /// Los de Notchi, uno para cada cosa. Campanas; los demás son las mismas
-    /// melodías con otro instrumento.
+    /// Los de Brimsy, uno para cada cosa. Campanas; los demás son otros juegos,
+    /// con sus propias melodías.
     #[default]
     Notchi,
     Marimba,
@@ -1047,6 +1051,9 @@ pub struct Settings {
     /// Cuánto tarda en cerrarse al irse el puntero (#3).
     #[serde(deserialize_with = "lenient")]
     pub hover_close: HoverClose,
+    /// Cuánto recuerda dónde estaba el usuario al irse el puntero.
+    #[serde(deserialize_with = "lenient")]
+    pub keep_place: KeepPlace,
     /// El notch cerrado se eleva un poco bajo el puntero (A4).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lift_on_hover: bool,
@@ -1128,6 +1135,9 @@ pub struct Settings {
     /// Los avisos de Windows salen en el notch, y Windows se calla mientras.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub windows_notes: bool,
+    /// Cuánto se ven esos avisos y los de los ayudantes de IA.
+    #[serde(deserialize_with = "lenient")]
+    pub note_time: NoteTime,
     /// Quita la barra de volumen y brillo de Windows: ya está el HUD.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub hide_windows_hud: bool,
@@ -1175,6 +1185,10 @@ pub struct Settings {
     /// Portapapeles.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub clip_images: bool,
+    /// Poner cada descarga terminada en el Estante. Apagado de serie: llena el
+    /// Estante sin que nadie se lo pida.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub shelf_downloads: bool,
     /// Avisar de versiones nuevas preguntando a GitHub una vez al día. Apagado
     /// de serie: Brimsy no hace conexiones que no se le pidan.
     #[serde(deserialize_with = "or_bool::<_, false>")]
@@ -1208,6 +1222,7 @@ impl Default for Settings {
             huds: HudToggles::default(),
             hover: HoverOpen::Normal,
             hover_close: HoverClose::Normal,
+            keep_place: KeepPlace::default(),
             lift_on_hover: true,
             right_click: RightClick::Minimal,
             mascot_after_s: 90,
@@ -1238,6 +1253,7 @@ impl Default for Settings {
             top_bar: TopBar::Off,
             notch_width: NotchWidth::Normal,
             windows_notes: false,
+            note_time: NoteTime::default(),
             hide_windows_hud: false,
             in_use_dot: true,
             dnd: false,
@@ -1253,6 +1269,7 @@ impl Default for Settings {
             devices: DeviceSettings::default(),
             keep_clipboard: false,
             clip_images: true,
+            shelf_downloads: false,
             update_check: false,
         }
     }

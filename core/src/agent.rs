@@ -1,6 +1,7 @@
 //! Los ayudantes de IA (Claude Code, Codex…): qué están haciendo y cuándo
 //! decírselo al usuario. Ellos avisan: en cada paso lanzan `notchi --helper`,
-//! que solo pasa qué clase de paso es y el nombre de la carpeta. Lo que se
+//! que solo pasa qué clase de paso es, el nombre de la carpeta y en qué ventana
+//! trabaja. Lo que se
 //! escribe, lo que contestan y el código no salen de ese proceso.
 
 use crate::agent_hooks::Helper;
@@ -35,6 +36,8 @@ const SEEN_S: f64 = 1.5;
 /// Dos pasos seguidos salen de procesos distintos y pueden llegar cambiados:
 /// el que salió antes, por menos que esto (ms), ya no cuenta.
 const SWAPPED_MS: u64 = 5000;
+/// El aviso de la app de un ayudante habla de lo que acabó hace menos que esto.
+const TOLD_S: f64 = 120.0;
 /// Las herramientas de una misma tanda empiezan juntas: se ve la que suele
 /// tardar más, no la última.
 const BATCH_S: f64 = 1.5;
@@ -69,6 +72,9 @@ pub struct Signal {
     /// El usuario acaba de pedirle algo.
     #[serde(default)]
     pub asked: bool,
+    /// La ventana en la que trabaja (su app, su terminal); 0 si no se sabe.
+    #[serde(default)]
+    pub window: i64,
 }
 
 /// De lo que cuenta un ayudante, lo único que se lee. Cada uno lo llama a su
@@ -190,6 +196,22 @@ pub(crate) fn visible(c: char) -> bool {
             | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
 }
 
+impl Act {
+    /// Si puede dar un aviso, y por tanto hace falta saber a dónde lleva.
+    pub fn may_tell(self) -> bool {
+        matches!(self, Act::Wait | Act::Done | Act::Fail)
+    }
+}
+
+/// El ayudante de una app de Windows, por el identificador que llevan sus
+/// avisos. El Copilot de Microsoft no es el de la terminal.
+pub fn helper_of_app(app_id: &str) -> Option<Helper> {
+    let words = || app_id.split(|c: char| !c.is_ascii_alphanumeric());
+    Helper::ALL
+        .into_iter()
+        .find(|h| *h != Helper::Copilot && words().any(|w| w.eq_ignore_ascii_case(h.id())))
+}
+
 impl Signal {
     /// El paso que describe el JSON de un hook de `who`. `None` si no hay
     /// nada que contar.
@@ -281,6 +303,7 @@ impl Signal {
                 "pre_llm_call" => !sub,
                 _ => false,
             },
+            window: 0,
         })
     }
 
@@ -310,6 +333,7 @@ impl Signal {
             folder: clean(folder_name(folder), FOLDER_MAX),
             at: 0,
             asked: false,
+            window: 0,
         })
     }
 
@@ -356,6 +380,8 @@ pub struct Notice {
     pub kind: NoticeKind,
     /// Quién, para su mascota: `who` es lo que se lee y puede ser otro nombre.
     pub from: Who,
+    /// La ventana a la que lleva un clic; 0 si no se sabe.
+    pub window: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -535,6 +561,7 @@ impl Agents {
             folder: s.folder.clone(),
             kind,
             from,
+            window: s.window,
         })
     }
 
@@ -550,6 +577,16 @@ impl Agents {
         }
         self.said.push((session, kind, now));
         false
+    }
+
+    /// Si lo que dice ahora la app de `who` ya lo cuentan sus avisos de aquí:
+    /// trabaja, o acaba de terminar. De lo que no se sabe nada habla su app.
+    pub fn tells(&self, who: Who, now: f64, cfg: &AgentSettings) -> bool {
+        self.status(who, now).is_some_and(|s| match s.act {
+            Some(Act::Wait) => cfg.waits,
+            Some(_) => cfg.done,
+            None => cfg.done && now - s.since < TOLD_S,
+        })
     }
 
     /// Lo de `who` se olvida: se apagó o se quitó.
@@ -655,7 +692,53 @@ mod tests {
             folder: "notes".into(),
             at: 0,
             asked: false,
+            window: 0,
         }
+    }
+
+    #[test]
+    fn a_notice_says_which_window_to_go_to() {
+        let mut a = Agents::default();
+        let cfg = AgentSettings::default();
+        a.on(&sig(1, Act::Think), 0.0, &cfg);
+        let end = Signal {
+            window: 77,
+            ..sig(1, Act::Done)
+        };
+        let end = Signal::decode(end.encode().as_bytes()).unwrap();
+        assert_eq!(a.on(&end, 60.0, &cfg).unwrap().window, 77);
+        // Un Brimsy más viejo no la manda.
+        let old = r#"{"who":"Claude","session":1,"act":"Done"}"#;
+        assert_eq!(Signal::decode(old.as_bytes()).unwrap().window, 0);
+    }
+
+    #[test]
+    fn the_app_of_a_helper_is_known_by_its_id() {
+        assert_eq!(helper_of_app("Claude_pzs8sxrjxfjjc!Claude"), Some(Helper::Claude));
+        assert_eq!(helper_of_app("com.squirrel.AnthropicClaude.claude"), Some(Helper::Claude));
+        assert_eq!(helper_of_app("Anysphere.Cursor"), Some(Helper::Cursor));
+        assert_eq!(helper_of_app("Microsoft.Copilot_8wekyb3d8bbwe!App"), None);
+        assert_eq!(helper_of_app("Claudette.App"), None);
+        assert_eq!(helper_of_app(""), None);
+    }
+
+    #[test]
+    fn only_what_brimsy_tells_itself_is_not_told_twice() {
+        let who = Who::Built(Helper::Claude);
+        let mut cfg = AgentSettings::default();
+        let mut a = Agents::default();
+        // De lo que no se sabe nada, habla su app.
+        assert!(!a.tells(who, 0.0, &cfg));
+        a.on(&sig(1, Act::Think), 0.0, &cfg);
+        assert!(a.tells(who, 5.0, &cfg));
+        a.on(&sig(1, Act::Wait), 10.0, &cfg);
+        cfg.waits = false;
+        assert!(!a.tells(who, 11.0, &cfg));
+        a.on(&sig(1, Act::Done), 20.0, &cfg);
+        assert!(a.tells(who, 25.0, &cfg));
+        assert!(!a.tells(who, 20.0 + TOLD_S, &cfg), "eso ya es de otra cosa");
+        cfg.done = false;
+        assert!(!a.tells(who, 25.0, &cfg));
     }
 
     #[test]

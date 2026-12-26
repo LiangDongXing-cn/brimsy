@@ -15,7 +15,7 @@ use notchi_core::t;
 fn keys(s: Section) -> &'static [&'static str] {
     match s {
         // Sin el idioma ni el arranque con Windows: no son gustos del notch.
-        Section::General => &["hover", "hover_close", "lift_on_hover", "right_click", "aside"],
+        Section::General => &["hover", "hover_close", "keep_place", "lift_on_hover", "right_click", "aside"],
         Section::Shortcuts => &["shortcuts"],
         Section::Display => &["monitor"],
         Section::Appearance => &["style", "frost_glass", "liquid_glass", "follow_rusty_skin", "follow_rusty_alone"],
@@ -34,11 +34,12 @@ fn keys(s: Section) -> &'static [&'static str] {
         ],
         Section::Clock => &["clock_date", "time_format", "date_format"],
         Section::Hiding => &["hide_fullscreen", "hide_in_capture"],
-        Section::Pages => &["pages", "keep_clipboard", "clip_images"],
+        Section::Pages => &["pages", "keep_clipboard", "clip_images", "shelf_downloads"],
         Section::Notices => &[
             "dnd",
             "in_use_dot",
             "windows_notes",
+            "note_time",
             "hide_windows_hud",
             "notices",
             "alert_sound",

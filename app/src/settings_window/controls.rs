@@ -8,7 +8,7 @@
 //! lista desplegada. Cada control enfocable pide su turno con `focus`; el
 //! anillo azul y la lista se pintan al final (`finish`), encima de todo.
 
-use crate::gfx::{scale_about, TextStyle};
+use crate::gfx::{scale_about, TextStyle, Weight};
 use crate::icons::Icon;
 use crate::ui::{wid_n, CursorKind, Ui, WidgetId};
 use notchi_core::fade::{Fade, SWITCH_S};
@@ -264,6 +264,19 @@ impl Ctl {
     fn slide(&mut self, ui: &mut Ui, id: WidgetId, target: f32) -> f32 {
         let fade = self.anim.entry(id).or_insert(Fade::still(target));
         fade.aim(target, SWITCH_S, self.now);
+        if !fade.done(self.now) {
+            ui.request_anim();
+        }
+        fade.at(self.now)
+    }
+
+    /// Uno al pulsar (`hit`), y de ahí baja a cero en `secs`.
+    fn flash(&mut self, ui: &mut Ui, id: WidgetId, hit: bool, secs: f64) -> f32 {
+        if hit {
+            self.anim.insert(id, Fade::still(1.0));
+        }
+        let Some(fade) = self.anim.get_mut(&id) else { return 0.0 };
+        fade.aim(0.0, secs, self.now);
         if !fade.done(self.now) {
             ui.request_anim();
         }
@@ -728,6 +741,41 @@ pub fn choice_tile(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, r: Rect, selected: 
         ui.c.stroke_rrect(r.inset(-3.5, -3.5), 11.0, c.off.with_alpha(0.4), 1.0);
     }
     (resp.clicked || key == Some(CtlKey::Activate)) && !selected
+}
+
+/// Lo que se ve sonar un altavoz tras pulsarlo.
+const HEARD_S: f64 = 0.9;
+
+/// Un altavoz con el nombre de su sonido debajo. `chosen`: es el que está puesto;
+/// `silent`: el de no sonar. Devuelve si se pulsó.
+pub fn speaker(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, r: Rect, name: &str, chosen: bool, silent: bool) -> bool {
+    let c = ctl.c();
+    let resp = ui.interact(id, r, CursorKind::Hand);
+    let at = Rect::from_center(Point::new(r.center().x, r.y + 20.0), 40.0, 40.0);
+    let (_, key) = ctl.focus(at, 20.0);
+    let hit = resp.clicked || key == Some(CtlKey::Activate);
+    // Se enciende de golpe y se apaga despacio.
+    let lit = ctl.flash(ui, id, hit && !silent, HEARD_S);
+    let ring = ui.ease(id, 0.0, if chosen { 1.0 } else { 0.0 }, 0.16);
+    let side = if resp.pressed { 38.0 } else { 40.0 };
+    let face = Rect::from_center(at.center(), side, side);
+    ui.c.fill_rrect(face, side / 2.0, if resp.hovered { c.selected.with_alpha(0.16) } else { c.hover });
+    ui.c.fill_rrect(face, side / 2.0, c.selected.with_alpha(lit));
+    // El elegido lleva un aro, y se ve de un vistazo.
+    ui.c.stroke_rrect(face.inset(-3.0, -3.0), side / 2.0 + 3.0, c.selected.with_alpha(ring), 2.0);
+    let ink = Color::lerp(if chosen { c.selected } else { c.text }, c.accent_text, lit);
+    let icon = if silent {
+        Icon::VolumeMute
+    } else if lit > 0.0 || resp.hovered || chosen {
+        Icon::Volume
+    } else {
+        Icon::VolumeLow
+    };
+    ui.c.icon(icon, Rect::from_center(at.center(), 18.0, 18.0), ink);
+    let weight = if chosen { Weight::Semibold } else { Weight::Regular };
+    let st = TextStyle::new(12.0).weight(weight).color(c.text).center();
+    ui.c.text(name, Rect::new(r.x, at.bottom() + 7.0, r.w, 18.0), &st);
+    hit
 }
 
 /// Un botón de Fluent (fondo, borde y 4 dp de radio), como los de Rusty

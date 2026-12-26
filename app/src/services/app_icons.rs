@@ -51,8 +51,45 @@ impl AppIcons {
 }
 
 fn load(key: &str) -> Option<Image> {
-    let packaged = key.strip_prefix(notchi_core::shell_app::APPS_FOLDER).filter(|id| id.contains('!'));
-    packaged.and_then(logo).or_else(|| unsafe { shell_icon(key) }.ok())
+    let id = key.strip_prefix(notchi_core::shell_app::APPS_FOLDER);
+    let packaged = id.filter(|id| id.contains('!'));
+    packaged
+        .and_then(logo)
+        .or_else(|| unsafe { shell_icon(key) }.ok())
+        .or_else(|| sender_icon(id?))
+}
+
+/// El de un programa que manda avisos sin estar en Inicio: el que dejó escrito
+/// para ellos, o el del programa que tiene el icono junto al reloj.
+fn sender_icon(id: &str) -> Option<Image> {
+    use super::note_open::{registered, tray_program};
+    if let Some(exe) = tray_program(id) {
+        return unsafe { shell_icon(&exe) }.ok();
+    }
+    let path = registered(id, "IconUri")?;
+    // `programa.exe,0`: el número es cuál de los suyos.
+    let file = path
+        .rsplit_once(',')
+        .filter(|(_, n)| n.trim().parse::<i32>().is_ok())
+        .map_or(path.as_str(), |(f, _)| f);
+    if file.to_ascii_lowercase().ends_with(".exe") {
+        return unsafe { shell_icon(file) }.ok();
+    }
+    /// Un icono no pesa más.
+    const MAX: u64 = 4 * 1024 * 1024;
+    let small = std::fs::metadata(file).is_ok_and(|m| m.is_file() && m.len() <= MAX);
+    let img = small
+        .then(|| std::fs::read(file).ok())
+        .flatten()
+        .and_then(|b| decode_art(&b, 96).ok())?;
+    let (w, h, pixels) = trimmed(&img.pixels, img.width, img.height)?;
+    Some(ImageData::new(w, h, pixels))
+}
+
+/// Para la prueba a mano de los avisos.
+#[cfg(test)]
+pub fn has_icon(key: &str) -> bool {
+    load(key).is_some()
 }
 
 fn logo(id: &str) -> Option<Image> {

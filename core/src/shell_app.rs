@@ -11,9 +11,23 @@ pub fn is_shell_app(path: &str) -> bool {
     path.len() > APPS_FOLDER.len() && path.get(..APPS_FOLDER.len()).is_some_and(|p| p.eq_ignore_ascii_case(APPS_FOLDER))
 }
 
+/// Con qué se pide el icono de la app `id`; nada si no se sabe cuál es.
+pub fn key(id: &str) -> String {
+    match id.is_empty() {
+        true => String::new(),
+        false => format!("{APPS_FOLDER}{id}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_of_an_app_is_asked_by_its_folder_and_id() {
+        assert_eq!(key("Chrome"), r"shell:AppsFolder\Chrome");
+        assert_eq!(key(""), "");
+    }
 
     #[test]
     fn only_a_shell_apps_folder_path_with_an_id_is_a_shell_app() {

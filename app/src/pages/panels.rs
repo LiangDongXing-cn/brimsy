@@ -145,6 +145,13 @@ impl PanelsUi {
         }
     }
 
+    /// El mismo panel, abierto otra vez al poco de cerrarse: sigue donde estaba,
+    /// menos lo que hay que volver a pedir y un "¿seguro?" a medias.
+    pub fn again(&mut self) {
+        self.asked = None;
+        self.armed = None;
+    }
+
     /// Lo que se estaba escribiendo no se queda.
     pub fn forget_secret(&mut self) {
         wipe(self.secret.typing());
@@ -1145,7 +1152,7 @@ fn gear_icon(gear: Gear) -> Icon {
 /// El icono de un programa centrado en `c`; mientras no llega (o si no
 /// tiene), su inicial en un círculo de `color`.
 #[allow(clippy::too_many_arguments)]
-fn app_icon(ui: &mut Ui, st: &mut AppState, key: &str, name: &str, c: Point, side: f32, color: Color, alpha: f32) {
+pub fn app_icon(ui: &mut Ui, st: &mut AppState, key: &str, name: &str, c: Point, side: f32, color: Color, alpha: f32) {
     let r = Rect::from_center(c, side, side);
     if let Some(img) = st.app_icon(key) {
         return ui.c.image(&img, r, 3.0);
@@ -1265,7 +1272,7 @@ fn other_screen(ui: &mut Ui, st: &mut AppState, r: Rect, i: usize, s: &Screen) {
 fn modes(ui: &mut Ui, st: &mut AppState, r: Rect, now: PowerMode) {
     let all = [
         (PowerMode::Saver, t!("Eficiente", "Efficient"), Icon::Leaf),
-        (PowerMode::Balanced, t!("Equilibrado", "Balanced"), Icon::Battery),
+        (PowerMode::Balanced, t!("Equilibrado", "Balanced"), Icon::Scales),
         (PowerMode::Fast, t!("Rendimiento", "Performance"), Icon::Bolt),
     ];
     let w = (r.w - 2.0 * BETWEEN) / 3.0;

@@ -51,7 +51,13 @@ pub fn run(args: &[String]) -> Option<i32> {
         }
     };
     if let Some(s) = signal {
-        send(&Signal { at: started_ms(), ..s });
+        // Buscarla cuesta unos milisegundos: solo si puede haber un aviso.
+        let window = if s.act.may_tell() { crate::shell::window_of_parents() } else { 0 };
+        send(&Signal {
+            at: started_ms(),
+            window,
+            ..s
+        });
     }
     if who == Helper::Antigravity.id() {
         // Quiere un objeto de vuelta; vacío es "sigue como ibas".

@@ -175,7 +175,7 @@ impl Section {
             Section::Agents => Icon::Sparkle,
             Section::AgentPage => Icon::Activity,
             Section::AgentNotices => Icon::Lyrics,
-            Section::Devices => Icon::Battery,
+            Section::Devices => Icon::Devices,
             Section::Mascot => Icon::Face,
             Section::Music => Icon::Music,
             Section::Pomodoro => Icon::Timer,

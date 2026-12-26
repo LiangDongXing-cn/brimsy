@@ -26,6 +26,11 @@ impl Reader {
         Some(Notes::List(out))
     }
 
+    /// Uno solo, recién llegado: no espera a que Windows ponga al día su lista.
+    pub fn one(&self, id: u32) -> Option<Note> {
+        note(&self.0.as_ref()?.GetNotification(id).ok()?)
+    }
+
     /// De uno en uno: `ClearNotifications` falla en una app sin paquete, y se
     /// llevaría también los que llegaron después de leer.
     pub fn dismiss(&self, ids: &[u32]) -> Result<(), String> {
@@ -40,19 +45,6 @@ impl Reader {
                 e.code().0
             )),
         }
-    }
-}
-
-/// Quita un aviso sin el panel abierto, en su hilo: contesta otro proceso.
-pub fn dismiss_soon(id: u32) {
-    let spawned = std::thread::Builder::new().name("notchi-note".into()).spawn(move || {
-        let _com = crate::services::http::MtaGuard::new();
-        if let Err(e) = Reader::open().dismiss(&[id]) {
-            crate::pwarn!("notes: {e}");
-        }
-    });
-    if let Err(e) = spawned {
-        crate::pwarn!("notes: no thread to clear one ({e})");
     }
 }
 

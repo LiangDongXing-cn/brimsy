@@ -202,7 +202,7 @@ pub(super) fn agent_notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut S
         }
         kinds.extend([RowKind::TwoLine; 2]);
         if s.mascot {
-            kinds.push(RowKind::TwoLine);
+            kinds.extend([RowKind::TwoLine; 2]);
             if a.show == notchi_core::settings::AgentShow::Always {
                 kinds.push(RowKind::TwoLine);
             }
@@ -248,6 +248,12 @@ pub(super) fn agent_notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut S
         switch_row(ui, ctl, next(), "set.agents.sound", None, title, Some(sub), &mut a.sound);
         if s.mascot {
             use notchi_core::settings::AgentShow::{self, *};
+            let title = t!("No decirlo dos veces", "Don't say it twice");
+            let sub = t!(
+                "Si tiene su mascota, avisa ella y no su app",
+                "With a mascot of its own, that tells you and not its app"
+            );
+            switch_row(ui, ctl, next(), "set.agents.once", None, title, Some(sub), &mut a.once);
             let always = a.show == Always;
             let slot = row(
                 ui,

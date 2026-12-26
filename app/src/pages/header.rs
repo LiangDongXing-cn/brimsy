@@ -340,7 +340,7 @@ pub fn page_icon(p: PageKind) -> Icon {
         PageKind::Water => Icon::Drop,
         PageKind::Shelf => Icon::Tray,
         PageKind::Todo => Icon::ListChecks,
-        PageKind::Devices => Icon::Battery,
+        PageKind::Devices => Icon::Devices,
         PageKind::Clipboard => Icon::Clipboard,
         PageKind::Agents => Icon::Sparkle,
     }

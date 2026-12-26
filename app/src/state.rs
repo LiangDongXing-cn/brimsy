@@ -55,6 +55,9 @@ pub enum PeekKind {
     Updated,
     /// Un aviso que Windows acaba de recibir: un clic abre su programa.
     Note(notchi_core::panels::Note),
+    /// Una descarga terminó y está en el Estante (`kept`), con otras `more`:
+    /// un clic lo abre.
+    Download { name: String, more: usize, kept: bool },
     /// Un ayudante de IA acabó, falló o espera una respuesta.
     Agent(notchi_core::agent::Notice),
     /// El cargador entró (`charging`) o salió, con el porcentaje si se sabe.

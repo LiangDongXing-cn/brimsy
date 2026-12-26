@@ -82,6 +82,8 @@ pub enum Command {
     WantUsage,
     /// Los ajustes, por la página Agentes.
     OpenAgentSettings,
+    /// Ir a la ventana del ayudante que dio el aviso que se ve.
+    OpenAgent,
     /// La respuesta a "¿Iniciar Notchi con Windows?" (D148).
     AnswerAutostart(bool),
     /// La respuesta a "¿Conectar sus ayudantes de IA?".

@@ -37,6 +37,7 @@ fn told(n: &Notice, name: &str) -> (String, String) {
         folder,
         kind: n.kind,
         from: n.from,
+        window: n.window,
     }))
 }
 
@@ -77,6 +78,7 @@ mod tests {
             folder: folder.into(),
             kind,
             from: Who::Built(Helper::Claude),
+            window: 0,
         }
     }
 

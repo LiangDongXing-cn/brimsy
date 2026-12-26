@@ -111,6 +111,8 @@ pub enum AppEvent {
         muted: bool,
         user: bool,
     },
+    /// Descargas que acaban de terminar (sus rutas).
+    Downloaded(Vec<String>),
     /// Lo que el trabajador del Shelf sabe de estas rutas (D84).
     ShelfStat(Vec<(String, notchi_core::shelf::PathInfo)>),
     /// La miniatura de una ruta del Shelf (None si no hay).
@@ -157,6 +159,8 @@ pub enum AppEvent {
     /// Se pulsó o se soltó una tecla que aparta el notch.
     /// Los avisos que guarda Windows cambiaron.
     Notes(notchi_core::panels::Notes),
+    /// Acaba de llegar uno; la lista entera viene después.
+    NewNote(notchi_core::panels::Note),
     /// Un toque de la tecla de Windows que es del notch.
     WinKey,
     AsideKey(bool),

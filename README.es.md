@@ -54,7 +54,7 @@ Púlselo para verlo con sonido.
 <td width="50%" valign="top"><img src=".github/readme/water-es.webp" width="100%" alt="La página Agua: el total de hoy, el botón Beber y un gráfico por horas"><br><b>Agua</b><br>Un objetivo diario, un botón por vaso y recordatorios si los quiere.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src=".github/readme/shelf-es.webp" width="100%" alt="El estante con una imagen, dos documentos y una carpeta"><br><b>Estante</b><br>Suelte archivos en el notch y sáquelos arrastrando a donde quiera. Quitar uno nunca borra el archivo.</td>
+<td width="50%" valign="top"><img src=".github/readme/shelf-es.webp" width="100%" alt="El estante con una imagen, dos documentos y una carpeta"><br><b>Estante</b><br>Suelte archivos en el notch y sáquelos arrastrando a donde quiera. Quitar uno nunca borra el archivo. Las descargas nuevas pueden llegar solas.</td>
 <td width="50%" valign="top"><img src=".github/readme/clipboard-es.webp" width="100%" alt="La página del portapapeles con cinco imágenes copiadas, una de ellas fijada, y los botones Texto e Imágenes"><br><b>Portapapeles</b><br>Los últimos textos, y sus capturas e imágenes en pequeño. Fíjelos, o saque varias arrastrando. Lo que un gestor de contraseñas marca como privado nunca se guarda.</td>
 </tr>
 <tr>
@@ -126,7 +126,7 @@ Un experimento, apagado hasta que lo encienda en Configuración → Barra de tar
 
 Detrás de la flecha hay más: botones rápidos para el modo oscuro, la luz nocturna, el modo avión y otros, el brillo, el modo de energía y los iconos ocultos. La misma fila puede ser una barra a lo ancho de la pantalla, siempre a la vista o como una raya fina que baja.
 
-¿Lo ve todo dos veces? El notch puede enseñar los avisos de sus programas y quitar la barra de volumen y brillo de Windows. Ambas cosas están apagadas hasta que las encienda.
+¿Lo ve todo dos veces? El notch puede enseñar los avisos de sus programas, que dejan de salir en la esquina, y quitar la barra de volumen y brillo de Windows. Pulse un aviso y se abre lo que cuenta: esa captura, ese correo. Ambas cosas están apagadas hasta que las encienda.
 
 ## A su gusto
 
@@ -185,8 +185,8 @@ Sin cuenta y sin telemetría. Sus ajustes y datos se quedan en `%APPDATA%\Brimsy
 - **Portapapeles.** Los textos se quedan en memoria; las imágenes esperan en `%LOCALAPPDATA%\Brimsy\clips`. Unos y otras desaparecen al cerrar Brimsy, salvo que encienda *Guardar el historial del portapapeles*.
 - **Teclado.** Nunca guarda lo que escribe. Para enseñar Bloq Mayús y el idioma del teclado mira cada tecla y la deja pasar; con esos dos avisos apagados, no mira el teclado.
 - **Micrófono y cámara.** El punto solo sabe qué programa los usa, por la lista del propio Windows. Brimsy nunca escucha ni mira.
-- **Los paneles de la barra de tareas** enseñan sus redes, las notificaciones de Windows y los eventos de los calendarios que Rusty Files guarda en este PC. Se leen mientras un panel está abierto y no se envían a ningún sitio. Con la fila encendida, o con los avisos de los programas en el notch, Brimsy también lleva la cuenta de las notificaciones de Windows con el notch cerrado. La contraseña de una Wi-Fi que escriba va a Windows y a nadie más.
-- **Ayudantes de IA.** Conectar uno añade hooks a sus propios ajustes, y apagarlo los quita. De lo que entrega un hook solo se usan la clase de paso y el nombre de la carpeta, y nada se guarda ni se envía a ningún sitio. La página Agentes está apagada hasta que la encienda. Mientras está abierta, Brimsy lee las cuentas de tokens, el modelo, la hora y el nombre de la carpeta en las conversaciones que Claude Code y Codex guardan en su PC; lo que se escribió no se usa, y nada se envía. *Leer sus límites* es otro interruptor, también apagado: con la página abierta, Brimsy lanza cada cinco minutos la orden `/usage` del propio Claude Code. Es él quien pregunta a Anthropic, con su propia sesión, y Brimsy solo lee los porcentajes y cuándo vuelven a cero.
+- **Los paneles de la barra de tareas** enseñan sus redes, las notificaciones de Windows y los eventos de los calendarios que Rusty Files guarda en este PC. Se leen mientras un panel está abierto y no se envían a ningún sitio. Con la fila encendida, o con los avisos de los programas en el notch, Brimsy también lleva la cuenta de las notificaciones de Windows con el notch cerrado. Al pulsar una, lee en la lista del propio Windows qué hay que abrir, y no guarda nada de ello. La contraseña de una Wi-Fi que escriba va a Windows y a nadie más.
+- **Ayudantes de IA.** Conectar uno añade hooks a sus propios ajustes, y apagarlo los quita. De lo que entrega un hook solo se usan la clase de paso y el nombre de la carpeta. Brimsy apunta también en qué ventana trabaja el ayudante, para llevarle allí con un clic. Nada se guarda ni se envía a ningún sitio. La página Agentes está apagada hasta que la encienda. Mientras está abierta, Brimsy lee las cuentas de tokens, el modelo, la hora y el nombre de la carpeta en las conversaciones que Claude Code y Codex guardan en su PC; lo que se escribió no se usa, y nada se envía. *Leer sus límites* es otro interruptor, también apagado: con la página abierta, Brimsy lanza cada cinco minutos la orden `/usage` del propio Claude Code. Es él quien pregunta a Anthropic, con su propia sesión, y Brimsy solo lee los porcentajes y cuándo vuelven a cero.
 - **Permisos de administrador.** Nunca hacen falta, salvo para cambiar el límite de carga del 80 % de algunos portátiles Acer. Windows se lo pregunta cada vez.
 - **Arrancar con Windows.** Lo pregunta una vez, en el notch. No se pone nada hasta que diga que sí.
 </details>

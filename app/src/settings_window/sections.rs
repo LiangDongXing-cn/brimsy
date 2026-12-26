@@ -4,7 +4,7 @@
 //! algo cambió.
 
 use super::controls::{
-    card_box, choice_tile, dropdown, link_button, row, segmented, slider, stepper, toggle_switch, value_text, Ctl, SWITCH_LABEL_W,
+    card_box, choice_tile, dropdown, link_button, row, segmented, slider, speaker, stepper, toggle_switch, value_text, Ctl, SWITCH_LABEL_W,
 };
 use super::Section;
 use notchi_core::i18n::Text;
@@ -50,6 +50,8 @@ const MONITORS_H: f32 = 170.0;
 const STYLE_H: f32 = 112.0;
 /// Una tarjeta de casillas con su nombre debajo.
 const TILES_H: f32 = 98.0;
+/// Los altavoces, uno por sonido, bajo su título.
+const LISTEN_H: f32 = 86.0;
 /// Donde empieza la primera tarjeta, bajo el título de la sección.
 const TOP: f32 = 84.0;
 
@@ -817,7 +819,7 @@ fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             2 => ("set.page.water", t!("Agua", "Water"), Icon::Drop, 0x4AB3FF),
             3 => ("set.page.shelf", t!("Estante", "Shelf"), Icon::Tray, 0xFF9F0A),
             4 => ("set.page.todo", t!("Tareas", "Tasks"), Icon::ListChecks, 0xA78BFA),
-            5 => ("set.page.devices", t!("Dispositivos", "Devices"), Icon::Battery, 0x30D158),
+            5 => ("set.page.devices", t!("Dispositivos", "Devices"), Icon::Devices, 0x30D158),
             7 => ("set.page.agents", t!("Agentes", "Agents"), Icon::Sparkle, 0xE8663C),
             _ => ("set.page.clipboard", t!("Portapapeles", "Clipboard"), Icon::Clipboard, 0x0A84FF),
         };
@@ -863,6 +865,23 @@ fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "Drag a page, or use the arrows, to change the order. At least one page always stays on."
         ),
     );
+    p.header(ui, ctl, t!("Estante", "Shelf"));
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    ctl.enable(ui, s.pages.shelf);
+    switch_row(
+        ui,
+        ctl,
+        rows[0],
+        "set.shelf.downloads",
+        Some((Icon::Tray, Color::hex(0xFF9F0A))),
+        t!("Descargas en el estante", "Downloads on the shelf"),
+        Some(t!(
+            "Cada archivo que descarga, en cuanto termina",
+            "Every file you download, as soon as it's done"
+        )),
+        &mut s.shelf_downloads,
+    );
+    ctl.enable(ui, true);
     // El historial del portapapeles (D142): de serie, solo en memoria.
     p.header(ui, ctl, t!("Privacidad", "Privacy"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine; 2]);
@@ -1102,7 +1121,7 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     );
     p.header(ui, ctl, t!("En lugar de los de Windows", "Instead of Windows' own"));
     let more = [t!("Los avisos de sus programas salen en el notch y no en la esquina. Para que no salgan dos veces, Brimsy calla los de Windows con su No molestar. Al apagar esto o cerrar Brimsy, Windows queda como estaba.", "Your programs' notifications come out in the notch instead of in the corner. So they don't show twice, Brimsy silences Windows with its Do not disturb. Turn this off or close Brimsy, and Windows is back as it was.")];
-    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 2], &more);
+    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 3], &more);
     switch_row(
         ui,
         ctl,
@@ -1116,12 +1135,13 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         )),
         &mut s.windows_notes,
     );
+    note_time(ui, ctl, rows[1], s);
     let covered = s.huds.volume || s.huds.brightness;
     ctl.enable(ui, covered);
     switch_row(
         ui,
         ctl,
-        rows[1],
+        rows[2],
         "set.hide_windows_hud",
         Some((Icon::Volume, Color::hex(0x0A84FF))),
         t!("Quitar la barra de volumen de Windows", "Hide Windows' volume bar"),
@@ -1255,18 +1275,47 @@ fn moves(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     }
 }
 
-/// Con qué suenan los avisos; al elegir uno, se oye.
-fn alert_sound(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    use notchi_core::settings::AlertSound;
-    p.header(ui, ctl, t!("Sonido", "Sound"));
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+/// Cuánto se quedan los avisos.
+fn note_time(ui: &mut Ui, ctl: &mut Ctl, r: Rect, s: &mut Settings) {
+    use notchi_core::panels::NoteTime;
     let slot = row(
         ui,
-        rows[0],
+        r,
+        Some((Icon::Timer, Color::hex(0xFF9F0A))),
+        t!("Cuánto se quedan", "How long they stay"),
+        Some(t!(
+            "También los de la IA; bajo el puntero, esperan",
+            "Your AI helpers' too; they wait under the pointer"
+        )),
+        SEGMENTED_W,
+        ctl.c(),
+    );
+    let names = NoteTime::ALL.map(|k| match k {
+        NoteTime::Brief => t!("2,5 s", "2.5 s"),
+        NoteTime::Normal => "4 s",
+        NoteTime::Long => "7 s",
+        NoteTime::Longer => "12 s",
+    });
+    let at = NoteTime::ALL.iter().position(|k| *k == s.note_time).unwrap_or(1);
+    if let Some(i) = segmented(ui, ctl, wid("set.note_time"), slot, &names, at) {
+        s.note_time = NoteTime::ALL[i];
+    }
+}
+
+/// Con qué suenan los avisos: un altavoz por juego de sonidos. Al pulsarlo se oye
+/// y queda elegido.
+fn alert_sound(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    use notchi_core::settings::AlertSound;
+    use notchi_core::settings_layout::ROW_H2;
+    p.header(ui, ctl, t!("Sonido", "Sound"));
+    let area = p.free_card(ui, ctl, ROW_H2 + LISTEN_H);
+    row(
+        ui,
+        Rect::new(area.x, area.y, area.w, ROW_H2),
         Some((Icon::Bell, Color::hex(0xFF9F0A))),
         t!("Sonido de los avisos", "Alert sound"),
-        Some(t!("Al elegir uno, se oye", "You hear it when you pick one")),
-        SEGMENTED_W,
+        Some(t!("Pulse uno para oírlo y elegirlo", "Click one to hear it and choose it")),
+        0.0,
         ctl.c(),
     );
     let names = AlertSound::ALL.map(|v| match v {
@@ -1278,9 +1327,19 @@ fn alert_sound(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         AlertSound::Windows => "Windows",
         AlertSound::Off => t!("Ninguno", "None"),
     });
-    let at = AlertSound::ALL.iter().position(|v| *v == s.alert_sound).unwrap_or(0);
-    if let Some(i) = dropdown(ui, ctl, wid("set.alert_sound"), slot, &names, at) {
-        s.alert_sound = AlertSound::ALL[i];
+    let w = ((area.w - 24.0) / names.len() as f32).min(96.0);
+    let x0 = area.center().x - w * names.len() as f32 / 2.0;
+    for (i, (sound, name)) in AlertSound::ALL.into_iter().zip(names).enumerate() {
+        let r = Rect::new(x0 + w * i as f32, area.y + ROW_H2 + 2.0, w, LISTEN_H - 16.0);
+        let chosen = sound == s.alert_sound;
+        let silent = sound == AlertSound::Off;
+        if speaker(ui, ctl, wid_n("set.alert_sound", i as u64), r, name, chosen, silent) {
+            // Al cambiarlo ya suena solo (`apply_settings`).
+            if chosen {
+                crate::services::sound::play(notchi_core::chime::Chime::FocusDone, sound);
+            }
+            s.alert_sound = sound;
+        }
     }
 }
 
