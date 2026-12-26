@@ -53,14 +53,6 @@ impl Lyrics {
             Some(idx - 1)
         }
     }
-
-    /// Progress 0..=1 through line `i` at time `t` (used for smooth scrolling).
-    pub fn line_progress(&self, i: usize, t: f64) -> f32 {
-        let Some(line) = self.lines.get(i) else { return 0.0 };
-        let next = self.lines.get(i + 1).map(|l| l.time_s).unwrap_or(line.time_s + 4.0);
-        let span = (next - line.time_s).max(0.05);
-        ((t - line.time_s) / span).clamp(0.0, 1.0) as f32
-    }
 }
 
 /// Parse LRC text. Lines without timestamps are ignored when at least one
@@ -197,8 +189,6 @@ mod tests {
         assert_eq!(l.line_index_at(1.0), Some(0));
         assert_eq!(l.line_index_at(7.0), Some(1));
         assert_eq!(l.line_index_at(999.0), Some(4));
-        let p = l.line_progress(0, 3.25);
-        assert!((p - 0.5).abs() < 1e-6);
     }
 
     #[test]

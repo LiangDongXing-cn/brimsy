@@ -253,7 +253,7 @@ pub fn apply_media(st: &mut AppState, session: Option<MediaSession>) -> bool {
 /// Carátula para `track_key`: solo entra si sigue siendo la canción actual.
 pub fn apply_art(st: &mut AppState, track_key: &str, art: Option<Image>) {
     if let Some(m) = st.media.as_mut().filter(|m| m.track_key == track_key) {
-        m.art_color = art.as_ref().map(|a| a.accent_color().for_island_accent());
+        m.art_color = art.as_ref().map(|a| a.accent_color().unwrap_or(notchi_core::geom::palette::TEXT));
         m.art = art;
         m.video_pending = false;
     }

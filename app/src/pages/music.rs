@@ -5,13 +5,16 @@
 //! `core::music_layout`; en modo Letras ocupa la columna izquierda.
 
 use crate::commands::{Command, MediaCmd};
-use crate::gfx::{TextStyle, Weight};
+use crate::gfx::{Image, TextStyle, Weight};
 use crate::icons::Icon;
-use crate::state::AppState;
+use crate::state::{AppState, MediaSession};
 use crate::ui::{wid, PillStyle, Ui};
-use notchi_core::geom::{palette, Point, Rect};
+use notchi_core::fade::Fade;
+use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
-use notchi_core::music_layout::{fmt_times, layout, mute_command, skip_target, video_layout, volume_command, Layout, SKIP_S};
+use notchi_core::music_layout::{
+    fmt_times, layout, mute_command, skip_target, song_layout, video_layout, volume_command, volume_covers_next, Layout, SKIP_S,
+};
 use notchi_core::nowplaying::video_line;
 use notchi_core::spring::Spring;
 use notchi_core::timeline::Timeline;
@@ -24,7 +27,15 @@ const BACK: &str = "−10";
 const FORWARD: &str = "+10";
 
 /// Tamaño del texto de artista y álbum.
-const ARTIST_SIZE: f32 = 11.5;
+const ARTIST_SIZE: f32 = 12.0;
+/// Al cambiar de canción: lo que tardan en deslizarse los textos y en fundirse
+/// la carátula, y cuánto se mueven.
+const SWAP_S: f64 = 0.38;
+const SWAP_X: f32 = 14.0;
+/// Lo que se espera a la carátula nueva con la anterior a la vista.
+const ART_WAIT_S: f64 = 1.5;
+/// Sin dibujarse más de esto, la página no estaba a la vista.
+const AWAY_S: f64 = 1.0;
 /// Radio de la carátula y escala en pausa.
 const ART_RADIUS: f32 = 10.0;
 const ART_PAUSED_SCALE: f32 = 0.94;
@@ -39,6 +50,19 @@ pub struct MusicUi {
     /// Escala de la carátula (1 sonando, menor en pausa).
     art_scale: Spring,
     last_t: f64,
+    /// Los textos y la carátula a la vista, y los que se van.
+    texts: (String, String),
+    old_texts: (String, String),
+    texts_in: Fade,
+    track_key: String,
+    changed_at: f64,
+    art: Option<Image>,
+    old_art: Option<Image>,
+    color: Color,
+    old_color: Color,
+    art_in: Fade,
+    /// Hacia dónde se fue: 1 la siguiente, -1 la anterior.
+    way: f32,
 }
 
 impl Default for MusicUi {
@@ -47,8 +71,66 @@ impl Default for MusicUi {
             volume_reveal: Spring::smooth(0.0),
             art_scale: Spring::smooth(1.0),
             last_t: 0.0,
+            texts: Default::default(),
+            old_texts: Default::default(),
+            texts_in: Fade::still(1.0),
+            track_key: String::new(),
+            changed_at: 0.0,
+            art: None,
+            old_art: None,
+            color: palette::BLUE,
+            old_color: palette::BLUE,
+            art_in: Fade::still(1.0),
+            way: 1.0,
         }
     }
+}
+
+impl MusicUi {
+    /// Toma lo que suena ahora. `still`: sin deslizar nada (la página acaba de
+    /// salir, o no hay animaciones). Devuelve si espera a una carátula.
+    fn follow(&mut self, m: &MediaSession, line: String, now: f64, still: bool) -> bool {
+        let another = self.track_key != m.track_key;
+        if another {
+            self.track_key = m.track_key.clone();
+            self.changed_at = now;
+        }
+        let texts = (m.title.clone(), line);
+        if self.texts != texts {
+            self.old_texts = std::mem::replace(&mut self.texts, texts);
+            // Un dato que llega tarde (el álbum) no es otra canción.
+            self.texts_in = if still || !another { Fade::still(1.0) } else { slide_in(now) };
+        }
+        // La carátula llega un poco después que el título: mientras, la de antes.
+        if m.art.is_none() && !still && self.art.is_some() && now - self.changed_at < ART_WAIT_S {
+            return true;
+        }
+        let id = |i: &Option<Image>| i.as_ref().map(|i| i.id);
+        if id(&self.art) != id(&m.art) {
+            self.old_color = self.color_at(now);
+            self.old_art = std::mem::replace(&mut self.art, m.art.clone());
+            self.color = m.art_color.unwrap_or(palette::BLUE);
+            self.art_in = if still { Fade::still(1.0) } else { slide_in(now) };
+        }
+        if self.art_in.done(now) {
+            self.old_art = None;
+        }
+        false
+    }
+
+    /// El color de la carátula, de camino del de antes al de ahora.
+    fn color_at(&self, now: f64) -> Color {
+        if self.art_in.done(now) {
+            return self.color;
+        }
+        Color::lerp(self.old_color, self.color, self.art_in.at(now))
+    }
+}
+
+fn slide_in(now: f64) -> Fade {
+    let mut f = Fade::still(0.0);
+    f.aim(1.0, SWAP_S, now);
+    f
 }
 
 /// Dibuja la página sobre `body` y atiende su entrada. `lyrics_mode`: la
@@ -57,8 +139,12 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     let now = ui.now;
     // En modo Letras no hay sitio para la miniatura entera ni para ±10 s.
     let video = !lyrics_mode && st.media.as_ref().is_some_and(|m| m.is_video());
-    let l = if video { video_layout(body) } else { layout(body, lyrics_mode) };
-    let l = if st.settings.taskbar_row && !lyrics_mode {
+    let l = match &st.media {
+        _ if video => video_layout(body),
+        Some(m) if !lyrics_mode => song_layout(body, m.timeline.duration_s),
+        _ => layout(body, lyrics_mode),
+    };
+    let l = if st.settings.taskbar_row && video {
         notchi_core::music_layout::below_row(l, body)
     } else {
         l
@@ -69,33 +155,17 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     } else {
         (now - mu.last_t).clamp(0.0, 0.1) as f32
     };
+    let still = mu.last_t == 0.0 || now - mu.last_t > AWAY_S || ui.input.calm;
     mu.last_t = now;
 
     let Some(m) = st.media.as_ref() else {
         mu.art_scale.snap(1.0);
         mu.volume_reveal.snap(0.0);
+        mu.track_key.clear();
         draw_nothing(ui, body, lyrics_mode);
         return;
     };
     let mut cmds = Vec::new();
-
-    // --- carátula
-    mu.art_scale.set_target(if m.is_playing() { 1.0 } else { ART_PAUSED_SCALE });
-    mu.art_scale.step(dt);
-    if !mu.art_scale.is_settled() {
-        ui.request_anim();
-    }
-    let art_r = Rect::from_center(l.art.center(), l.art.w * mu.art_scale.value, l.art.h * mu.art_scale.value);
-    match &m.art {
-        Some(img) => ui.c.image(img, art_r, ART_RADIUS),
-        None => {
-            ui.c.fill_rrect(art_r, ART_RADIUS, palette::SURFACE);
-            ui.c.icon(Icon::Music, Rect::from_center(art_r.center(), 26.0, 26.0), palette::TEXT_DIM);
-        }
-    }
-
-    // --- textos
-    ui.c.text(&m.title, l.title, &TextStyle::headline().color(palette::TEXT));
     let artist_line = if video {
         // Sin título, el nombre de la app ya está en la primera línea.
         video_line(&m.artist, if m.untitled { "" } else { &m.app_name })
@@ -104,13 +174,55 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     } else {
         format!("{} - {}", m.artist, m.album)
     };
-    ui.c.text(&artist_line, l.artist, &TextStyle::new(ARTIST_SIZE).color(palette::TEXT_DIM));
+    if mu.follow(m, artist_line, now, still) {
+        ui.request_live_fps(4.0);
+    }
+    if !mu.texts_in.done(now) || !mu.art_in.done(now) {
+        ui.request_anim();
+    }
+    let accent = mu.color_at(now);
+
+    // --- carátula
+    mu.art_scale.set_target(if m.is_playing() { 1.0 } else { ART_PAUSED_SCALE });
+    mu.art_scale.step(dt);
+    if !mu.art_scale.is_settled() {
+        ui.request_anim();
+    }
+    let art_r = Rect::from_center(l.art.center(), l.art.w * mu.art_scale.value, l.art.h * mu.art_scale.value);
+    let k = mu.art_in.at(now);
+    if let Some(img) = mu.old_art.as_ref().filter(|_| k < 1.0) {
+        ui.c.image(img, art_r, ART_RADIUS);
+    }
+    ui.c.with_alpha(k, |c| match &mu.art {
+        Some(img) => c.image(img, art_r, ART_RADIUS),
+        None => {
+            c.fill_rrect(art_r, ART_RADIUS, palette::SURFACE);
+            c.icon(Icon::Music, Rect::from_center(art_r.center(), 26.0, 26.0), palette::TEXT_DIM);
+        }
+    });
+
+    // --- textos: los de antes se van hacia un lado y los nuevos entran por el otro
+    let k = mu.texts_in.at(now);
+    let mut texts = |t: &(String, String), alpha: f32, dx: f32| {
+        let at = |r: Rect| Rect::new(r.x + dx, r.y, r.w, r.h);
+        ui.c.with_alpha(alpha, |c| {
+            c.text(&t.0, at(l.title), &TextStyle::headline().color(palette::TEXT));
+            c.text(&t.1, at(l.artist), &TextStyle::new(ARTIST_SIZE).color(palette::TEXT_DIM));
+        });
+    };
+    if k < 1.0 {
+        // Primero se va lo de antes: nunca un texto sobre otro.
+        texts(&mu.old_texts, (1.0 - 2.0 * k).max(0.0), -SWAP_X * k * mu.way);
+        texts(&mu.texts, (2.0 * k - 1.0).max(0.0), SWAP_X * (1.0 - k) * mu.way);
+    } else {
+        texts(&mu.texts, 1.0, 0.0);
+        mu.way = 1.0;
+    }
 
     // --- barra y tiempos (solo con duración conocida)
     if m.timeline.has_duration() {
         let bar = Rect::new(l.bar.x, l.bar.center().y - BAR_THICK / 2.0, l.bar.w, BAR_THICK);
-        let fill = m.art_color.unwrap_or(palette::BLUE);
-        let scrub = ui.progress_bar(wid("music.bar"), bar, m.timeline.progress_at(now), fill, m.can_seek);
+        let scrub = ui.progress_bar(wid("music.bar"), bar, m.timeline.progress_at(now), accent, m.can_seek);
         // Mientras se arrastra, los tiempos siguen al pulgar.
         let shown = match scrub.held {
             Some(f) => Timeline::new(f as f64 * m.timeline.duration_s, m.timeline.duration_s, now, false),
@@ -129,24 +241,25 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         }
     }
 
-    // --- transporte: píldoras como las del Pomodoro (D132); reproducir es la
-    // acción principal, en el color de la carátula.
+    // --- transporte: reproducir es la acción principal, llena del color de la
+    // carátula (blanca si es en blanco y negro).
     let skip = |on: bool| if on { PillStyle::Neutral } else { PillStyle::Disabled };
     if ui.pill(wid("music.prev"), l.prev, "", Some(Icon::Prev), skip(m.can_prev)).clicked && m.can_prev {
+        mu.way = -1.0;
         cmds.push(Command::Media(MediaCmd::Prev));
     }
     let play_icon = if m.is_playing() { Icon::Pause } else { Icon::Play };
     let play_style = if m.can_play_pause {
-        PillStyle::Primary(m.art_color.unwrap_or(palette::BLUE))
+        PillStyle::Solid(accent)
     } else {
         PillStyle::Disabled
     };
     if ui.pill(wid("music.play"), l.play, "", Some(play_icon), play_style).clicked && m.can_play_pause {
         cmds.push(Command::Media(MediaCmd::PlayPause));
     }
-    // Con un vídeo, "siguiente" cede su sitio al deslizador del volumen
+    // Donde no caben los dos, "siguiente" cede su sitio al deslizador del volumen
     // mientras está desplegado: se desvanece y no se puede pulsar.
-    let covered = if video && st.volume.known {
+    let covered = if volume_covers_next(&l) && st.volume.known {
         mu.volume_reveal.value.clamp(0.0, 1.0)
     } else {
         0.0

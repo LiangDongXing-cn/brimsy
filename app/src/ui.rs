@@ -259,12 +259,20 @@ pub enum PillStyle {
     Neutral,
     /// The page's one primary action: accent at 0.20 fill, accent label.
     Primary(Color),
+    /// The one action a page is about (play, pause): filled with the accent, its
+    /// icon dark on it. A grey accent never looks like a disabled button.
+    Solid(Color),
     /// A utility capsule whose label is in an accent colour (e.g. "Undo").
     UtilityAccent(Color),
     /// Una acción que ahora no se puede hacer: fondo neutro quieto y la
     /// etiqueta atenuada (anterior o siguiente sin otra canción).
     Disabled,
 }
+
+/// The icon on a [`PillStyle::Solid`]. Not quite grey, so that the theme paints
+/// it as it is.
+const SOLID_DARK: Color = Color::rgba(0.05, 0.05, 0.06, 1.0);
+const SOLID_LIGHT: Color = Color::rgba(0.98, 0.98, 0.99, 1.0);
 
 pub struct Ui<'a, 'g> {
     pub c: &'a mut Canvas<'g>,
@@ -521,6 +529,13 @@ impl<'a, 'g> Ui<'a, 'g> {
             PillStyle::Utility => (neutral, Color::lerp(palette::TEXT_DIM, palette::TEXT, f.hover)),
             PillStyle::Neutral => (neutral, palette::TEXT),
             PillStyle::Primary(c) => (f.alpha(c, 0.20, 0.28, 0.36), c),
+            PillStyle::Solid(c) => {
+                let lit = Color::lerp(c, Color::white(1.0), 0.16 * f.hover);
+                // On a light theme a neutral accent is painted as dark ink.
+                let grey = c.r == c.g && c.g == c.b;
+                let on = if grey && self.c.look().light { SOLID_LIGHT } else { SOLID_DARK };
+                (if grey { c } else { lit }, on)
+            }
             PillStyle::UtilityAccent(c) => (neutral, c),
             PillStyle::Disabled => (palette::SURFACE, palette::DISABLED),
         };

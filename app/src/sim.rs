@@ -127,7 +127,12 @@ fn media(m: &Value) -> Option<AppEvent> {
     let artist = text("artist");
     let art = match m.get("art").and_then(Value::as_str) {
         Some("wide") => Some(test_art(110, 62)),
-        Some("square") => Some(test_art(62, 62)),
+        Some("square") => Some(test_art(80, 80)),
+        Some("grey") => Some(ImageData::new(
+            80,
+            80,
+            (0..80u8).flat_map(|y| [60 + y, 60 + y, 60 + y, 255].repeat(80)).collect(),
+        )),
         _ => None,
     };
     let timeline = Timeline::new(secs("position"), secs("duration"), crate::clock::mono(), on("playing"));
@@ -138,7 +143,7 @@ fn media(m: &Value) -> Option<AppEvent> {
         title,
         artist,
         album: String::new(),
-        art_color: art.as_ref().map(|a| a.accent_color().for_island_accent()),
+        art_color: art.as_ref().map(|a| a.accent_color().unwrap_or(notchi_core::geom::palette::TEXT)),
         art,
         can_prev: true,
         can_next: true,

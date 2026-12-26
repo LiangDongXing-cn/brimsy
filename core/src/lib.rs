@@ -10,6 +10,7 @@ pub mod alerts;
 pub mod changelog;
 pub mod chime;
 pub mod cliphist;
+pub mod cover;
 pub mod crowd;
 pub mod datetime;
 pub mod defaults;

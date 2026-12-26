@@ -68,7 +68,7 @@ const PROPS_RETRIES: u32 = 3;
 /// Album-art reads per track: the first one plus re-reads when the player
 /// announces new properties for the same track (some send a stale thumbnail first).
 const ART_READS_PER_TRACK: u8 = 3;
-/// The side the album art is decoded to: what Music draws (62 dp) at the
+/// The side the album art is decoded to: what Music draws (80 dp) at the
 /// notch's scale, set by the UI (O31). 160 px until it says.
 static ART_PX: AtomicU32 = AtomicU32::new(160);
 
@@ -77,7 +77,7 @@ pub fn set_art_scale(scale: f32) {
     ART_PX.store(art_px(scale), Ordering::Relaxed);
 }
 
-/// Pixels for the 62 dp album art at `scale`, within sane bounds.
+/// Pixels for the 80 dp album art at `scale`, within sane bounds.
 fn art_px(scale: f32) -> u32 {
     let px = (notchi_core::music_layout::ART * scale).ceil();
     if px.is_finite() {
@@ -1540,9 +1540,9 @@ mod tests {
 
     #[test]
     fn the_album_art_is_decoded_at_the_size_it_is_drawn() {
-        assert_eq!(art_px(1.0), 62);
-        assert_eq!(art_px(1.5), 93);
-        assert_eq!(art_px(2.5), 155);
+        assert_eq!(art_px(1.0), 80);
+        assert_eq!(art_px(1.5), 120);
+        assert_eq!(art_px(2.5), 200);
         assert_eq!(art_px(0.1), 32);
         assert_eq!(art_px(f32::NAN), 160);
     }

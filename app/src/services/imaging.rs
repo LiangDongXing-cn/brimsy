@@ -218,8 +218,8 @@ mod tests {
     #[test]
     fn a_video_thumbnail_keeps_its_height() {
         // La de una canción, como hasta ahora; la de un vídeo, más ancha.
-        let size = |bmp: Vec<u8>| decode_art(&bmp, 62).map(|i| (i.width, i.height)).expect("a decoded image");
-        assert_eq!(size(gray_bmp(300, 300)), (62, 62));
+        let size = |bmp: Vec<u8>| decode_art(&bmp, 80).map(|i| (i.width, i.height)).expect("a decoded image");
+        assert_eq!(size(gray_bmp(300, 300)), (80, 80));
         assert_eq!(size(gray_bmp(480, 270)), (110, 62));
         assert_eq!(size(gray_bmp(30, 20)), (30, 20), "nunca amplía");
     }

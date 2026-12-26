@@ -5,8 +5,11 @@
 use crate::geom::{Point, Rect};
 use crate::timeline::Timeline;
 
-/// Lado de la carátula.
-pub const ART: f32 = 62.0;
+/// Lado de la carátula de una canción.
+pub const ART: f32 = 80.0;
+/// Alto de la miniatura de un vídeo y lado de la carátula en modo Letras, que
+/// tienen los controles debajo.
+pub const SMALL_ART: f32 = 62.0;
 /// Alto de los botones (píldoras de 22 como las del Pomodoro) y lado de los
 /// redondos (letras, altavoz).
 pub const BTN: f32 = 22.0;
@@ -22,7 +25,7 @@ const BTN_Y: f32 = 109.0;
 const BAR_Y: f32 = 87.0;
 /// Ancho del deslizador de volumen que aparece junto al altavoz.
 pub const VOLUME_W: f32 = 72.0;
-/// Ancho de la miniatura de un vídeo (su alto es [`ART`]) y donde empiezan
+/// Ancho de la miniatura de un vídeo (su alto es [`SMALL_ART`]) y donde empiezan
 /// sus textos.
 pub const VIDEO_ART_W: f32 = 110.0;
 pub const VIDEO_TEXT_X: f32 = 144.0;
@@ -55,6 +58,58 @@ pub struct Layout {
     pub open_btn: Rect,
 }
 
+/// Alto de los botones de una canción, algo mayores que las píldoras de las
+/// otras páginas, y el ancho de anterior y siguiente.
+pub const SONG_BTN: f32 = 26.0;
+pub const SONG_SKIP_W: f32 = 30.0;
+
+/// La disposición de una canción: la carátula grande a la izquierda y todo lo
+/// demás en una columna a su derecha, con los controles centrados en ella. Vale
+/// igual con la fila de la barra de tareas encima. Los tiempos ocupan lo que
+/// miden los de una canción de `duration_s`, para que la barra llegue hasta ellos.
+pub fn song_layout(body: Rect, duration_s: f64) -> Layout {
+    let (x0, y0) = (body.x, body.y);
+    let art = Rect::new(x0 + 22.0, y0 + 38.0, ART, ART);
+    let x = art.right() + 16.0;
+    let right = x0 + body.w - RIGHT_MARGIN;
+    let line = |cy: f32| Rect::new(x, y0 + cy - 10.0, right - x, 20.0);
+    let time_w = match duration_s {
+        d if d < 600.0 => 24.0,
+        d if d < 3600.0 => 30.0,
+        _ => 42.0,
+    };
+    // El restante lleva el signo delante.
+    let (left_w, right_w, gap) = (time_w, time_w + 5.0, 7.0);
+    let (bar_y, btn_y) = (y0 + 85.0, y0 + 107.0);
+    let bar = Rect::new(x + left_w + gap, bar_y - 7.0, right - x - left_w - right_w - 2.0 * gap, 14.0);
+    let play = Rect::from_center(Point::new((x + right) / 2.0, btn_y), PLAY_W, SONG_BTN);
+    let volume_btn = Rect::new(right - SONG_BTN, play.y, SONG_BTN, SONG_BTN);
+    let none = Rect::new(0.0, 0.0, 0.0, 0.0);
+    Layout {
+        art,
+        title: line(48.0),
+        artist: line(65.0),
+        elapsed: Rect::new(x, bar_y - 10.0, left_w + gap, 20.0),
+        bar,
+        remaining: Rect::new(bar.right(), bar_y - 10.0, right - bar.right(), 20.0),
+        prev: Rect::new(play.x - BTN_GAP - SONG_SKIP_W, play.y, SONG_SKIP_W, SONG_BTN),
+        play,
+        next: Rect::new(play.right() + BTN_GAP, play.y, SONG_SKIP_W, SONG_BTN),
+        lyrics_btn: Rect::new(x, play.y, SONG_BTN, SONG_BTN),
+        volume_btn,
+        volume_slider: Rect::new(volume_btn.x - BTN_GAP - VOLUME_W, btn_y - 7.0, VOLUME_W, 14.0),
+        back: none,
+        forward: none,
+        open_btn: none,
+    }
+}
+
+/// Si el deslizador del volumen, desplegado, pisa "siguiente" (que entonces se
+/// retira).
+pub fn volume_covers_next(l: &Layout) -> bool {
+    l.volume_btn.w > 0.0 && l.volume_slider.x < l.next.right() + BTN_GAP
+}
+
 /// La disposición para un cuerpo `body` (420×140, o 520×140 en modo Letras,
 /// donde la columna izquierda se estrecha).
 pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
@@ -81,7 +136,7 @@ pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
     };
     let times_y = y0 + BAR_Y - 10.0;
     Layout {
-        art: Rect::new(x0 + 22.0, y0 + 12.0, ART, ART),
+        art: Rect::new(x0 + 22.0, y0 + 12.0, SMALL_ART, SMALL_ART),
         title: Rect::new(x0 + text_x, y0 + 37.0, right - text_x, 20.0),
         artist: Rect::new(x0 + text_x, y0 + 53.0, right - text_x, 20.0),
         elapsed: Rect::new(x0 + 25.0, times_y, bar_x - 25.0 - 4.0, 20.0),
@@ -109,7 +164,7 @@ pub fn video_layout(body: Rect) -> Layout {
     let back = Rect::new(l.play.x - BTN_GAP - SKIP_W, l.play.y, SKIP_W, BTN);
     let forward = Rect::new(l.play.right() + BTN_GAP, l.play.y, SKIP_W, BTN);
     Layout {
-        art: Rect::new(l.art.x, l.art.y, VIDEO_ART_W, ART),
+        art: Rect::new(l.art.x, l.art.y, VIDEO_ART_W, SMALL_ART),
         title: text(l.title),
         artist: text(l.artist),
         prev: Rect::new(back.x - BTN_GAP - SKIP_W, back.y, SKIP_W, BTN),
@@ -265,6 +320,31 @@ mod tests {
     }
 
     #[test]
+    fn a_song_has_a_big_cover_and_one_column() {
+        for (w, x0) in [(420.0, 0.0), (420.0, 60.0)] {
+            for d in [30.0, 214.0, 900.0, 7200.0] {
+                let body = Rect::new(x0, 0.0, w, 140.0);
+                let l = song_layout(body, d);
+                // Deja libre la cabecera (o la fila de la barra de tareas) y los
+                // puntos de página.
+                assert!(l.art.y >= 18.0 + crate::taskbar_row::H / 2.0 && l.art.bottom() <= 120.0);
+                let row = [l.lyrics_btn, l.prev, l.play, l.next, l.volume_btn];
+                for p in row.windows(2) {
+                    assert!(p[1].x - p[0].right() >= BTN_GAP, "{:?} junto a {:?}", p[0], p[1]);
+                }
+                assert!(row.iter().all(|r| r.bottom() <= 120.0 && r.y >= l.bar.bottom()));
+                assert!(l.title.x >= l.art.right() + 12.0 && l.volume_btn.right() == x0 + w - RIGHT_MARGIN);
+                assert!((l.play.center().x - l.title.center().x).abs() < 1e-3);
+                assert!(l.bar.w > 150.0 && l.elapsed.right() <= l.bar.x && l.remaining.x >= l.bar.right());
+                assert!(l.artist.center().y + 8.0 <= l.bar.y);
+                assert!(volume_covers_next(&l));
+            }
+        }
+        assert!(!volume_covers_next(&layout(Rect::new(0.0, 0.0, 420.0, 140.0), false)));
+        assert!(volume_covers_next(&video_layout(Rect::new(0.0, 0.0, 420.0, 140.0))));
+    }
+
+    #[test]
     fn video_layout_matches_the_spec() {
         let body = Rect::new(0.0, 0.0, 420.0, 140.0);
         let (v, m) = (video_layout(body), layout(body, false));
@@ -309,8 +389,8 @@ mod tests {
     #[test]
     fn only_wide_art_is_decoded_bigger() {
         assert_eq!(art_limit(300, 300, 62), 62, "la música, como hasta ahora");
-        assert_eq!(art_limit(1280, 720, 62), 110);
-        assert_eq!(art_limit(1280, 720, 155), 275);
+        assert_eq!(art_limit(1280, 720, 80), 110);
+        assert_eq!(art_limit(1280, 720, 200), 275);
     }
 
     #[test]

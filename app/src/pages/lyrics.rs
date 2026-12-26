@@ -11,7 +11,7 @@ use crate::ui::{wid_n, Ui};
 use notchi_core::geom::{palette, Point, Rect};
 use notchi_core::i18n::Text;
 use notchi_core::lrc::Lyrics;
-use notchi_core::lyrics_layout::{content_height, offsets, rows, synced_view};
+use notchi_core::lyrics_layout::{content_height, glide, offsets, rows, synced_view, waiting_fps};
 use notchi_core::timeline::LyricClock;
 
 // Textos de la interfaz (en español, D111).
@@ -28,6 +28,8 @@ const PLAIN_GAP: f32 = 2.0;
 const LINE_SPACING: f32 = 1.2;
 /// Píxeles de desplazamiento por tic de rueda en la letra plana.
 const WHEEL_STEP: f32 = 36.0;
+/// Lo que se ilumina la línea que señala el ratón.
+const HOVER_ALPHA: f32 = 0.70;
 
 /// Estado de la columna, dentro de `PageUiState`.
 #[derive(Clone, Debug, Default)]
@@ -114,27 +116,36 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         let pos = m.timeline.position_at(now);
         let t = lu.clock.tick(now, pos, m.is_playing(), m.timeline.rate);
         let current = lyrics.line_index_at(t);
-        let progress = current.map_or(0.0, |i| lyrics.line_progress(i, t));
+        let time = |i: usize| lyrics.lines.get(i).map(|l| l.time_s);
+        let (progress, until) = glide(t, current.and_then(time), time(current.map_or(0, |i| i + 1)));
+        // Sin efectos de animación, la línea cambia de golpe.
+        let progress = if ui.input.calm { 0.0 } else { progress };
+        let gliding = m.is_playing() && progress > 0.0 && progress < 1.0;
+        // Ajustada al píxel se lee más nítida, pero moviéndose daría saltos.
+        let snap = ui.c.set_text_snap(!gliding);
         for row in rows(&lu.heights, current, progress, area.h, SYNCED_GAP) {
             let line = &lyrics.lines[row.index];
             let cy = area.y + row.y;
             let r = Rect::new(area.x, cy - row.h / 2.0, area.w, row.h);
+            let (y0, y1) = (r.y.max(area.y), r.bottom().min(area.bottom()));
+            let hit = Rect::new(r.x, y0, r.w, y1 - y0);
+            let pointed = hit.h > 4.0 && !line.text.trim().is_empty() && ui.hovered(hit);
+            let alpha = if pointed { row.alpha.max(HOVER_ALPHA) } else { row.alpha };
             if !line.text.trim().is_empty() {
                 let saved = ui.c.save_transform();
                 ui.c.scale_about(Point::new(area.x, cy), row.scale);
-                ui.c.text(&line.text, r, &style.color(palette::TEXT.with_alpha(row.alpha)));
+                ui.c.text(&line.text, r, &style.color(palette::TEXT.with_alpha(alpha)));
                 ui.c.restore_transform(saved);
             }
-            let (y0, y1) = (r.y.max(area.y), r.bottom().min(area.bottom()));
-            let hit = Rect::new(r.x, y0, r.w, y1 - y0);
             if hit.h > 4.0 && ui.button(wid_n("lyrics.row", row.index as u64), hit).clicked {
                 cmds.push(Command::Media(MediaCmd::Seek(line.time_s)));
             }
         }
-        if m.is_playing() {
-            // Avance continuo a 30 fps, no a la frecuencia del monitor (O8):
-            // `LyricClock` ya admite huecos de medio segundo.
-            ui.request_live_fps(30.0);
+        ui.c.set_text_snap(snap);
+        if gliding {
+            ui.request_anim();
+        } else if m.is_playing() {
+            ui.request_live_fps(waiting_fps(until));
         }
     } else {
         let max_scroll = (content_height(&lu.heights, PLAIN_GAP) - area.h).max(0.0);

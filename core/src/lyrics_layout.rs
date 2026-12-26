@@ -22,6 +22,34 @@ pub struct Row {
 /// Escala y alfa de las líneas que no son la actual.
 pub const OTHER_SCALE: f32 = 0.93;
 pub const OTHER_ALPHA: f32 = 0.30;
+/// Cerca del borde la letra se desvanece en vez de cortarse: en estos dp.
+const EDGE: f32 = 26.0;
+
+/// Lo que tarda la letra en deslizarse a la línea siguiente. Acaba justo cuando
+/// empieza a cantarse; entre medias está quieta, que se lee mejor y no pide
+/// fotogramas.
+pub const GLIDE_S: f64 = 0.42;
+
+/// Cuánto lleva deslizado hacia la línea siguiente (0..1) y cuánto falta para
+/// empezar, en segundos de canción. `start`: cuándo empezó la actual (None
+/// antes de la primera); `next`: cuándo empieza la siguiente (None en la última).
+pub fn glide(t: f64, start: Option<f64>, next: Option<f64>) -> (f32, f64) {
+    let Some(next) = next else { return (0.0, f64::INFINITY) };
+    // Entre dos líneas muy seguidas, algo de reposo también.
+    let span = start.map_or(GLIDE_S, |s| GLIDE_S.min((next - s) * 0.8)).max(0.01);
+    let left = (next - t).max(0.0);
+    ((1.0 - left / span).clamp(0.0, 1.0) as f32, (left - span).max(0.0))
+}
+
+/// Los fotogramas por segundo mientras la letra está quieta: pocos, y más
+/// cuando está a punto de moverse, para empezar a tiempo.
+pub fn waiting_fps(until_s: f64) -> f64 {
+    if until_s < 0.35 {
+        30.0
+    } else {
+        4.0
+    }
+}
 
 /// Las filas visibles de una letra cuyas líneas miden `heights` (una por
 /// línea), separadas por `gap`, con `current` como línea actual (None:
@@ -59,8 +87,11 @@ pub fn rows(heights: &[f32], current: Option<usize>, progress: f32, viewport_h: 
             let (scale, alpha) = match current {
                 Some(c) if i == c => (mix(1.0, OTHER_SCALE, p), mix(1.0, OTHER_ALPHA, p)),
                 Some(c) if i == c + 1 => (mix(OTHER_SCALE, 1.0, p), mix(OTHER_ALPHA, 1.0, p)),
+                // La primera se enciende al llegar su momento.
+                None if i == 0 => (mix(OTHER_SCALE, 1.0, p), mix(OTHER_ALPHA, 1.0, p)),
                 _ => (OTHER_SCALE, OTHER_ALPHA),
             };
+            let alpha = alpha * (y.min(viewport_h - y) / EDGE).clamp(0.0, 1.0);
             Some(Row {
                 index: i,
                 y,
@@ -149,6 +180,38 @@ mod tests {
         // Y la actual pierde tamaño y alfa a la vez que la siguiente los gana.
         assert!(row(&b, 4).scale < 1.0 && row(&b, 5).scale > OTHER_SCALE);
         assert!(row(&b, 4).alpha < 1.0 && row(&b, 5).alpha > OTHER_ALPHA);
+    }
+
+    #[test]
+    fn the_glide_ends_when_the_next_line_starts() {
+        assert_eq!(glide(10.0, Some(10.0), Some(13.0)), (0.0, 3.0 - GLIDE_S));
+        assert_eq!(glide(13.0, Some(10.0), Some(13.0)), (1.0, 0.0));
+        let (p, until) = glide(13.0 - GLIDE_S / 2.0, Some(10.0), Some(13.0));
+        assert!((p - 0.5).abs() < 1e-3 && until == 0.0);
+        // Dos líneas pegadas: el deslizamiento cabe entre las dos.
+        assert_eq!(glide(10.0, Some(10.0), Some(10.2)).0, 0.0);
+        assert_eq!(glide(10.0, Some(10.0), Some(10.0)).0, 1.0);
+        assert_eq!(glide(50.0, Some(10.0), None), (0.0, f64::INFINITY), "la última");
+        assert!(glide(0.0, None, Some(8.0)).1 > 7.0);
+    }
+
+    #[test]
+    fn a_still_page_asks_for_few_frames_and_wakes_in_time() {
+        assert_eq!(waiting_fps(2.0), 4.0);
+        assert_eq!(waiting_fps(f64::INFINITY), 4.0);
+        // Con 4 por segundo, el siguiente llega antes de que empiece.
+        assert_eq!(waiting_fps(1.0 / 4.0), 30.0);
+    }
+
+    #[test]
+    fn a_line_hands_over_without_a_jump() {
+        let (a, b) = (rows(&even(10), Some(4), 1.0, 108.0, 5.0), rows(&even(10), Some(5), 0.0, 108.0, 5.0));
+        for i in 4..7 {
+            let (x, y) = (row(&a, i), row(&b, i));
+            assert!((x.y - y.y).abs() < 1e-3 && (x.alpha - y.alpha).abs() < 1e-3 && (x.scale - y.scale).abs() < 1e-3);
+        }
+        let (a, b) = (rows(&even(3), None, 1.0, 108.0, 5.0), rows(&even(3), Some(0), 0.0, 108.0, 5.0));
+        assert_eq!(row(&a, 0), row(&b, 0), "la primera también");
     }
 
     #[test]
