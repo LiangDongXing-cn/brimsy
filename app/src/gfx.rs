@@ -2168,29 +2168,32 @@ impl<'a> Canvas<'a> {
     /// at `y1` (a vertical gradient, as under Stats' charts).
     pub fn fill_path_fade(&mut self, segs: &[Seg], c: Color, y0: f32, y1: f32, alpha0: f32, alpha1: f32) {
         let Ok(geo) = self.g.shape(segs, true) else { return };
+        if let Some(brush) = self.fade_brush(c, y0, y1, alpha0, alpha1) {
+            unsafe { self.g.rt.FillGeometry(&geo, &brush, None) };
+        }
+    }
+
+    /// `c` fading from `alpha0` at height `y0` to `alpha1` at `y1`.
+    fn fade_brush(&mut self, c: Color, y0: f32, y1: f32, alpha0: f32, alpha1: f32) -> Option<ID2D1LinearGradientBrush> {
         let c = self.g.paint(c);
         let stop = |position: f32, a: f32| D2D1_GRADIENT_STOP {
             position,
             color: d2d_color(c.with_alpha(c.a * a)),
         };
         let stops = [stop(0.0, alpha0), stop(1.0, alpha1)];
+        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: pt(0.0, y0),
+            endPoint: pt(0.0, y1),
+        };
         unsafe {
-            let Ok(coll) = self
+            let coll = self
                 .g
                 .rt
                 .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
-            else {
-                return;
-            };
-            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: pt(0.0, y0),
-                endPoint: pt(0.0, y1),
-            };
-            let Ok(brush) = self.g.rt.CreateLinearGradientBrush(&props, None, &coll) else {
-                return;
-            };
+                .ok()?;
+            let brush = self.g.rt.CreateLinearGradientBrush(&props, None, &coll).ok()?;
             brush.SetOpacity(self.alpha);
-            self.g.rt.FillGeometry(&geo, &brush, None);
+            Some(brush)
         }
     }
 
@@ -2200,21 +2203,20 @@ impl<'a> Canvas<'a> {
     pub fn notch(&mut self, body: Rect, radius: f32, shoulder: f32, fill: Color, border: Option<Color>) {
         self.path(&notch_segments(body, radius, shoulder), Some(fill), None);
         if let Some(b) = border {
-            // Stroke only the sides and bottom: stroking the closing top segment
-            // or the shoulders leaves a grey seam against the screen edge.
-            let s = shoulder.max(0.0);
-            let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
-            let (x0, x1, y1) = (body.x, body.right(), body.bottom());
-            let top = s.min(body.h);
-            let segs = [
-                Seg::MoveTo(x0, top),
-                Seg::LineTo(x0, (y1 - r).max(top)),
-                Seg::ArcTo(r, r, 0.0, false, false, x0 + r, y1),
-                Seg::LineTo(x1 - r, y1),
-                Seg::ArcTo(r, r, 0.0, false, false, x1, (y1 - r).max(top)),
-                Seg::LineTo(x1, top),
-            ];
-            self.path(&segs, None, Some((b, 1.0)));
+            // The closing top segment is not stroked, and the shoulders fade out
+            // on their way up: a full line there leaves a grey seam against the
+            // screen edge.
+            let segs = border_segments(body, radius, shoulder);
+            let fade = shoulder.max(0.0).min(body.h) * SHOULDER_FADE;
+            let brush = if fade > 0.0 {
+                self.fade_brush(b, 0.0, fade, 0.0, 1.0)
+            } else {
+                None
+            };
+            match (brush, self.g.shape(&segs, false)) {
+                (Some(brush), Ok(geo)) => unsafe { self.g.rt.DrawGeometry(&geo, &brush, 1.0, &self.g.round_stroke) },
+                _ => self.path(&segs, None, Some((b, 1.0))),
+            }
         }
     }
 
@@ -2585,6 +2587,18 @@ pub fn notch_segments(body: Rect, radius: f32, shoulder: f32) -> Vec<Seg> {
         segs.push(Seg::ArcTo(s, s, 0.0, false, true, x1 + s, 0.0));
     }
     segs.push(Seg::Close);
+    segs
+}
+
+/// How far down its shoulders the notch's border has faded in, as a part of
+/// their height.
+const SHOULDER_FADE: f32 = 0.4;
+
+/// The line around the notch: its outline without the top, which is the edge
+/// of the screen.
+fn border_segments(body: Rect, radius: f32, shoulder: f32) -> Vec<Seg> {
+    let mut segs = notch_segments(body, radius, shoulder);
+    segs.pop();
     segs
 }
 
