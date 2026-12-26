@@ -2,7 +2,7 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## Unreleased
+## 0.8.0
 
 ### New
 - Click a network in the network panel and its options open under it: connect or disconnect, and whether Windows connects to it automatically. The info button opens the Wi-Fi page of Windows. Bluetooth devices work the same way.
@@ -13,7 +13,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Five sets of alert sounds that each play their own tunes: bells, marimba, glass, a soft chord and an old console. Click a speaker in Settings → Notifications to hear one and choose it.
 - Choose how long a notification stays, from 2.5 to 12 seconds, in Settings → Notifications → *How long they stay*. It was six seconds, now it is four. Under the pointer it waits.
 - Click the notice of an AI helper and its window comes to the front: the app or the terminal it works in.
-- *Network panel colours*, in the same place: all blue, blue and purple, or the accent colour of Rusty Files.
+- *Network panel colours*, in Settings → Taskbar → Panels: all blue, blue and purple, or the accent colour of Rusty Files.
 
 ### Better
 - With app notifications in the notch, Windows keeps its own corner quiet for good. Some programs, like the Snipping Tool, still came through its Do not disturb. Alarms keep ringing.
