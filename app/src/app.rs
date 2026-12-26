@@ -2264,7 +2264,7 @@ impl App {
                 } else {
                     let calm = quiet(now, self.resumed_at, RESUME_QUIET_S);
                     if self.gear.came(&id, now, calm, audio) {
-                        self.tell_gear(&id, name, kind, battery, audio);
+                        self.tell_gear(&id, name, kind, battery);
                     }
                 }
             }
@@ -2275,13 +2275,14 @@ impl App {
                 let now = clock::mono();
                 let id = r.id.clone();
                 // Los de Bluetooth lo dicen ellos al conectarse.
-                let new = (r.source != notchi_core::devices::Source::Bluetooth && !r.asleep).then(|| (r.name.clone(), r.kind, r.battery));
+                let asleep = r.asleep;
+                let new = (r.source != notchi_core::devices::Source::Bluetooth).then(|| (r.name.clone(), r.kind, r.battery));
                 if self.st.devices.upsert(r, now) {
                     if let Some((name, kind, battery)) = new {
-                        let calm = now < self.gear_quiet_until || quiet(now, self.resumed_at, RESUME_QUIET_S);
-                        let audio = kind == notchi_core::devices::DeviceKind::Headset;
+                        // Dormido está: despertarse no es conectarse.
+                        let calm = asleep || now < self.gear_quiet_until || quiet(now, self.resumed_at, GEAR_RESUME_S);
                         if self.gear.came(&id, now, calm, false) {
-                            self.tell_gear(&id, name, kind, battery.map(|b| b.percent), audio);
+                            self.tell_gear(&id, name, kind, battery.map(|b| b.percent));
                         }
                     }
                     self.check_low_battery(&id, now);
@@ -4604,6 +4605,10 @@ impl App {
         if old.devices.enabled && !new.devices.enabled {
             self.st.forget_devices();
         }
+        // Sin nadie que mire, lo que se sabía de quién está ya no vale.
+        if !new.devices.enabled && (old.devices.enabled || old.notices.gear != new.notices.gear) {
+            self.gear = Default::default();
+        }
         if !old.devices.enabled && new.devices.enabled {
             self.gear_quiet_until = clock::mono() + GEAR_SETTLE_S;
         }
@@ -5043,9 +5048,9 @@ impl App {
         name: String,
         kind: notchi_core::devices::DeviceKind,
         battery: Option<u8>,
-        audio: bool,
     ) {
         let s = &self.st.settings;
+        let audio = kind == notchi_core::devices::DeviceKind::Headset;
         if !s.notices.gear.wants(audio) || s.devices.hidden.contains(&id.0) {
             return;
         }
@@ -6083,6 +6088,9 @@ fn changed_after_first<T>(slot: &mut Option<T>, v: T) -> bool {
 
 /// Al empezar a leer baterías, lo que contesta en este rato ya estaba.
 const GEAR_SETTLE_S: f64 = 20.0;
+/// Lo mismo al volver de suspensión: a un receptor que calla se le pregunta
+/// cada 20 s.
+const GEAR_RESUME_S: f64 = 30.0;
 
 /// Si un cambio de brillo saca el HUD: no en los `BRIGHTNESS_QUIET_S`
 /// siguientes a un cambio de cargador o a volver de suspensión, cuando lo

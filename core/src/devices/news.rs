@@ -30,10 +30,10 @@ impl GearWatch {
         }
     }
 
+    /// Uno que se va estaba, aunque nadie lo dijera: los de Bluetooth que ya
+    /// estaban al arrancar no se anuncian.
     pub fn left(&mut self, id: &DeviceId, now_s: f64) {
-        if let Some(at) = self.seen.get_mut(id) {
-            at.get_or_insert(now_s);
-        }
+        self.seen.entry(id.clone()).or_default().get_or_insert(now_s);
     }
 
     /// Un mando es noticia: `false` si se acaba de decir por el otro camino.
@@ -78,8 +78,8 @@ mod tests {
         let mut w = GearWatch::default();
         assert!(!w.came(&id("a"), 1.0, true, false));
         assert!(!w.came(&id("a"), 100.0, false, false), "ya estaba");
-        w.left(&id("nadie"), 3.0);
-        assert!(w.came(&id("nadie"), 4.0, false, false), "irse sin haber estado no cuenta");
+        w.left(&id("b"), 3.0);
+        assert!(!w.came(&id("b"), 4.0, false, false), "estaba sin que nadie lo dijera");
     }
 
     #[test]
