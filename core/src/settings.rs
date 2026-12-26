@@ -814,14 +814,47 @@ pub enum TopBar {
     AutoHide,
 }
 
+/// De qué aparatos que se conectan se avisa.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum GearNews {
+    #[default]
+    All,
+    /// Solo auriculares y altavoces.
+    Audio,
+    Off,
+}
+
+impl GearNews {
+    pub fn wants(self, audio: bool) -> bool {
+        match self {
+            GearNews::All => true,
+            GearNews::Audio => audio,
+            GearNews::Off => false,
+        }
+    }
+}
+
+/// Hasta la 0.8 era un interruptor, solo de auriculares: apagado sigue apagado.
+impl<'de> Deserialize<'de> for GearNews {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        Ok(match (v.as_bool(), v.as_str()) {
+            (Some(false), _) | (_, Some("Off")) => GearNews::Off,
+            (_, Some("Audio")) => GearNews::Audio,
+            _ => GearNews::All,
+        })
+    }
+}
+
 /// Los avisos del sistema encendidos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NoticeToggles {
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub charger: bool,
-    #[serde(deserialize_with = "or_bool::<_, true>")]
-    pub headphones: bool,
+    /// Los aparatos que se conectan. En el archivo sigue con su nombre de antes.
+    #[serde(rename = "headphones")]
+    pub gear: GearNews,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub network: bool,
 }
@@ -830,7 +863,7 @@ impl Default for NoticeToggles {
     fn default() -> Self {
         Self {
             charger: true,
-            headphones: true,
+            gear: GearNews::All,
             network: true,
         }
     }
@@ -1314,7 +1347,7 @@ pub fn needs(s: &Settings) -> ServiceNeeds {
         media: s.pages.music || s.equalizer,
         audio: s.huds.volume || s.pages.music || s.taskbar_row,
         lyrics: s.pages.music && s.lyrics_online,
-        bluetooth: s.notices.headphones || s.devices.enabled,
+        bluetooth: s.notices.gear != GearNews::Off || s.devices.enabled,
         network: s.notices.network || s.taskbar_row,
         in_use: s.in_use_dot || s.taskbar_row,
         bell: s.taskbar_row || s.windows_notes,
@@ -1816,7 +1849,7 @@ b	c"
         assert!(needs(&k).keys);
         let mut o = Settings::default();
         o.lyrics_online = false;
-        o.notices.headphones = false;
+        o.notices.gear = GearNews::Off;
         o.notices.network = false;
         o.huds.brightness = false;
         let n = needs(&o);
@@ -1997,7 +2030,8 @@ b	c"
         assert!(!s.pages.devices);
         let n = needs(&s);
         assert!(!n.devices);
-        assert_eq!(n.bluetooth, s.notices.headphones);
+        assert_eq!(s.notices.gear, GearNews::Off);
+        assert!(!n.bluetooth);
         assert_eq!(s.settings_version, 6);
     }
 
@@ -2071,9 +2105,26 @@ b	c"
     }
 
     #[test]
+    fn gear_news_reads_the_old_switch() {
+        let read = |v: &str| {
+            serde_json::from_str::<NoticeToggles>(&format!(r#"{{"headphones":{v}}}"#))
+                .unwrap()
+                .gear
+        };
+        assert_eq!(read("true"), GearNews::All);
+        assert_eq!(read("false"), GearNews::Off);
+        assert_eq!(read("7"), GearNews::All, "un valor ilegible toma el de serie");
+        for g in [GearNews::All, GearNews::Audio, GearNews::Off] {
+            assert_eq!(read(&serde_json::to_string(&g).unwrap()), g);
+        }
+        assert!(GearNews::All.wants(false) && GearNews::Audio.wants(true));
+        assert!(!GearNews::Audio.wants(false) && !GearNews::Off.wants(true));
+    }
+
+    #[test]
     fn devices_need_bluetooth() {
         let mut s = Settings::default();
-        s.notices.headphones = false;
+        s.notices.gear = GearNews::Off;
         s.devices.enabled = true;
         let n = needs(&s);
         assert!(n.devices && n.bluetooth);

@@ -1165,19 +1165,7 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         Some(t!("Al enchufarlo y al desenchufarlo", "When you plug it in or unplug it")),
         &mut n.charger,
     );
-    switch_row(
-        ui,
-        ctl,
-        rows[1],
-        "set.n.headphones",
-        Some((Icon::Headphones, Color::hex(0x0A84FF))),
-        t!("Auriculares", "Headphones"),
-        Some(t!(
-            "Al conectarse por Bluetooth, con su batería",
-            "When they connect over Bluetooth, with their battery"
-        )),
-        &mut n.headphones,
-    );
+    gear_news(ui, ctl, rows[1], n);
     switch_row(
         ui,
         ctl,
@@ -1299,6 +1287,26 @@ fn note_time(ui: &mut Ui, ctl: &mut Ctl, r: Rect, s: &mut Settings) {
     let at = NoteTime::ALL.iter().position(|k| *k == s.note_time).unwrap_or(1);
     if let Some(i) = segmented(ui, ctl, wid("set.note_time"), slot, &names, at) {
         s.note_time = NoteTime::ALL[i];
+    }
+}
+
+/// De qué aparatos que se conectan se avisa.
+fn gear_news(ui: &mut Ui, ctl: &mut Ctl, r: Rect, n: &mut notchi_core::settings::NoticeToggles) {
+    use notchi_core::settings::GearNews;
+    let slot = row(
+        ui,
+        r,
+        Some((Icon::Devices, Color::hex(0x0A84FF))),
+        t!("Dispositivos", "Devices"),
+        Some(t!("Al conectarse, con su batería", "When one connects, with its battery")),
+        SEGMENTED_W,
+        ctl.c(),
+    );
+    const ALL: [GearNews; 3] = [GearNews::All, GearNews::Audio, GearNews::Off];
+    let at = ALL.iter().position(|g| *g == n.gear).unwrap_or(0);
+    let names = [t!("Todos", "All"), t!("Solo sonido", "Audio only"), t!("Desactivado", "Off")];
+    if let Some(i) = segmented(ui, ctl, wid("set.n.headphones"), slot, &names, at) {
+        n.gear = ALL[i];
     }
 }
 

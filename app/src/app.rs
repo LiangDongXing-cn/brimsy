@@ -630,6 +630,10 @@ pub struct App {
     charger_changed_at: Option<f64>,
     /// Cuándo volvió el PC de suspensión por última vez (D89).
     resumed_at: Option<f64>,
+    /// Los aparatos que ya se sabe que están.
+    gear: notchi_core::devices::news::GearWatch,
+    /// Hasta cuándo lo que sale al leer las baterías ya estaba.
+    gear_quiet_until: f64,
     /// `STABAR_SIMULATE=1` al arrancar: se aceptan eventos de prueba (D90).
     simulate: bool,
     /// El cristal del Esmerilado y el Líquido: la copia de la pantalla y la
@@ -784,6 +788,8 @@ impl App {
             lang: None,
             charger_changed_at: None,
             resumed_at: None,
+            gear: Default::default(),
+            gear_quiet_until: clock::mono() + GEAR_SETTLE_S,
             simulate: std::env::var("STABAR_SIMULATE").is_ok_and(|v| v == "1"),
             glass: crate::glass::Glass::new(glass_capture_test(
                 std::env::var("STABAR_SIMULATE").ok().as_deref(),
@@ -1292,7 +1298,12 @@ impl App {
                         // Se pulsa el aviso, no lo que se dejó abierto antes.
                         self.left = None;
                     }
-                    if let Some(page) = self.peek.as_ref().and_then(peek_page) {
+                    if let Some(page) = self
+                        .peek
+                        .as_ref()
+                        .and_then(peek_page)
+                        .filter(|p| pages::page_on(*p, &self.st.settings.pages))
+                    {
                         self.set_page(page);
                     }
                     self.hover.pointer_inside(clock::mono());
@@ -2240,14 +2251,21 @@ impl App {
                 self.net_news(None);
             }
             AppEvent::Bluetooth {
+                id,
+                kind,
                 name,
                 connected,
                 battery,
                 audio,
             } => {
-                let calm = quiet(clock::mono(), self.resumed_at, RESUME_QUIET_S);
-                if headphones_news(connected, audio, calm) {
-                    self.offer_system(PeekKind::Headphones { name, battery });
+                let now = clock::mono();
+                if !connected {
+                    self.gear.left(&id, now);
+                } else {
+                    let calm = quiet(now, self.resumed_at, RESUME_QUIET_S);
+                    if self.gear.came(&id, now, calm, audio) {
+                        self.tell_gear(&id, name, kind, battery, audio);
+                    }
                 }
             }
             // Con la función apagada no se apunta nada (un hilo que tarda en
@@ -2256,7 +2274,16 @@ impl App {
             AppEvent::Device(r) => {
                 let now = clock::mono();
                 let id = r.id.clone();
+                // Los de Bluetooth lo dicen ellos al conectarse.
+                let new = (r.source != notchi_core::devices::Source::Bluetooth && !r.asleep).then(|| (r.name.clone(), r.kind, r.battery));
                 if self.st.devices.upsert(r, now) {
+                    if let Some((name, kind, battery)) = new {
+                        let calm = now < self.gear_quiet_until || quiet(now, self.resumed_at, RESUME_QUIET_S);
+                        let audio = kind == notchi_core::devices::DeviceKind::Headset;
+                        if self.gear.came(&id, now, calm, false) {
+                            self.tell_gear(&id, name, kind, battery.map(|b| b.percent), audio);
+                        }
+                    }
                     self.check_low_battery(&id, now);
                     // El panel de la batería puede estar a la vista.
                     self.request_frame();
@@ -2264,6 +2291,9 @@ impl App {
             }
             AppEvent::DeviceGone { id, source } => {
                 self.st.devices.gone(&id, source);
+                if self.st.devices.get(&id).is_none() {
+                    self.gear.left(&id, clock::mono());
+                }
                 self.request_frame();
             }
             AppEvent::InUse(who) => {
@@ -4574,6 +4604,9 @@ impl App {
         if old.devices.enabled && !new.devices.enabled {
             self.st.forget_devices();
         }
+        if !old.devices.enabled && new.devices.enabled {
+            self.gear_quiet_until = clock::mono() + GEAR_SETTLE_S;
+        }
         // Lo que se ve y se acaba de apagar se quita.
         if self.hud.as_ref().is_some_and(|h| !hud_allowed(h, &new)) {
             self.dismiss_hud();
@@ -5000,6 +5033,26 @@ impl App {
                 });
             }
         }
+    }
+
+    /// Avisa de un aparato que se acaba de conectar, si el usuario quiere los de
+    /// su clase y no lo tiene escondido.
+    fn tell_gear(
+        &mut self,
+        id: &notchi_core::devices::DeviceId,
+        name: String,
+        kind: notchi_core::devices::DeviceKind,
+        battery: Option<u8>,
+        audio: bool,
+    ) {
+        let s = &self.st.settings;
+        if !s.notices.gear.wants(audio) || s.devices.hidden.contains(&id.0) {
+            return;
+        }
+        if kind == notchi_core::devices::DeviceKind::Gamepad && !self.gear.pad(clock::mono()) {
+            return;
+        }
+        self.offer_system(PeekKind::Gear { name, kind, battery });
     }
 
     /// Un paso de un ayudante de IA. En el log, sin nombres de carpetas.
@@ -6028,17 +6081,14 @@ fn changed_after_first<T>(slot: &mut Option<T>, v: T) -> bool {
     slot.replace(v).is_some()
 }
 
+/// Al empezar a leer baterías, lo que contesta en este rato ya estaba.
+const GEAR_SETTLE_S: f64 = 20.0;
+
 /// Si un cambio de brillo saca el HUD: no en los `BRIGHTNESS_QUIET_S`
 /// siguientes a un cambio de cargador o a volver de suspensión, cuando lo
 /// cambia Windows y no el usuario (D97).
 fn brightness_news(now: f64, charger_changed_at: Option<f64>, resumed_at: Option<f64>) -> bool {
     !quiet(now, charger_changed_at, BRIGHTNESS_QUIET_S) && !quiet(now, resumed_at, BRIGHTNESS_QUIET_S)
-}
-
-/// Si un cambio de Bluetooth es noticia: solo unos auriculares (audio) que se
-/// conectan, y no en la calma tras volver de suspensión (D96).
-fn headphones_news(connected: bool, audio: bool, quiet: bool) -> bool {
-    connected && audio && !quiet
 }
 
 /// El aviso de una noticia de la red: sin nombre al perderse; al volver, la
@@ -6108,7 +6158,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Charger { charging: false, .. } => "charger off",
         PeekKind::Agent(_) => "agent",
         PeekKind::Download { .. } => "download",
-        PeekKind::Headphones { .. } => "headphones",
+        PeekKind::Gear { .. } => "device connected",
         PeekKind::LowBattery { .. } => "low battery",
         PeekKind::Network { online: false, .. } => "network lost",
         PeekKind::Network { online: true, .. } => "network back",
@@ -6147,6 +6197,7 @@ fn peek_page(kind: &PeekKind) -> Option<PageKind> {
         PeekKind::Water => Some(PageKind::Water),
         PeekKind::Task(_) => Some(PageKind::Todo),
         PeekKind::Download { .. } => Some(PageKind::Shelf),
+        PeekKind::Gear { .. } => Some(PageKind::Devices),
         _ => None,
     }
 }
@@ -6301,7 +6352,7 @@ fn shelf_takes_downloads(s: &Settings) -> bool {
 fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
     match k {
         PeekKind::Charger { .. } => s.notices.charger,
-        PeekKind::Headphones { .. } => s.notices.headphones,
+        PeekKind::Gear { kind, .. } => s.notices.gear.wants(*kind == notchi_core::devices::DeviceKind::Headset),
         PeekKind::Agent(n) => n.kind.allowed(&s.agents),
         PeekKind::LowBattery { .. } => s.devices.enabled && s.devices.low_alert,
         PeekKind::Network { .. } => s.notices.network,
@@ -6726,11 +6777,21 @@ mod tests {
     }
 
     #[test]
-    fn only_connected_audio_is_news() {
-        assert!(headphones_news(true, true, false));
-        assert!(!headphones_news(false, true, false), "desconectarse no avisa");
-        assert!(!headphones_news(true, false, false), "un ratón o un teclado no avisan");
-        assert!(!headphones_news(true, true, true), "en la calma tras suspensión no avisa");
+    fn gear_follows_its_setting_and_opens_devices() {
+        use notchi_core::{devices::DeviceKind, settings::GearNews};
+        let of = |kind| PeekKind::Gear {
+            name: "X".into(),
+            kind,
+            battery: None,
+        };
+        let mut s = Settings::default();
+        assert!(system_peek_allowed(&of(DeviceKind::Mouse), &s));
+        s.notices.gear = GearNews::Audio;
+        assert!(!system_peek_allowed(&of(DeviceKind::Mouse), &s));
+        assert!(system_peek_allowed(&of(DeviceKind::Headset), &s));
+        s.notices.gear = GearNews::Off;
+        assert!(!system_peek_allowed(&of(DeviceKind::Headset), &s));
+        assert_eq!(peek_page(&of(DeviceKind::Mouse)), Some(PageKind::Devices));
     }
 
     #[test]

@@ -166,7 +166,7 @@ impl Services {
         toggle(&mut self.bluetooth, needs.bluetooth, "bluetooth", || {
             try_start(
                 "bluetooth",
-                "no headphone notices",
+                "no notices of connected devices",
                 bluetooth::BluetoothService::start(sink.clone()),
             )
         });

@@ -796,7 +796,9 @@ impl Worker {
         } else {
             dev.name.clone()
         };
-        let audio = audio.unwrap_or(false);
+        let audio = audio.or(dev.audio).unwrap_or(false);
+        let id = device_id(key, dev.container);
+        let kind = kind_from_hints(&dev.endpoints).unwrap_or_else(|| kind_from(audio, &dev.name));
         crate::pinfo!(
             "bluetooth: device {} (audio {audio}, battery {})",
             if connected { "connected" } else { "disconnected" },
@@ -806,6 +808,8 @@ impl Worker {
             self.battery_due = Some(Instant::now());
         }
         self.sink.send(AppEvent::Bluetooth {
+            id,
+            kind,
             name,
             connected,
             battery,

@@ -1,0 +1,92 @@
+//! Qué aparato recién conectado es noticia: el que no estaba, y no el que se
+//! cayó un momento y volvió (un ratón que cambia de canal, una pila floja).
+
+use super::DeviceId;
+use std::collections::HashMap;
+
+/// Fuera menos de esto, uno que vuelve no es noticia.
+pub const AWAY_S: f64 = 60.0;
+
+/// Los mandos llegan por dos caminos con ids distintos (Bluetooth y el de
+/// Xbox): dentro de esto es el mismo.
+const PAD_TWICE_S: f64 = 15.0;
+
+#[derive(Default)]
+pub struct GearWatch {
+    /// `None`: está. `Some`: cuándo se fue.
+    seen: HashMap<DeviceId, Option<f64>>,
+    pad_at: Option<f64>,
+}
+
+impl GearWatch {
+    /// true = es noticia. `calm`: al arrancar o al volver de suspensión, cuando
+    /// lo que aparece ya estaba. `always`: el sonido, que se saca de su caja a
+    /// propósito.
+    pub fn came(&mut self, id: &DeviceId, now_s: f64, calm: bool, always: bool) -> bool {
+        match self.seen.insert(id.clone(), None) {
+            Some(None) => false,
+            Some(Some(left)) if !always && now_s - left < AWAY_S => false,
+            _ => !calm,
+        }
+    }
+
+    pub fn left(&mut self, id: &DeviceId, now_s: f64) {
+        if let Some(at) = self.seen.get_mut(id) {
+            at.get_or_insert(now_s);
+        }
+    }
+
+    /// Un mando es noticia: `false` si se acaba de decir por el otro camino.
+    pub fn pad(&mut self, now_s: f64) -> bool {
+        let told = self.pad_at.is_some_and(|t| now_s - t < PAD_TWICE_S);
+        self.pad_at = Some(now_s);
+        !told
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(s: &str) -> DeviceId {
+        DeviceId(s.into())
+    }
+
+    #[test]
+    fn a_new_one_is_told_once() {
+        let mut w = GearWatch::default();
+        assert!(w.came(&id("a"), 0.0, false, false));
+        assert!(!w.came(&id("a"), 5.0, false, false), "sigue ahí");
+        assert!(w.came(&id("b"), 5.0, false, false));
+    }
+
+    #[test]
+    fn a_short_drop_is_not_news() {
+        let mut w = GearWatch::default();
+        w.came(&id("a"), 0.0, false, false);
+        w.left(&id("a"), 10.0);
+        w.left(&id("a"), 50.0);
+        assert!(w.came(&id("a"), 10.0 + AWAY_S, false, false), "cuenta desde que se fue");
+        w.left(&id("a"), 100.0);
+        assert!(!w.came(&id("a"), 102.0, false, false));
+        w.left(&id("a"), 103.0);
+        assert!(w.came(&id("a"), 105.0, false, true), "el sonido, siempre");
+    }
+
+    #[test]
+    fn what_was_there_already_is_silent() {
+        let mut w = GearWatch::default();
+        assert!(!w.came(&id("a"), 1.0, true, false));
+        assert!(!w.came(&id("a"), 100.0, false, false), "ya estaba");
+        w.left(&id("nadie"), 3.0);
+        assert!(w.came(&id("nadie"), 4.0, false, false), "irse sin haber estado no cuenta");
+    }
+
+    #[test]
+    fn a_pad_on_two_roads_is_told_once() {
+        let mut w = GearWatch::default();
+        assert!(w.pad(10.0));
+        assert!(!w.pad(12.0));
+        assert!(w.pad(100.0));
+    }
+}

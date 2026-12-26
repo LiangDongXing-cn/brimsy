@@ -62,8 +62,12 @@ pub enum PeekKind {
     Agent(notchi_core::agent::Notice),
     /// El cargador entró (`charging`) o salió, con el porcentaje si se sabe.
     Charger { charging: bool, percent: Option<u8> },
-    /// Unos auriculares Bluetooth se conectaron.
-    Headphones { name: String, battery: Option<u8> },
+    /// Un aparato inalámbrico se conectó.
+    Gear {
+        name: String,
+        kind: notchi_core::devices::DeviceKind,
+        battery: Option<u8>,
+    },
     /// Internet se perdió o volvió (`name`: la Wi-Fi; None con cable).
     Network { online: bool, name: Option<String> },
     /// Un dispositivo bajó del umbral de batería (spec de dispositivos, 6.4).

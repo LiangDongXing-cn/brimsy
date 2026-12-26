@@ -140,7 +140,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
         PeekKind::Charger { charging: true, .. } => (CHARGING.to_string(), String::new()),
         PeekKind::Charger { charging: false, .. } => (ON_BATTERY.to_string(), String::new()),
         PeekKind::Agent(n) => agent_text(n),
-        PeekKind::Headphones { name, .. } => (name.clone(), CONNECTED.to_string()),
+        PeekKind::Gear { name, .. } => (name.clone(), CONNECTED.to_string()),
         PeekKind::Network { online: false, .. } => (NO_INTERNET.to_string(), CONNECTION_LOST.to_string()),
         PeekKind::Network { online: true, name } => (BACK_ONLINE.to_string(), name.clone().unwrap_or_else(|| ETHERNET.to_string())),
         PeekKind::LowBattery { name, .. } => (name.clone(), LOW_BATTERY_TEXT.to_string()),
@@ -224,7 +224,7 @@ fn peek_battery(kind: &PeekKind, pc: &PowerState) -> Option<PowerState> {
             limited: pc.limited,
             ..of(p)
         }),
-        PeekKind::Headphones { battery, .. } => battery.map(of),
+        PeekKind::Gear { battery, .. } => battery.map(of),
         PeekKind::LowBattery { percent, .. } => Some(of(*percent)),
         _ => None,
     }
@@ -252,9 +252,6 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
         PeekKind::Charger { .. } => {
             ui.c.icon(Icon::Monitor, Rect::from_center(icon_c, 22.0, 22.0), palette::TEXT);
         }
-        PeekKind::Headphones { .. } => {
-            ui.c.icon(Icon::Headphones, Rect::from_center(icon_c, 22.0, 22.0), palette::TEXT);
-        }
         PeekKind::Network { online, .. } => {
             let (icon, color) = if *online {
                 (Icon::Wifi, palette::GREEN)
@@ -263,7 +260,7 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
             };
             ui.c.icon(icon, Rect::from_center(icon_c, 22.0, 22.0), color);
         }
-        PeekKind::LowBattery { kind, .. } => {
+        PeekKind::Gear { kind, .. } | PeekKind::LowBattery { kind, .. } => {
             ui.c.icon(device_icon(*kind), Rect::from_center(icon_c, 22.0, 22.0), palette::TEXT);
         }
         // Lo dibuja `draw_note_peek`, con el icono del programa.
@@ -792,7 +789,8 @@ mod tests {
         let p = of(charger(Some(64))).unwrap();
         assert_eq!((p.percent, p.charging, p.limited), (Some(64), true, true));
         assert!(of(charger(None)).is_none(), "sin porcentaje no se dibuja");
-        let buds = |battery| PeekKind::Headphones {
+        let buds = |battery| PeekKind::Gear {
+            kind: notchi_core::devices::DeviceKind::Headset,
             name: "Test Buds".into(),
             battery,
         };
@@ -820,7 +818,8 @@ mod tests {
             }),
             pair("Con batería", "")
         );
-        let buds = PeekKind::Headphones {
+        let buds = PeekKind::Gear {
+            kind: notchi_core::devices::DeviceKind::Headset,
             name: "Test Buds".into(),
             battery: Some(80),
         };

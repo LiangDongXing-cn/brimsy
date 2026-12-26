@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub mod alert;
 pub mod book;
 pub mod hidpp;
+pub mod news;
 pub mod schedule;
 pub mod table;
 

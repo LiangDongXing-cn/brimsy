@@ -136,8 +136,10 @@ pub enum AppEvent {
         source: notchi_core::devices::Source,
     },
     /// Un aparato Bluetooth se conectó o se desconectó;
-    /// `audio` si es de sonido. La app solo avisa de los de audio conectados.
+    /// `audio` si es de sonido.
     Bluetooth {
+        id: notchi_core::devices::DeviceId,
+        kind: notchi_core::devices::DeviceKind,
         name: String,
         connected: bool,
         battery: Option<u8>,

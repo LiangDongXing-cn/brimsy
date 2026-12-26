@@ -2,6 +2,14 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
+## Unreleased
+
+### New
+- Any wireless device that connects says so on the notch, with its battery: mice, keyboards and controllers too, not only headphones. Click it for the Devices page. Those with a receiver of their own join in when *Read device battery* is on. Choose all, audio only or off in Settings → Notifications → *Devices*.
+
+### Better
+- A mouse you switch from Bluetooth to its own receiver shows up again by itself (receivers of Ajazz, Inphic and others). Brimsy looked once, often before the mouse was there. Switched off, it leaves the Devices page within some ten seconds.
+
 ## 0.8.0
 
 ### New

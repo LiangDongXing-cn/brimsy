@@ -30,8 +30,14 @@ pub fn parse(json: &str) -> Option<AppEvent> {
         }));
     }
     if let Some(b) = v.get("bluetooth") {
+        let name = b.get("name")?.as_str()?.to_string();
         return Some(AppEvent::Bluetooth {
-            name: b.get("name")?.as_str()?.to_string(),
+            id: DeviceId(format!("sim:{name}")),
+            kind: b
+                .get("kind")
+                .and_then(|k| serde_json::from_value(k.clone()).ok())
+                .unwrap_or(DeviceKind::Headset),
+            name,
             connected: b.get("connected").and_then(Value::as_bool).unwrap_or(true),
             battery: b.get("battery").and_then(byte),
             audio: b.get("audio").and_then(Value::as_bool).unwrap_or(true),
@@ -249,6 +255,7 @@ mod tests {
                 connected,
                 battery,
                 audio,
+                ..
             }) => {
                 assert_eq!(name, "Test Buds");
                 assert!(connected && audio);
