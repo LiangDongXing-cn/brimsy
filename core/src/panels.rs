@@ -717,6 +717,9 @@ pub struct Power {
     pub screens: Vec<Screen>,
     /// Si la carga para en el 80 %; `None` si aquí no se puede elegir.
     pub limit: Option<bool>,
+    /// Con cuánta batería empieza Windows a ahorrar: 100, siempre que no esté
+    /// enchufado; 0, nunca. `None` si no hay batería o no lo dice.
+    pub saver: Option<u8>,
     /// Un sobremesa: sin batería de la que hablar.
     pub alone: bool,
 }
@@ -841,6 +844,8 @@ pub enum Do {
     AppVolume(String, f32),
     AppMute(String, bool),
     Mode(PowerMode),
+    /// Ahorrar siempre que no esté enchufado, o como estaba antes.
+    Saver(bool),
     Brightness(u8),
     /// El brillo de un monitor externo, por su sitio en la lista.
     Screen(usize, u8),
@@ -992,6 +997,11 @@ impl Data {
                 for a in self.sound.iter_mut().flat_map(|s| &mut s.apps).filter(|a| a.name == *name) {
                     a.level = *level;
                     a.muted &= *level <= 0.0;
+                }
+            }
+            Do::Saver(on) => {
+                if let Some(p) = &mut self.power {
+                    p.saver = Some(if *on { 100 } else { 0 });
                 }
             }
             Do::Mode(m) => {

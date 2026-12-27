@@ -234,6 +234,7 @@ impl Source {
             (Source::More(..), Do::Tray(key, right)) => tray::click(*key, *right),
             (Source::More(..), Do::Quiet(on)) => quiet::set(*on).map_err(|e| e.to_string()),
             (Source::Power(s) | Source::More(s, _), Do::Screen(i, level)) => s.set(*i, *level),
+            (Source::Power(_) | Source::More(..), Do::Saver(on)) => power::set_saver(*on),
             (Source::Power(_) | Source::More(..), Do::Mode(m)) => power::set_mode(*m),
             (Source::Power(_) | Source::More(..), Do::Brightness(b)) => power::set_brightness(*b),
             (Source::Notes(n), Do::Dismiss(ids)) => n.dismiss(ids),

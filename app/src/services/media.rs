@@ -501,7 +501,7 @@ struct Worker {
     resync_at: Option<Instant>,
     /// Lo que se pidió con el botón (sonar o no), hasta ver si el reproductor
     /// lo hizo.
-    asked: Option<bool>,
+    asked: Option<(u64, bool)>,
     connect_at: Option<Instant>,
     connect_backoff: Duration,
 }
@@ -1204,7 +1204,7 @@ impl Worker {
         let result = match &cmd {
             MediaCmd::PlayPause => {
                 let play = playback_status(&session) != PlaybackStatus::Playing;
-                self.asked = Some(play);
+                self.asked = Some((self.sessions[i].sid, play));
                 play_or_pause(&session, play)
             }
             MediaCmd::Next => run_bool(session.TrySkipNextAsync()),
@@ -1237,11 +1237,9 @@ impl Worker {
 
     /// Un reproductor puede aceptar la orden y no hacer nada: que se sepa.
     fn check_asked(&mut self) {
-        let Some(play) = self.asked.take() else { return };
-        let now = self
-            .chosen
-            .and_then(|sid| self.index_of(sid))
-            .map(|i| playback_status(&self.sessions[i].session));
+        let Some((sid, play)) = self.asked.take() else { return };
+        // A ese, aunque el notch siga ya a otro que también sonaba.
+        let now = self.index_of(sid).map(|i| playback_status(&self.sessions[i].session));
         if now.is_some_and(|s| (s == PlaybackStatus::Playing) != play) {
             crate::pwarn!("media: the player did not {}", if play { "play" } else { "pause" });
         }

@@ -358,12 +358,11 @@ pub fn tuning_for(style: Style) -> Option<&'static Tuning> {
 }
 
 /// Si el cristal (y con él la copia de la pantalla) tiene que estar en
-/// marcha: con el Esmerilado o el Líquido, el notch a la vista (spec 7.4) y
-/// fuera de las capturas (`hidden_in_capture`, el ajuste del usuario; si no,
-/// la copia lo vería a él mismo, D118). Si falta algo, nada: el estilo se
-/// pinta como el Ahumado.
-pub fn glass_wanted(style: Style, notch_visible: bool, hidden_in_capture: bool) -> bool {
-    notch_visible && hidden_in_capture && tuning_for(style).is_some()
+/// marcha: con el Esmerilado o el Líquido y el notch a la vista (spec 7.4).
+/// Que salga o no en las capturas no cambia el estilo: solo si la copia es
+/// continua o una foto (`Glass::sync`).
+pub fn glass_wanted(style: Style, notch_visible: bool) -> bool {
+    notch_visible && tuning_for(style).is_some()
 }
 
 #[cfg(test)]
@@ -610,19 +609,15 @@ mod tests {
 
     #[test]
     fn glass_runs_only_for_frost_or_liquid_while_the_notch_shows() {
-        assert!(glass_wanted(Style::Frost, true, true));
-        assert!(glass_wanted(Style::Liquid, true, true));
+        assert!(glass_wanted(Style::Frost, true));
+        assert!(glass_wanted(Style::Liquid, true));
         for s in [Style::Classic, Style::Smoke, Style::Light] {
-            assert!(!glass_wanted(s, true, true), "{s:?}");
+            assert!(!glass_wanted(s, true), "{s:?}");
             assert!(tuning_for(s).is_none());
         }
         // Escondido (pantalla completa): nada, ni con el líquido.
-        assert!(!glass_wanted(Style::Frost, false, true));
-        assert!(!glass_wanted(Style::Liquid, false, true));
-        // Con el notch en las capturas el cristal se vería a sí mismo: nada
-        // (se pinta como el Ahumado; D118).
-        assert!(!glass_wanted(Style::Liquid, true, false));
-        assert!(!glass_wanted(Style::Frost, true, false));
+        assert!(!glass_wanted(Style::Frost, false));
+        assert!(!glass_wanted(Style::Liquid, false));
         assert_eq!(tuning_for(Style::Frost), Some(&FROST));
         assert_eq!(tuning_for(Style::Liquid), Some(&LIQUID));
     }

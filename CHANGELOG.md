@@ -2,6 +2,15 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
+## Unreleased
+
+### New
+- *Battery saver* has a switch in the battery panel: Windows then saves whenever the charger is out. Turn it off and Windows is back to the level it had before.
+
+### Better
+- Frosted and Liquid stay glass when the notch shows in screenshots. The picture behind them then stands still, and is renewed when you open the notch or change window. Before, they turned into Smoked.
+- *Do not disturb* in the More panel works while app notifications come out in the notch. It showed the state of Windows, which Brimsy keeps on then, so a click did nothing.
+
 ## 0.9.1
 
 ### Better

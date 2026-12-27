@@ -745,8 +745,8 @@ fn hiding(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         Some(t!("Juegos, vídeos y presentaciones", "Games, videos and presentations")),
         &mut s.hide_fullscreen,
     );
-    if s.style.is_glass() && !s.hide_in_capture {
-        p.note(ui, ctl, t!("Sin ocultarse en capturas, el Esmerilado y el Líquido se ven como el Ahumado: el cristal necesita copiar lo que hay detrás sin copiarse a sí mismo.", "If the notch isn't hidden from captures, Frosted and Liquid look like Smoked: the glass has to copy what's behind it without copying itself."));
+    if s.glass_still() {
+        p.note(ui, ctl, t!("Al salir en las capturas, el cristal enseña una foto de lo que hay detrás, que se renueva al abrir el notch o cambiar de ventana. Oculto, se mueve con ello.", "While the notch shows in captures, its glass is a still picture of what's behind it, renewed when you open the notch or change window. Hidden, it moves along."));
     }
 }
 

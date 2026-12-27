@@ -70,6 +70,11 @@ pub fn quiet_note_path() -> PathBuf {
     data_dir().join("windows-dnd.txt")
 }
 
+/// Con cuánta batería ahorraba Windows antes de pedirle que ahorre siempre.
+pub fn saver_note_path() -> PathBuf {
+    data_dir().join("windows-saver.txt")
+}
+
 pub fn log_path() -> PathBuf {
     cache_dir().join("brimsy.log")
 }

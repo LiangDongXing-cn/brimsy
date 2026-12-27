@@ -106,6 +106,9 @@ const MASCOT_FPS: f64 = 30.0;
 const TIMER_ASIDE: usize = 27;
 /// La próxima pregunta por una versión nueva, solo con su ajuste encendido.
 const TIMER_UPDATE: usize = 28;
+/// Otra foto para el cristal, si el notch sale en las capturas.
+const TIMER_GLASS_AGAIN: usize = 31;
+const GLASS_AGAIN_MS: u32 = 400;
 /// Ni nada más arrancar, ni con el notch ocupado.
 const UPDATE_FIRST_S: u64 = 30;
 const UPDATE_BUSY_S: u64 = 10 * 60;
@@ -1778,6 +1781,15 @@ impl App {
                 self.save_now();
             }
             TIMER_SAVE_SETTINGS => self.save_settings_now(),
+            TIMER_GLASS_AGAIN => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_GLASS_AGAIN);
+                }
+                // Con un recorte en marcha no: el notch faltaría en él.
+                if !services::fullscreen::snipping() && self.glass.look_again() {
+                    self.request_frame();
+                }
+            }
             TIMER_UPDATE => {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_UPDATE);
@@ -2187,6 +2199,10 @@ impl App {
                 }
                 if !self.fullscreen {
                     self.raise();
+                    // Otra ventana detrás del cristal, cuando acabe de salir.
+                    unsafe {
+                        SetTimer(self.hwnd, TIMER_GLASS_AGAIN, GLASS_AGAIN_MS, None);
+                    }
                 }
             }
             AppEvent::Backdrop => {
@@ -2660,6 +2676,7 @@ impl App {
             return;
         }
         self.leave_rest(RestExit::Open);
+        self.glass.look_again();
         self.st.visits.clear();
         self.st.crowd.clear();
         // Abrir el notch descarta el aviso o el HUD que se veía (cuenta como
@@ -3233,6 +3250,7 @@ impl App {
             right: self.surface.x + sw,
             bottom: self.surface.y + sh,
         };
+        self.glass.set_still(!self.st.settings.hide_in_capture);
         self.glass
             .sync(copy_on, self.hwnd, &self.sink, self.monitor.handle, window_px, &mut self.gfx);
         self.glass.set_pace(&prefs, self.expanded, !self.island.settled());
@@ -3914,8 +3932,7 @@ impl App {
     /// El cristal tiene que estar en marcha: estilo de cristal y el notch a
     /// la vista (D113).
     fn glass_wanted(&self) -> bool {
-        let s = &self.st.settings;
-        notchi_core::glass::glass_wanted(self.style(), !self.fullscreen && !self.locked, s.hide_in_capture)
+        notchi_core::glass::glass_wanted(self.style(), !self.fullscreen && !self.locked)
     }
 
     /// El cristal puede dibujar de verdad: lo quiere el estilo, no se rindió
@@ -4722,7 +4739,7 @@ impl App {
         if old.hide_in_capture != new.hide_in_capture {
             window::hide_in_capture(self.hwnd, new.hide_in_capture);
         }
-        if (old.style != new.style || old.hide_in_capture != new.hide_in_capture) && !self.glass_wanted() {
+        if old.style != new.style && !self.glass_wanted() {
             // Fuera del cristal se para al momento: sin copia de la pantalla y
             // el notch otra vez en las capturas. Al entrar, arranca en el
             // frame siguiente (D113).

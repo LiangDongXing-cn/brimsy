@@ -1470,9 +1470,9 @@ impl Settings {
         }
     }
 
-    /// Un estilo de cristal que no puede verse: el notch sale en las capturas,
-    /// y el cristal se copiaría a sí mismo (D118).
-    pub fn glass_paused(&self) -> bool {
+    /// El cristal es una foto de lo de detrás y no una copia continua: el notch
+    /// sale en las capturas, y se copiaría a sí mismo (D118).
+    pub fn glass_still(&self) -> bool {
         self.style.is_glass() && !self.hide_in_capture
     }
 
@@ -1860,13 +1860,13 @@ b	c"
     }
 
     #[test]
-    fn glass_is_paused_only_while_the_notch_is_in_captures() {
+    fn glass_stands_still_only_while_the_notch_is_in_captures() {
         let mut s = Settings::default();
-        assert!(!s.glass_paused());
+        assert!(!s.glass_still());
         s.choose_style(Style::Frost);
-        assert!(!s.glass_paused());
+        assert!(!s.glass_still());
         s.hide_in_capture = false;
-        assert!(s.glass_paused());
+        assert!(s.glass_still());
     }
 
     #[test]

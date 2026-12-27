@@ -6,13 +6,17 @@
 use notchi_core::panels::{Power, PowerMode};
 use windows::core::{s, w, GUID, PCSTR};
 use windows::Win32::Devices::Display::{DISPLAY_BRIGHTNESS, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS};
-use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL};
 use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
-use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::Power::{
+    GetSystemPowerStatus, PowerGetActiveScheme, PowerReadDCValueIndex, PowerSetActiveScheme, PowerWriteDCValueIndex, SYSTEM_POWER_STATUS,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 
 const SAVER: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
+const SAVER_GROUP: GUID = GUID::from_u128(0xde830923_a562_41af_a086_e3a2c6bad2da);
+const SAVER_FROM: GUID = GUID::from_u128(0xe69653ca_cf7f_4f05_aa73_cb833fa90ad4);
 const FAST: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
 
 /// Un plan sin nada encima es el equilibrado, y también uno que no se conoce.
@@ -49,6 +53,7 @@ pub fn read() -> Power {
         left_s: Some(s.BatteryLifeTime).filter(|t| known && *t != u32::MAX),
         brightness: Lcd::open().and_then(|l| l.level()),
         limit: if alone { None } else { crate::services::power::limit() },
+        saver: if alone { None } else { saver() },
         alone,
         screens: Vec::new(),
     }
@@ -64,6 +69,56 @@ pub fn set_mode(mode: PowerMode) -> Result<(), String> {
     match unsafe { set(&mut overlay) } {
         0 => Ok(()),
         code => Err(format!("power mode: {code}")),
+    }
+}
+
+/// El ahorro de batería de Windows empieza por debajo de un porcentaje, que se
+/// guarda en el plan de energía. No hay otro interruptor para un programa: con
+/// 100 ahorra siempre que no esté enchufado.
+fn plan() -> Option<Plan> {
+    let mut p = std::ptr::null_mut();
+    (unsafe { PowerGetActiveScheme(None, &mut p) }.is_ok() && !p.is_null()).then_some(Plan(p))
+}
+
+struct Plan(*mut GUID);
+
+impl Drop for Plan {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = LocalFree(HLOCAL(self.0.cast()));
+        }
+    }
+}
+
+fn saver() -> Option<u8> {
+    let plan = plan()?;
+    let mut v = 0u32;
+    let r = unsafe { PowerReadDCValueIndex(None, Some(plan.0), Some(&SAVER_GROUP), Some(&SAVER_FROM), &mut v) };
+    (r == 0).then_some(v.min(100) as u8)
+}
+
+/// Lo de antes se apunta para devolverlo; sin apunte, lo de serie en Windows.
+pub fn set_saver(on: bool) -> Result<(), String> {
+    const USUAL: u8 = 30;
+    let note = crate::paths::saver_note_path();
+    let now = saver().ok_or("no battery saver here")?;
+    let to = if on {
+        if now < 100 {
+            std::fs::write(&note, now.to_string()).map_err(|e| e.to_string())?;
+        }
+        100
+    } else {
+        let before = std::fs::read_to_string(&note).ok().and_then(|t| t.trim().parse::<u8>().ok());
+        before.filter(|b| *b < 100).unwrap_or(USUAL)
+    };
+    let plan = plan().ok_or("no power plan")?;
+    unsafe {
+        let r = PowerWriteDCValueIndex(None, plan.0, Some(&SAVER_GROUP), Some(&SAVER_FROM), to as u32);
+        if r != 0 {
+            return Err(format!("battery saver: {r}"));
+        }
+        // Windows lo lee al volver a poner el plan.
+        PowerSetActiveScheme(None, Some(plan.0)).ok().map_err(|e| e.to_string())
     }
 }
 
@@ -149,6 +204,21 @@ impl Drop for Lcd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Con el Windows de verdad: lo pone y lo deja como estaba. A mano:
+    /// `STABAR_HOME=<carpeta vacía> cargo test -p brimsy saver -- --ignored`.
+    #[test]
+    #[ignore = "toca el ahorro de batería de este PC"]
+    fn the_saver_goes_back_to_what_it_was() {
+        assert!(std::env::var_os("STABAR_HOME").is_some(), "el apunte, en una carpeta de prueba");
+        let before = saver().unwrap();
+        set_saver(true).unwrap();
+        let on = saver();
+        // Otra vez no pisa el apunte.
+        set_saver(true).unwrap();
+        set_saver(false).unwrap();
+        assert_eq!((on, saver()), (Some(100), Some(before)));
+    }
 
     #[test]
     fn an_unknown_plan_is_the_balanced_one() {

@@ -124,7 +124,8 @@ fn tiles(ui: &mut Ui, st: &mut AppState, r: Rect, q: &Quick) {
         let lit = on.then_some(palette::TASK_CORAL);
         all.push(tile(Icon::Sunset, t!("Luz nocturna", "Night light"), lit, ask(Do::Night(!on))));
     }
-    if let Some(on) = q.quiet {
+    // Con los avisos en el notch, Windows calla siempre: cuenta lo del notch.
+    if let Some(on) = q.quiet.and(st.quiet()) {
         let icon = if on { Icon::MoonFill } else { Icon::Moon };
         let lit = on.then_some(palette::BLUE);
         all.push(Tile {

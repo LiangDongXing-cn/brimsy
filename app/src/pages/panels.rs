@@ -1171,6 +1171,7 @@ struct Rows {
     own: f32,
     screens: usize,
     limit: f32,
+    saver: f32,
     mode: f32,
 }
 
@@ -1182,6 +1183,7 @@ impl Rows {
             own: there(p.brightness.is_some(), ROW),
             screens: p.screens.len().min(MAX_SCREENS),
             limit: there(p.limit.is_some(), ROW),
+            saver: there(p.saver.is_some(), ROW),
             mode: there(p.mode.is_some(), MODES),
         }
     }
@@ -1193,7 +1195,7 @@ impl Rows {
     }
 
     fn sum(&self) -> f32 {
-        self.charge + self.own + self.all_screens() + self.limit + self.mode + GAP + PILL
+        self.charge + self.own + self.all_screens() + self.limit + self.saver + self.mode + GAP + PILL
     }
 
     fn height(&self) -> f32 {
@@ -1222,6 +1224,10 @@ fn battery(ui: &mut Ui, st: &mut AppState, area: Rect) {
         charge_limit(ui, st, Rect::new(area.x, y + GAP, area.w, ROW), on);
     }
     y += rows.limit;
+    if let Some(from) = p.saver {
+        saver(ui, st, Rect::new(area.x, y + GAP, area.w, ROW), from);
+    }
+    y += rows.saver;
     if let Some(mode) = p.mode {
         modes(ui, st, Rect::new(area.x, y + GAP, area.w, MODES), mode);
     }
@@ -1286,6 +1292,38 @@ fn modes(ui: &mut Ui, st: &mut AppState, r: Rect, now: PowerMode) {
         if ui.pill(wid_n("panel.mode", i as u64), b, label, Some(icon), style).clicked && m != now {
             st.cmd(Command::Panel(Do::Mode(m)));
         }
+    }
+}
+
+/// El ahorro de batería de Windows, siempre que no esté enchufado. Apagado,
+/// dice cuándo empieza solo.
+fn saver(ui: &mut Ui, st: &mut AppState, r: Rect, from: u8) {
+    let on = from >= 100;
+    let c = Point::new(r.x + 10.0, r.center().y);
+    ui.c.icon(
+        Icon::Leaf,
+        Rect::from_center(c, 16.0, 16.0),
+        if on { palette::GREEN } else { palette::TEXT },
+    );
+    let label = t!("Ahorro de batería", "Battery saver");
+    let s = line(12.5);
+    let w = ui.c.measure(label, &s, r.w).0;
+    ui.c.text(label, Rect::new(r.x + 34.0, r.y, w + 2.0, r.h), &s);
+    let text = match from {
+        _ if on && st.power.ac_online => t!("Empieza al desenchufarlo", "Starts when you unplug").to_string(),
+        _ if on => t!("Hasta que lo enchufes", "Until you plug in").to_string(),
+        0 => String::new(),
+        n => notchi_core::tf!("Solo por debajo del {} %", "By itself below {}%", n),
+    };
+    let x = r.x + 34.0 + w + 10.0;
+    let sw = Rect::new(r.right() - 38.0, r.center().y - 9.5, 34.0, 19.0);
+    ui.c.text(
+        &text,
+        Rect::new(x, r.y, sw.x - 8.0 - x, r.h),
+        &line(11.5).color(palette::TEXT_FAINT),
+    );
+    if ui.switch(wid("panel.saver"), sw, on, palette::GREEN) {
+        st.cmd(Command::Panel(Do::Saver(!on)));
     }
 }
 
@@ -1882,6 +1920,7 @@ mod tests {
                 brightness: Some(50),
                 screens: vec![Default::default(); outputs],
                 limit: Some(true),
+                saver: Some(30),
                 alone: false,
             },
             tray: Some(vec![Default::default(); apps]),

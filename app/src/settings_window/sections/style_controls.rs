@@ -3,9 +3,9 @@
 //! Cada estilo guarda lo suyo; los deslizadores mueven el notch en directo
 //! mientras se arrastran.
 
-use super::{switch_row, Panel, LINK_W, SEGMENTED_W, SLIDER_W};
+use super::{switch_row, Panel, SEGMENTED_W, SLIDER_W};
 use crate::gfx::TextStyle;
-use crate::settings_window::controls::{link_button, row, segmented, slider_live, Ctl, Own};
+use crate::settings_window::controls::{row, segmented, slider_live, Ctl, Own};
 use crate::ui::{wid, Ui};
 use notchi_core::geom::{Color, Rect};
 use notchi_core::glass_prefs::{
@@ -144,33 +144,11 @@ const PERCENT_W: f32 = 48.0;
 
 /// Las combinaciones y lo avanzado del estilo elegido.
 pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    let paused = s.glass_paused();
-    if paused {
-        let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-        let slot = row(
-            ui,
-            rows[0],
-            None,
-            t!("El cristal está apagado", "The glass is off"),
-            Some(t!(
-                "El notch sale en las capturas, y el cristal no puede",
-                "The notch shows in screenshots, and glass can't do that"
-            )),
-            LINK_W,
-            ctl.c(),
-        );
-        if link_button(ui, ctl, wid("set.glass.on"), slot, t!("Encender", "Turn on")) {
-            s.hide_in_capture = true;
-        }
-    }
-    // Sin cristal nada de esto se vería: tenue, hasta que se encienda.
-    ctl.enable(ui, !paused);
     if s.style.is_glass() {
         glass(ui, ctl, p, s);
     } else {
         solid(ui, ctl, p, s);
     }
-    ctl.enable(ui, true);
 }
 
 fn glass(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {

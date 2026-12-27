@@ -84,7 +84,9 @@ pub struct Backdrop {
 
 impl Backdrop {
     /// Empieza a copiar `rect` (píxeles de pantalla) en `monitor`.
-    pub fn start(sink: EventSink, monitor: isize, rect: RECT) -> Self {
+    /// Espera `settle` antes de copiar: recién sacado de las capturas, el notch
+    /// sigue un instante en lo que da Windows.
+    pub fn start(sink: EventSink, monitor: isize, rect: RECT, settle: Duration) -> Self {
         let shared = Arc::new(Shared {
             rect: Mutex::new(rect),
             rect_gen: AtomicU64::new(0),
@@ -104,6 +106,10 @@ impl Backdrop {
         let thread = std::thread::Builder::new()
             .name("notchi-backdrop".into())
             .spawn(move || {
+                std::thread::sleep(settle);
+                if s.stop.load(Ordering::Relaxed) {
+                    return;
+                }
                 let status = match run(&s, &sink, monitor) {
                     Ok(()) => return,
                     Err(why) => why,

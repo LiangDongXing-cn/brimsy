@@ -678,10 +678,13 @@ use crate::window;
 use notchi_core::glass::{shadow_alpha, thickness, tint_for_contrast, Flip, Tuning, LIGHT_DIR, LIGHT_TINT, LIGHT_WHITE};
 use notchi_core::glass_prefs::{pace_ms, shadow_scaled, GlassMode, GlassPrefs};
 use std::sync::Arc;
+use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 
 /// Lo que dura el fundido entre el cristal oscuro y el claro (segundos).
 const FLIP_TIME: f32 = 0.2;
+/// Lo que tarda Windows en componer la pantalla sin el notch, de sobra.
+const STILL_SETTLE: Duration = Duration::from_millis(80);
 
 /// El cristal de un frame y lo que la app tiene que hacer con él.
 pub struct GlassFrame {
@@ -766,6 +769,12 @@ pub struct Glass {
     /// exclusión, para que las capturas de prueba vean el notch.
     capture_test: bool,
     frozen: bool,
+    /// El cristal es una foto: el notch sale en las capturas.
+    still: bool,
+    /// Toca otra foto.
+    again: bool,
+    /// La copia en marcha ya dio una.
+    fresh: bool,
     /// La generación de la copia que está en la GPU: cada copia nueva se
     /// sube (D116).
     uploaded: Option<u64>,
@@ -795,6 +804,9 @@ impl Glass {
             probe_px: 0,
             capture_test,
             frozen: false,
+            still: false,
+            again: false,
+            fresh: false,
             uploaded: None,
             flip: Flip::new(false),
             flip_seeded: false,
@@ -820,13 +832,24 @@ impl Glass {
             self.stop(hwnd, gfx);
             return;
         }
+        let still = self.still;
+        if still && self.copy.is_some() && self.fresh {
+            self.freeze(hwnd);
+        }
         if self.frozen {
-            if monitor == self.monitor && rect == self.rect {
+            let live = !still && !self.capture_test;
+            if monitor == self.monitor && rect == self.rect && !self.again && !live {
                 return;
             }
-            // La copia congelada ya no es de este sitio: otra nueva.
+            // La copia congelada ya no vale: otra nueva. La foto se sigue
+            // viendo hasta que llegue, si es de esta pantalla.
             self.frozen = false;
-            self.drop_frame(gfx);
+            self.again = false;
+            if self.capture_test || monitor != self.monitor {
+                self.drop_frame(gfx);
+            } else {
+                self.under = None;
+            }
         }
         if self.copy.is_some() && (monitor != self.monitor || rect != self.rect) {
             if monitor != self.monitor {
@@ -862,7 +885,30 @@ impl Glass {
         self.monitor = monitor;
         self.rect = rect;
         pinfo!("glass: screen copy starting");
-        self.copy = Some(Backdrop::start(sink.clone(), monitor, rect));
+        self.fresh = false;
+        let settle = if still { STILL_SETTLE } else { Duration::ZERO };
+        self.copy = Some(Backdrop::start(sink.clone(), monitor, rect, settle));
+    }
+
+    /// El notch sale en las capturas (`still`): el cristal es entonces una foto,
+    /// y el notch se aparta de ellas lo que tarda en hacerse.
+    pub fn set_still(&mut self, still: bool) {
+        self.still = still;
+    }
+
+    /// Lo de detrás pudo cambiar: si el cristal es una foto, que haga otra.
+    /// True si hace falta un frame para pedirla.
+    pub fn look_again(&mut self) -> bool {
+        self.again = self.still && self.frozen;
+        self.again
+    }
+
+    /// Se queda con la última copia, y el notch vuelve a las capturas (la
+    /// copia ya no lo verá).
+    fn freeze(&mut self, hwnd: HWND) {
+        self.copy = None;
+        self.frozen = true;
+        self.include_in_capture(hwnd);
     }
 
     fn drop_frame(&mut self, gfx: &mut Gfx) {
@@ -915,12 +961,16 @@ impl Glass {
         self.probe_hits = 0;
         self.frame = Some(f);
         self.under = None;
-        if self.capture_test {
-            // Pruebas de capturas: la copia se congela y el notch vuelve a
-            // las capturas (la copia ya no lo verá).
-            self.copy = None;
-            self.frozen = true;
-            self.include_in_capture(hwnd);
+        if !self.fresh {
+            // Cada copia en marcha cuenta desde uno: la primera es nueva aunque
+            // lleve el número de la foto de antes.
+            self.uploaded = None;
+            self.fresh = true;
+        }
+        if self.still {
+            self.freeze(hwnd);
+        } else if self.capture_test {
+            self.freeze(hwnd);
             pinfo!("glass: screen copy frozen for capture tests");
         }
         true
@@ -1086,6 +1136,7 @@ impl Glass {
         self.stopped = None;
         self.probe_hits = 0;
         self.frozen = false;
+        self.again = false;
         self.flip_seeded = false;
         self.snap = true;
         self.include_in_capture(hwnd);
