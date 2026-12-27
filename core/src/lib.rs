@@ -72,6 +72,7 @@ pub mod snapshot;
 pub mod spring;
 pub mod start;
 pub mod step_aside;
+pub mod stopclock;
 pub mod store;
 pub mod style_presets;
 pub mod svgpath;
