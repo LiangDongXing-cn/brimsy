@@ -121,6 +121,8 @@ pub enum Icon {
     Save,
     /// Una letra entre cuatro esquinas: leer el texto de una imagen.
     TextScan,
+    /// Una caja con su tapa: un zip.
+    Zip,
 }
 
 pub struct Part {
@@ -321,6 +323,11 @@ pub fn parts(icon: Icon) -> &'static [Part] {
         Activity => p![s("M3 12.5h4l3-7.5l4.5 14l2.5-6.5h4")],
         Terminal => p![s("M3.5 5h17v14h-17z"), s("M7.5 9.5l3 2.5-3 2.5"), s("M13 15h3.5")],
         Disk => p![s("M3.5 7h17v10h-17z"), s("M7 13.5h5"), f("M15.6 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0")],
+        Zip => p![
+            s("M3.5 4.5h17v4.5h-17z"),
+            s("M5 9v9.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"),
+            s("M10 13h4"),
+        ],
         Contrast => p![s("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0"), f("M12 3.5a8.5 8.5 0 0 1 0 17z")],
         Sunset => p![
             s("M3 18.5h18"),

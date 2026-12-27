@@ -120,6 +120,8 @@ pub enum AppEvent {
         path: String,
         image: Option<Image>,
     },
+    /// El zip que se pidió en el Estante: su ruta, o que no pudo ser.
+    Zipped(Option<String>),
     /// Se copió una imagen y ya está guardada como PNG con ese nombre.
     ClipImage {
         w: u32,

@@ -2214,6 +2214,7 @@ impl App {
             AppEvent::MediaArt { track_key, art } => state::apply_art(&mut self.st, &track_key, art),
             AppEvent::Lyrics { track_key, result } => state::apply_lyrics(&mut self.st, &track_key, result),
             AppEvent::Downloaded(paths) => self.add_downloads(paths),
+            AppEvent::Zipped(path) => self.zipped(path),
             AppEvent::ShelfStat(found) => self.apply_shelf_stat(found),
             AppEvent::ShelfThumb { path, image } => {
                 // Solo si aún se espera (un reposo del GPU pudo vaciarlas).
@@ -3949,6 +3950,11 @@ impl App {
     /// el debounce de siempre. El log lleva cuentas, nunca rutas ni textos.
     fn shelf_cmd(&mut self, c: ShelfCmd) {
         let shelf = &mut self.st.store.shelf;
+        // Solo lo que está en el disco: una app de Inicio no tiene ruta.
+        let on_disk = |ids: &[u64]| -> Vec<String> {
+            let paths = ids.iter().filter_map(|id| shelf.get(*id)).map(|i| i.path.clone());
+            paths.filter(|p| !notchi_core::shell_app::is_shell_app(p)).collect()
+        };
         let changed = match c {
             ShelfCmd::Remove(ids) => {
                 let n = shelf.remove(&ids);
@@ -3978,6 +3984,32 @@ impl App {
                 // soltaría otra vez en el destino.
                 if !self.pending_deferred.iter().any(|d| matches!(d, Deferred::DragOut(_))) {
                     self.pending_deferred.push(Deferred::DragOut(ids));
+                }
+                false
+            }
+            ShelfCmd::ShowInFolder(ids) if self.simulate => {
+                pinfo!("shelf: {} shown in their folder (simulated)", on_disk(&ids).len());
+                false
+            }
+            ShelfCmd::ShowInFolder(ids) => {
+                shell::show_in_folder(on_disk(&ids));
+                false
+            }
+            ShelfCmd::CopyPaths(ids) => {
+                let paths = on_disk(&ids);
+                if !paths.is_empty() && self.copy_text(&paths.join("\r\n")) {
+                    pinfo!("shelf: copied {} paths", paths.len());
+                    self.st.ui.shelf.copied(clock::mono());
+                    self.request_frame();
+                }
+                false
+            }
+            // De uno en uno: el botón espera al que está en marcha.
+            ShelfCmd::Zip(ids) => {
+                let paths = on_disk(&ids);
+                if !paths.is_empty() && self.st.ui.shelf.zip_started() {
+                    services::shelf_zip::start(paths, notchi_core::t!("Comprimido", "Archive"), self.sink.clone());
+                    self.request_frame();
                 }
                 false
             }
@@ -4650,6 +4682,35 @@ impl App {
             }
         }
         self.offer_system(PeekKind::Download { name, more, kept });
+        self.request_frame();
+    }
+
+    /// Acabó el zip que se pidió: al Estante si cabe, y se dice.
+    fn zipped(&mut self, path: Option<String>) {
+        use pages::shelf::ZipEnd;
+        let mut end = ZipEnd::Failed;
+        let mut name = String::new();
+        if let Some(path) = path {
+            name = notchi_core::shelf::path_name(&path);
+            let paths = [path];
+            end = match self.st.store.shelf.verdict(&paths) {
+                notchi_core::shelf::DropVerdict::Keep(_) => ZipEnd::Ready,
+                // Sigue en su carpeta.
+                _ => ZipEnd::Full,
+            };
+            if end == ZipEnd::Ready {
+                self.st.store.shelf.add(&paths, clock::local_now());
+                self.refresh_shelf();
+                self.store_changed();
+                if self.shelf_visible {
+                    self.island.gulp();
+                }
+            }
+        }
+        self.offer_system(PeekKind::Zip { name, end });
+        // Con el notch abierto no hay aviso: lo dice la página.
+        let told = matches!(self.peek, Some(PeekKind::Zip { .. }));
+        self.st.ui.shelf.zip_done((!told).then_some(end));
         self.request_frame();
     }
 
@@ -6876,7 +6937,7 @@ fn pomodoro_on_phase_end(quiet: bool) -> PomodoroAction {
 fn peek_secs(kind: &PeekKind, notes: notchi_core::panels::NoteTime) -> f64 {
     if matches!(
         kind,
-        PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Download { .. } | PeekKind::Snip
+        PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Download { .. } | PeekKind::Zip { .. } | PeekKind::Snip
     ) {
         notes.seconds()
     } else if matches!(kind, PeekKind::Updated | PeekKind::Update(_)) {
@@ -6896,6 +6957,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Charger { charging: false, .. } => "charger off",
         PeekKind::Agent(_) => "agent",
         PeekKind::Download { .. } => "download",
+        PeekKind::Zip { .. } => "zip",
         PeekKind::Snip => "snip",
         PeekKind::Gear { .. } => "device connected",
         PeekKind::LowBattery { .. } => "low battery",
@@ -6920,10 +6982,11 @@ fn is_reminder(kind: &PeekKind) -> bool {
     )
 }
 
-/// Quién manda un aviso, para "No molestar". El recorte es del usuario: nadie.
+/// Quién manda un aviso, para "No molestar". El recorte y el zip los pidió el
+/// usuario: nadie.
 fn caller_of(kind: &PeekKind) -> Option<Caller> {
     Some(match kind {
-        PeekKind::Snip => return None,
+        PeekKind::Snip | PeekKind::Zip { .. } => return None,
         PeekKind::Water | PeekKind::Task(_) | PeekKind::Move => Caller::Reminders,
         PeekKind::Agent(_) => Caller::Helpers,
         PeekKind::Note(n) => note_caller(n),
@@ -6962,7 +7025,7 @@ fn peek_page(kind: &PeekKind) -> Option<PageKind> {
     match kind {
         PeekKind::Water => Some(PageKind::Water),
         PeekKind::Task(_) => Some(PageKind::Todo),
-        PeekKind::Download { .. } => Some(PageKind::Shelf),
+        PeekKind::Download { .. } | PeekKind::Zip { .. } => Some(PageKind::Shelf),
         PeekKind::Snip => Some(PageKind::Clipboard),
         PeekKind::Gear { .. } => Some(PageKind::Devices),
         _ => None,
@@ -7127,6 +7190,7 @@ fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
         PeekKind::Move => s.moves.on,
         PeekKind::Download { .. } => shelf_takes_downloads(s),
+        PeekKind::Zip { .. } => true,
         PeekKind::Snip => s.snip_notice && s.pages.clipboard && s.clip_images,
         PeekKind::AskAutostart | PeekKind::AskLinks => true,
         PeekKind::Update(_) => s.update_check,

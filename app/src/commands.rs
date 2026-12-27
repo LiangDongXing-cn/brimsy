@@ -71,6 +71,12 @@ pub enum ShelfCmd {
     WantThumbs(Vec<String>),
     /// Sacar estas tarjetas arrastrando (un arrastre OLE modal, D85).
     DragOut(Vec<u64>),
+    /// Enseñarlas en el Explorador, marcadas en su carpeta.
+    ShowInFolder(Vec<u64>),
+    /// Copiar sus rutas, una por línea.
+    CopyPaths(Vec<u64>),
+    /// Hacer un zip con ellas, junto a la primera.
+    Zip(Vec<u64>),
 }
 
 #[derive(Clone, Debug, PartialEq)]

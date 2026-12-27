@@ -12,6 +12,8 @@ use notchi_core::geom::{palette, Color, Rect};
 use notchi_core::i18n::Text;
 use notchi_core::shelf::{drop_label, fmt_size, path_name, title_and_kind, DropVerdict, ItemKind, PathInfo, Selection, ShelfItem};
 use notchi_core::shelf_layout::{card_rect, close_rect, max_scroll, scroll_by, thumb_rect, visible_range, STRIP, TOP_ROW, VISIBLE};
+use notchi_core::shell_app::is_shell_app;
+use notchi_core::t;
 
 // Textos de la interfaz.
 const ONE_ITEM: Text = Text::new("1 elemento", "1 item");
@@ -24,6 +26,12 @@ const REMOVE: Text = Text::new("Quitar", "Remove");
 const OPEN: Text = Text::new("Abrir", "Open");
 const FOLDER: Text = Text::new("Carpeta", "Folder");
 const MISSING: Text = Text::new("No está", "Missing");
+const SHOW: Text = Text::new("Ver en su carpeta", "Show in folder");
+const COPY_PATH: Text = Text::new("Copiar la ruta", "Copy path");
+const COPY_PATHS: Text = Text::new("Copiar las rutas", "Copy paths");
+const ZIP: Text = Text::new("Hacer un zip", "Make a zip");
+const ZIPPING: Text = Text::new("Haciendo el zip…", "Making the zip…");
+const COPIED: Text = Text::new("Copiado", "Copied");
 const EMPTY: Text = Text::new("Suelte aquí archivos o carpetas", "Drop files or folders here");
 
 /// Lo que hay que mover el puntero con una tarjeta pulsada para empezar a
@@ -35,6 +43,9 @@ const CLEAR_S: f64 = 0.22;
 const CLEAR_RISE: f32 = 10.0;
 /// Cuánto dura Clear armado ("Sure?") esperando el segundo clic (D82).
 const CLEAR_ARM_S: f64 = 3.0;
+/// Cuánto se ve "Copiado", y en qué quedó un zip.
+const COPIED_S: f64 = 1.5;
+const ZIPPED_S: f64 = 4.0;
 /// Opacidad de una tarjeta cuyo archivo ya no está.
 const MISSING_ALPHA: f32 = 0.38;
 
@@ -43,6 +54,8 @@ const NAME_SIZE: f32 = 10.0;
 const META_SIZE: f32 = 9.0;
 const PILL_H: f32 = 20.0;
 const PILL_GAP: f32 = 6.0;
+const TOOL_GAP: f32 = 2.0;
+const TOOL_ICON: f32 = 13.0;
 const CARD_RADIUS: f32 = 10.0;
 const THUMB_RADIUS: f32 = 7.0;
 const ICON_SIZE: f32 = 22.0;
@@ -71,6 +84,63 @@ pub struct ShelfUi {
     /// Vaciando: cuándo empezó, las tarjetas que había y el desplazamiento.
     /// El Shelf ya está vacío; esto solo dibuja su despedida (D86).
     pub clearing: Option<(f64, Vec<ShelfItem>, f32)>,
+    /// Hasta cuándo la fila de arriba dice "Copiado".
+    copied_until: f64,
+    /// Hay un zip en marcha.
+    zipping: bool,
+    /// En qué quedó el último, y hasta cuándo se dice (0: aún no se ha visto).
+    zipped: Option<(ZipEnd, f64)>,
+}
+
+impl ShelfUi {
+    pub fn copied(&mut self, now: f64) {
+        self.copied_until = now + COPIED_S;
+    }
+
+    /// `false` si ya hay uno en marcha.
+    pub fn zip_started(&mut self) -> bool {
+        self.zipped = None;
+        !std::mem::replace(&mut self.zipping, true)
+    }
+
+    /// Acabó. `end`: lo que queda por decir, si no salió su aviso.
+    pub fn zip_done(&mut self, end: Option<ZipEnd>) {
+        self.zipping = false;
+        self.zipped = end.map(|e| (e, 0.0));
+    }
+
+    /// Lo que toca decir de un zip acabado. El rato cuenta desde que se ve.
+    fn zip_news(&mut self, now: f64) -> Option<ZipEnd> {
+        let (end, until) = self.zipped.as_mut()?;
+        if *until == 0.0 {
+            *until = now + ZIPPED_S;
+        }
+        let end = (now < *until).then_some(*end);
+        if end.is_none() {
+            self.zipped = None;
+        }
+        end
+    }
+}
+
+/// En qué quedó un zip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZipEnd {
+    /// Hecho y en el Estante.
+    Ready,
+    /// Hecho, pero en el Estante no cabe: está en su carpeta.
+    Full,
+    Failed,
+}
+
+impl ZipEnd {
+    pub fn words(self) -> &'static str {
+        match self {
+            ZipEnd::Ready => t!("Zip listo", "Zip ready"),
+            ZipEnd::Full => t!("Zip listo, pero el estante está lleno", "Zip ready, but the shelf is full"),
+            ZipEnd::Failed => t!("No se pudo hacer el zip", "Could not make the zip"),
+        }
+    }
 }
 
 /// Lo que lleva hecho la animación de vaciar (0..1), o None al acabar.
@@ -322,6 +392,16 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             }
             left = open_r.x;
         }
+        // Con lo que falta no se puede hacer nada más que quitarlo.
+        let items = st.store.shelf.items.iter().enumerate();
+        let ids: Vec<u64> = items
+            .filter(|(i, item)| chosen.contains(&item.id) && there(i) && !is_shell_app(&item.path))
+            .map(|(_, item)| item.id)
+            .collect();
+        if !ids.is_empty() {
+            left -= PILL_GAP - TOOL_GAP;
+            cmds.extend(tools(ui, &mut left, row, ids, st.ui.shelf.zipping));
+        }
     } else {
         let armed = st.ui.shelf.clear_armed_until > 0.0;
         let clear_label = if armed { SURE } else { CLEAR };
@@ -344,20 +424,66 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         left = clear_r.x;
     }
     let label_r = Rect::new(row.x, row.y, (left - PILL_GAP - row.x).max(0.0), row.h);
-    let (label, color) = match sole.or(hovered.filter(|_| chosen.is_empty())) {
-        Some(i) => {
-            let item = &st.store.shelf.items[i];
-            let m = meta(item, info(st, item));
-            let name = path_name(&item.path);
-            (if m.is_empty() { name } else { format!("{name} · {m}") }, palette::TEXT)
+    if let Some(end) = st.ui.shelf.zip_news(now) {
+        crate::tips::say(ui, label_r, end.words());
+        // Se quita a su hora sin que nada más se mueva.
+        ui.request_live_fps(4.0);
+    }
+    let style = TextStyle::new(ROW_SIZE);
+    let (label, color) = if now < st.ui.shelf.copied_until {
+        ui.request_live_fps(4.0);
+        (COPIED.to_string(), ACCENT)
+    } else {
+        match sole.or(hovered.filter(|_| chosen.is_empty())) {
+            Some(i) => {
+                let item = &st.store.shelf.items[i];
+                let m = meta(item, info(st, item));
+                let name = path_name(&item.path);
+                let long = format!("{name} · {m}");
+                // Con los botones queda menos sitio: el tamaño ya está en la tarjeta.
+                let fits = !m.is_empty() && ui.c.measure(&long, &style, 1000.0).0 <= label_r.w;
+                (if fits { long } else { name }, palette::TEXT)
+            }
+            None if !chosen.is_empty() => (selected_label(chosen.len()), ACCENT),
+            None if n == 1 => (ONE_ITEM.to_string(), palette::TEXT_DIM),
+            None => (format!("{n} {ITEMS}"), palette::TEXT_DIM),
         }
-        None if !chosen.is_empty() => (selected_label(chosen.len()), ACCENT),
-        None if n == 1 => (ONE_ITEM.to_string(), palette::TEXT_DIM),
-        None => (format!("{n} {ITEMS}"), palette::TEXT_DIM),
     };
-    ui.c.text(&label, label_r, &TextStyle::new(ROW_SIZE).color(color));
+    ui.c.text(&label, label_r, &style.color(color));
 
     st.cmds.extend(cmds);
+}
+
+/// Los botones de solo icono de lo elegido, de derecha a izquierda desde `left`.
+fn tools(ui: &mut Ui, left: &mut f32, row: Rect, ids: Vec<u64>, zipping: bool) -> Option<Command> {
+    let mut tool = |id: &str, icon: Icon, label: &Text, off: bool| {
+        let r = Rect::new(*left - TOOL_GAP - PILL_H, row.center().y - PILL_H / 2.0, PILL_H, PILL_H);
+        *left = r.x;
+        let ink = if off { palette::DISABLED } else { palette::TEXT_DIM };
+        let clicked = ui.icon_button(wid(id), r, icon, ink, TOOL_ICON).clicked;
+        if off && ui.hovered(r) {
+            // Se acaba de pulsar ahí: se dice ya.
+            crate::tips::say(ui, r, label);
+        } else {
+            crate::tips::tip(ui, wid(id), r, || label.to_string());
+        }
+        clicked && !off
+    };
+    let zip = tool("shelf.zip", Icon::Zip, if zipping { &ZIPPING } else { &ZIP }, zipping);
+    let copy = tool(
+        "shelf.copy",
+        Icon::Copy,
+        if ids.len() == 1 { &COPY_PATH } else { &COPY_PATHS },
+        false,
+    );
+    let show = tool("shelf.show", Icon::Folder, &SHOW, false);
+    let cmd = match (zip, copy, show) {
+        (true, ..) => ShelfCmd::Zip(ids),
+        (_, true, _) => ShelfCmd::CopyPaths(ids),
+        (.., true) => ShelfCmd::ShowInFolder(ids),
+        _ => return None,
+    };
+    Some(Command::Shelf(cmd))
 }
 
 /// La zona de soltar: violeta si cabe, naranja si no.
@@ -399,6 +525,17 @@ mod tests {
     fn one_selected_is_singular() {
         assert_eq!(selected_label(1), "1 elegido");
         assert_eq!(selected_label(3), "3 elegidos");
+    }
+
+    #[test]
+    fn a_finished_zip_is_told_once_from_when_it_is_seen() {
+        let mut s = ShelfUi::default();
+        assert!(s.zip_started() && !s.zip_started(), "de uno en uno");
+        s.zip_done(Some(ZipEnd::Ready));
+        assert_eq!(s.zip_news(100.0), Some(ZipEnd::Ready), "aunque la página se abra mucho después");
+        assert_eq!(s.zip_news(103.9), Some(ZipEnd::Ready));
+        assert_eq!((s.zip_news(104.1), s.zip_news(104.2)), (None, None));
+        assert!(s.zip_started());
     }
 
     #[test]

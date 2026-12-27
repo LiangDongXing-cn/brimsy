@@ -37,6 +37,7 @@ pub mod quick;
 pub mod rusty_dock;
 pub mod session_names;
 pub mod shelf_worker;
+pub mod shelf_zip;
 pub mod side_button;
 pub mod sound;
 pub mod touchpad;

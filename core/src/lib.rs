@@ -91,3 +91,4 @@ pub mod water;
 pub mod water_roll;
 pub mod wave;
 pub mod win_tap;
+pub mod zipping;
