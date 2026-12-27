@@ -55,7 +55,7 @@ Press it to watch with sound.
 </tr>
 <tr>
 <td width="50%" valign="top"><img src=".github/readme/shelf-en.webp" width="100%" alt="The shelf with a picture, two documents and a folder"><br><b>Shelf</b><br>Drop files on the notch and drag them out anywhere. Removing one never deletes the file. New downloads can land on it by themselves.</td>
-<td width="50%" valign="top"><img src=".github/readme/clipboard-en.webp" width="100%" alt="The clipboard page with five copied images side by side, one of them pinned, and the buttons Text and Images"><br><b>Clipboard</b><br>Recent texts, and your screenshots and images as small pictures. Pin them, or drag several out at once. What password managers mark as private is never saved.</td>
+<td width="50%" valign="top"><img src=".github/readme/clipboard-en.webp" width="100%" alt="The clipboard page with five copied images side by side, one of them pinned, and the buttons Text and Images"><br><b>Clipboard</b><br>Recent texts, and your screenshots and images as small pictures. Pin them, or drag several out at once. Type to find a text, or copy the text out of a picture. What password managers mark as private is never saved.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src=".github/readme/tasks-en.webp" width="100%" alt="The tasks page with three tasks for today and the button to the calendar"><br><b>Tasks and planner</b><br>Type one and press Enter. In the planner, drag tasks between days and give them a time, a note, a colour list or a repeat.</td>

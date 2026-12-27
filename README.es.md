@@ -55,7 +55,7 @@ Púlselo para verlo con sonido.
 </tr>
 <tr>
 <td width="50%" valign="top"><img src=".github/readme/shelf-es.webp" width="100%" alt="El estante con una imagen, dos documentos y una carpeta"><br><b>Estante</b><br>Suelte archivos en el notch y sáquelos arrastrando a donde quiera. Quitar uno nunca borra el archivo. Las descargas nuevas pueden llegar solas.</td>
-<td width="50%" valign="top"><img src=".github/readme/clipboard-es.webp" width="100%" alt="La página del portapapeles con cinco imágenes copiadas, una de ellas fijada, y los botones Texto e Imágenes"><br><b>Portapapeles</b><br>Los últimos textos, y sus capturas e imágenes en pequeño. Fíjelos, o saque varias arrastrando. Lo que un gestor de contraseñas marca como privado nunca se guarda.</td>
+<td width="50%" valign="top"><img src=".github/readme/clipboard-es.webp" width="100%" alt="La página del portapapeles con cinco imágenes copiadas, una de ellas fijada, y los botones Texto e Imágenes"><br><b>Portapapeles</b><br>Los últimos textos, y sus capturas e imágenes en pequeño. Fíjelos, o saque varias arrastrando. Escriba para encontrar un texto, o copie el texto de una imagen. Lo que un gestor de contraseñas marca como privado nunca se guarda.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src=".github/readme/tasks-es.webp" width="100%" alt="La página Tareas con tres tareas para hoy y el botón del calendario"><br><b>Tareas y planificador</b><br>Escriba una y pulse Enter. En el planificador, arrastre tareas entre días y póngales hora, nota, lista de color o repetición.</td>
