@@ -50,11 +50,11 @@ Press it to watch with sound.
 <td width="50%" valign="top"><img src=".github/readme/lyrics-en.webp" width="100%" alt="Lyrics next to the player, with the current line highlighted"><br><b>Lyrics</b><br>In time with the song. Click a line to jump there.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src=".github/readme/focus-en.webp" width="100%" alt="The Pomodoro page: a ring, a countdown, Break and Focus"><br><b>Pomodoro</b><br>Focus and breaks with your own lengths. When the time is up, your mascot jumps for joy.</td>
+<td width="50%" valign="top"><img src=".github/readme/focus-en.webp" width="100%" alt="The Pomodoro page: a ring, a countdown, Break and Focus"><br><b>Pomodoro</b><br>Focus and breaks with your own lengths, plus a loose timer and a stopwatch. When a focus is done, your mascot jumps for joy.</td>
 <td width="50%" valign="top"><img src=".github/readme/water-en.webp" width="100%" alt="The water page: today's total, the Drink button and a chart by hour"><br><b>Water</b><br>A daily goal, one button per glass, and reminders if you want them.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src=".github/readme/shelf-en.webp" width="100%" alt="The shelf with a picture, two documents and a folder"><br><b>Shelf</b><br>Drop files on the notch and drag them out anywhere. Removing one never deletes the file. New downloads can land on it by themselves.</td>
+<td width="50%" valign="top"><img src=".github/readme/shelf-en.webp" width="100%" alt="The shelf with a picture, two documents and a folder"><br><b>Shelf</b><br>Drop files on the notch and drag them out anywhere. Show them in their folder, copy their path or zip them. Removing one never deletes the file. New downloads can land on it by themselves.</td>
 <td width="50%" valign="top"><img src=".github/readme/clipboard-en.webp" width="100%" alt="The clipboard page with five copied images side by side, one of them pinned, and the buttons Text and Images"><br><b>Clipboard</b><br>Recent texts, and your screenshots and images as small pictures. Pin them, or drag several out at once. Type to find a text, or copy the text out of a picture. What password managers mark as private is never saved.</td>
 </tr>
 <tr>
@@ -102,7 +102,7 @@ Add them under **Your own tools**, copy the command and run it when the job ends
 brimsy.exe --helper my-tool --event done
 ```
 
-The events are `working`, `reading`, `writing`, `running`, `searching`, `waiting`, `done`, `failed` and `stopped`. `--session` and `--folder` tell jobs apart.
+The events are `working`, `reading`, `writing`, `running`, `searching`, `waiting`, `done`, `failed` and `stopped`. `--session` and `--folder` tell jobs apart. With `working`, `--progress 45` and `--detail "Copying photos"` show how far it is.
 </details>
 
 ## Ten characters
@@ -113,7 +113,7 @@ They take the clock's place while you are away, sway to your music, get nervous 
 
 ## Your taskbar, if you like
 
-An experiment, off until you turn it on in Settings → Taskbar: the top row of the open notch gets Start, search, the system icons, a clock and the notifications. Everything opens inside the notch. Swipe down on a page to open a panel, sideways to go round them and up to go back; arrows do the same without a touchpad.
+An experiment, off until you turn it on in Settings → Taskbar: the top row of the open notch gets Start (which also does sums), search, the system icons, a clock and the notifications. Everything opens inside the notch. Swipe down on a page to open a panel, sideways to go round them and up to go back; arrows do the same without a touchpad.
 
 <table>
 <tr>
@@ -146,7 +146,7 @@ Seeing things twice? The notch can show the notifications of your apps, so they 
 - **Out of the way.** Hold **Shift** near it, or the mouse's forward button on it, and click what is underneath. Or lock it aside with the mouse's back button or a shortcut: it then moves away by itself whenever the pointer comes close. It hides during full-screen games, videos and presentations, and never takes the keyboard on its own.
 - **Language.** English, Spanish, Dutch, German and French. It follows Windows until you pick one.
 
-Everything changes at once, **Ctrl+F** searches the settings, a small arrow explains more where it helps, and each section can be reset.
+Everything changes at once, **Ctrl+F** searches the settings, a small arrow explains more where it helps, and each section can be reset. Save your settings to a file to load them on another PC.
 
 ## Works with Rusty Files
 

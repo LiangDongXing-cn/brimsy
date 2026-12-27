@@ -14,6 +14,15 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Mute the microphone from any program: give it a key in *Settings → Shortcuts*, or click the orange dot that shows while a program uses it. A muted microphone in use shows crossed out, also when Windows or another program muted it.
 - Search in what you copied: click the magnifier on the Clipboard page, or open the page with its shortcut and just type. Capitals and accents don't matter, and Enter copies the first result.
 - Copy the text out of a picture: a new button on the notice of a snip, and on a copied image you select. Windows reads the text on your PC; nothing goes online.
+- A loose timer and a stopwatch on the Pomodoro page: choose *Focus*, *Timer* or *Stopwatch* at the top. Set 1 to 180 minutes with a click, − and +, or the wheel over the number. What runs also counts beside the clock in the closed notch, and the Timer shortcut starts and pauses the one you chose.
+- Switch between players: with music and a video open at once, the Music page shows the icon of the one it controls. A click goes to the next; the others keep playing. Your choice stays until that player closes or another one starts.
+- Your own tools can show how far they are: add `--progress 45` and `--detail "Copying photos"` to the command. A thin line under the mascot and a bar on the Agents page follow along, and the notice at the end can say what came out of it.
+- Do more with files on the Shelf: select them and show them in their folder, copy their path, or make a zip of them. The zip lands next to the first one and on the Shelf; nothing is overwritten.
+- Type a sum in Start's search, like 12*7.5 or 80*15%, and the answer is there. Enter copies it.
+- Save your settings to a file and load them again, on this PC or another, at the bottom of *Settings → General*. Nothing personal is in the file, and a copy of your present settings is kept first.
+
+### Fixed
+- A step of your own tool that arrives just after its `done` no longer makes it look busy again.
 
 ## 0.9.3
 

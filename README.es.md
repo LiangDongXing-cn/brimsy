@@ -50,11 +50,11 @@ Púlselo para verlo con sonido.
 <td width="50%" valign="top"><img src=".github/readme/lyrics-es.webp" width="100%" alt="La letra junto al reproductor, con la línea actual resaltada"><br><b>Letras</b><br>Al ritmo de la canción. Un clic en una línea salta allí.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src=".github/readme/focus-es.webp" width="100%" alt="La página Pomodoro: anillo, cuenta atrás, Descanso y Concentración"><br><b>Pomodoro</b><br>Concentración y descansos con las duraciones que quiera. Cuando se acaba el tiempo, su mascota salta de alegría.</td>
+<td width="50%" valign="top"><img src=".github/readme/focus-es.webp" width="100%" alt="La página Pomodoro: anillo, cuenta atrás, Descanso y Concentración"><br><b>Pomodoro</b><br>Concentración y descansos con las duraciones que quiera, además de un temporizador suelto y un cronómetro. Al acabar una concentración, su mascota salta de alegría.</td>
 <td width="50%" valign="top"><img src=".github/readme/water-es.webp" width="100%" alt="La página Agua: el total de hoy, el botón Beber y un gráfico por horas"><br><b>Agua</b><br>Un objetivo diario, un botón por vaso y recordatorios si los quiere.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src=".github/readme/shelf-es.webp" width="100%" alt="El estante con una imagen, dos documentos y una carpeta"><br><b>Estante</b><br>Suelte archivos en el notch y sáquelos arrastrando a donde quiera. Quitar uno nunca borra el archivo. Las descargas nuevas pueden llegar solas.</td>
+<td width="50%" valign="top"><img src=".github/readme/shelf-es.webp" width="100%" alt="El estante con una imagen, dos documentos y una carpeta"><br><b>Estante</b><br>Suelte archivos en el notch y sáquelos arrastrando a donde quiera. Véalos en su carpeta, copie su ruta o haga un zip. Quitar uno nunca borra el archivo. Las descargas nuevas pueden llegar solas.</td>
 <td width="50%" valign="top"><img src=".github/readme/clipboard-es.webp" width="100%" alt="La página del portapapeles con cinco imágenes copiadas, una de ellas fijada, y los botones Texto e Imágenes"><br><b>Portapapeles</b><br>Los últimos textos, y sus capturas e imágenes en pequeño. Fíjelos, o saque varias arrastrando. Escriba para encontrar un texto, o copie el texto de una imagen. Lo que un gestor de contraseñas marca como privado nunca se guarda.</td>
 </tr>
 <tr>
@@ -102,7 +102,7 @@ Apúntelos en **Sus herramientas**, copie la orden y láncela al acabar:
 brimsy.exe --helper mi-tarea --event done
 ```
 
-Los eventos son `working`, `reading`, `writing`, `running`, `searching`, `waiting`, `done`, `failed` y `stopped`. Con `--session` y `--folder` se distinguen varios trabajos.
+Los eventos son `working`, `reading`, `writing`, `running`, `searching`, `waiting`, `done`, `failed` y `stopped`. Con `--session` y `--folder` se distinguen varios trabajos. Con `working`, `--progress 45` y `--detail "Copiando fotos"` enseñan por dónde va.
 </details>
 
 ## Diez personajes
@@ -113,7 +113,7 @@ Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen n
 
 ## Su barra de tareas, si quiere
 
-Un experimento, apagado hasta que lo encienda en Configuración → Barra de tareas: la fila de arriba del notch abierto lleva Inicio, la búsqueda, los iconos del sistema, un reloj y las notificaciones. Todo se abre dentro del notch. Deslice hacia abajo en una página para abrir un panel, a los lados para recorrerlos y hacia arriba para volver; sin panel táctil lo hacen las flechas.
+Un experimento, apagado hasta que lo encienda en Configuración → Barra de tareas: la fila de arriba del notch abierto lleva Inicio (que también hace cuentas), la búsqueda, los iconos del sistema, un reloj y las notificaciones. Todo se abre dentro del notch. Deslice hacia abajo en una página para abrir un panel, a los lados para recorrerlos y hacia arriba para volver; sin panel táctil lo hacen las flechas.
 
 <table>
 <tr>
@@ -146,7 +146,7 @@ Detrás de la flecha hay más: botones rápidos para el modo oscuro, la luz noct
 - **No estorba.** Mantenga **Mayús** cerca, o el botón adelante del ratón encima, y pulse lo de debajo. O fíjelo apartado con el botón atrás del ratón o con un atajo: desde entonces se aparta solo cada vez que el puntero se acerca. Se esconde con juegos, vídeos y presentaciones a pantalla completa, y nunca coge el teclado por su cuenta.
 - **Idioma.** Español, inglés, neerlandés, alemán y francés. Sigue a Windows hasta que elija uno.
 
-Todo se aplica al momento, **Ctrl+F** busca en los ajustes, una flechita explica más donde hace falta y cada sección se puede restablecer.
+Todo se aplica al momento, **Ctrl+F** busca en los ajustes, una flechita explica más donde hace falta y cada sección se puede restablecer. Guarde sus ajustes en un archivo para cargarlos en otro PC.
 
 ## Se entiende con Rusty Files
 
