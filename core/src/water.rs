@@ -55,8 +55,15 @@ pub fn prune(entries: &mut Vec<WaterEntry>, today: &LocalDateTime) {
 /// Si toca recordar beber a la hora `now` (D46): con los recordatorios
 /// activados, dentro de la franja y sin el objetivo de hoy cumplido, cuando
 /// han pasado `every_min` minutos desde lo más reciente de hoy entre el
-/// inicio de la franja, el último trago y el último recordatorio.
-pub fn reminder_due(now: &LocalDateTime, entries: &[WaterEntry], last_reminder: Option<LocalDateTime>, cfg: &WaterSettings) -> bool {
+/// inicio de la franja, el último trago, el último recordatorio y desde
+/// cuándo está el usuario (`since`, [`Presence`]).
+pub fn reminder_due(
+    now: &LocalDateTime,
+    entries: &[WaterEntry],
+    last_reminder: Option<LocalDateTime>,
+    since: Option<LocalDateTime>,
+    cfg: &WaterSettings,
+) -> bool {
     if !reminders_apply(now, entries, cfg) {
         return false;
     }
@@ -66,10 +73,41 @@ pub fn reminder_due(now: &LocalDateTime, entries: &[WaterEntry], last_reminder: 
         .iter()
         .map(|e| &e.at)
         .chain(last_reminder.as_ref())
+        .chain(since.as_ref())
         .filter(|t| same_day(t, now))
         .map(|t| t.minute_of_day())
         .fold(from, u32::max);
     m >= anchor + cfg.every_min.max(1)
+}
+
+/// Desde cuándo está el usuario delante del PC. Lo que estuvo apagado o
+/// dormido no cuenta para recordar beber: si no, el aviso salía nada más
+/// encenderlo.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Presence {
+    since: Option<LocalDateTime>,
+    seen: Option<LocalDateTime>,
+}
+
+impl Presence {
+    /// Minutos sin pasar por aquí que ya son haberse ido.
+    const AWAY_MIN: i64 = 30;
+
+    /// `since`: cuándo inició sesión en Windows.
+    pub fn new(since: Option<LocalDateTime>) -> Self {
+        Self { since, seen: None }
+    }
+
+    /// Una vez por minuto mientras el PC está despierto; devuelve desde
+    /// cuándo está el usuario.
+    pub fn tick(&mut self, now: &LocalDateTime) -> Option<LocalDateTime> {
+        let minutes = |t: &LocalDateTime| day_number(t) * 1440 + t.minute_of_day() as i64;
+        if self.seen.is_some_and(|s| minutes(now) - minutes(&s) >= Self::AWAY_MIN) {
+            self.since = Some(*now);
+        }
+        self.seen = Some(*now);
+        self.since
+    }
 }
 
 /// Recordatorios activados, dentro de la franja y sin el objetivo de hoy cumplido.
@@ -212,48 +250,70 @@ mod tests {
     #[test]
     fn no_reminder_when_off() {
         let c = WaterSettings { reminders: false, ..cfg() };
-        assert!(!reminder_due(&at(28, 12, 0), &[], None, &c));
+        assert!(!reminder_due(&at(28, 12, 0), &[], None, None, &c));
     }
 
     #[test]
     fn no_reminder_outside_the_window() {
-        assert!(!reminder_due(&at(28, 8, 59), &[], None, &cfg()));
-        assert!(!reminder_due(&at(28, 18, 0), &[], None, &cfg()));
+        assert!(!reminder_due(&at(28, 8, 59), &[], None, None, &cfg()));
+        assert!(!reminder_due(&at(28, 18, 0), &[], None, None, &cfg()));
     }
 
     #[test]
     fn first_reminder_an_interval_after_the_window_opens() {
-        assert!(!reminder_due(&at(28, 9, 59), &[], None, &cfg()));
-        assert!(reminder_due(&at(28, 10, 0), &[], None, &cfg()));
+        assert!(!reminder_due(&at(28, 9, 59), &[], None, None, &cfg()));
+        assert!(reminder_due(&at(28, 10, 0), &[], None, None, &cfg()));
     }
 
     #[test]
     fn a_drink_moves_the_next_reminder() {
         let v = vec![drink(28, 10, 30, 250)];
-        assert!(!reminder_due(&at(28, 11, 29), &v, None, &cfg()));
-        assert!(reminder_due(&at(28, 11, 30), &v, None, &cfg()));
+        assert!(!reminder_due(&at(28, 11, 29), &v, None, None, &cfg()));
+        assert!(reminder_due(&at(28, 11, 30), &v, None, None, &cfg()));
     }
 
     #[test]
     fn a_reminder_moves_the_next_one() {
         let last = Some(at(28, 10, 0));
-        assert!(!reminder_due(&at(28, 10, 59), &[], last, &cfg()));
-        assert!(reminder_due(&at(28, 11, 0), &[], last, &cfg()));
+        assert!(!reminder_due(&at(28, 10, 59), &[], last, None, &cfg()));
+        assert!(reminder_due(&at(28, 11, 0), &[], last, None, &cfg()));
+    }
+
+    #[test]
+    fn switching_the_pc_on_late_starts_the_interval_then() {
+        let on = Some(at(28, 13, 13));
+        assert!(!reminder_due(&at(28, 13, 13), &[], None, on, &cfg()), "just switched on");
+        assert!(!reminder_due(&at(28, 14, 12), &[], None, on, &cfg()));
+        assert!(reminder_due(&at(28, 14, 13), &[], None, on, &cfg()));
+        // Encendido desde ayer: manda la franja.
+        assert!(reminder_due(&at(28, 10, 0), &[], None, Some(at(27, 22, 0)), &cfg()));
+    }
+
+    #[test]
+    fn a_long_sleep_counts_as_coming_back() {
+        let mut p = Presence::new(Some(at(28, 9, 0)));
+        assert_eq!(p.tick(&at(28, 9, 1)), Some(at(28, 9, 0)));
+        assert_eq!(p.tick(&at(28, 9, 20)), Some(at(28, 9, 0)), "a short nap does not");
+        assert_eq!(p.tick(&at(28, 13, 0)), Some(at(28, 13, 0)));
+        assert_eq!(p.tick(&at(28, 13, 1)), Some(at(28, 13, 0)));
+        let mut night = Presence::new(None);
+        assert_eq!(night.tick(&at(27, 23, 50)), None);
+        assert_eq!(night.tick(&at(28, 8, 0)), Some(at(28, 8, 0)));
     }
 
     #[test]
     fn no_reminder_once_goal_reached() {
         let v: Vec<_> = (0..6).map(|i| drink(28, 9, i, 250)).collect();
         for h in 10..18 {
-            assert!(!reminder_due(&at(28, h, 0), &v, None, &cfg()), "{h}:00");
+            assert!(!reminder_due(&at(28, h, 0), &v, None, None, &cfg()), "{h}:00");
         }
     }
 
     #[test]
     fn yesterday_drinks_do_not_anchor_reminders() {
         let v = vec![drink(27, 17, 50, 250)];
-        assert!(!reminder_due(&at(28, 9, 30), &v, Some(at(27, 17, 0)), &cfg()));
-        assert!(reminder_due(&at(28, 10, 0), &v, Some(at(27, 17, 0)), &cfg()));
+        assert!(!reminder_due(&at(28, 9, 30), &v, Some(at(27, 17, 0)), None, &cfg()));
+        assert!(reminder_due(&at(28, 10, 0), &v, Some(at(27, 17, 0)), None, &cfg()));
     }
 
     #[test]

@@ -1366,7 +1366,10 @@ fn alert_sound(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         Rect::new(area.x, area.y, area.w, ROW_H2),
         Some((Icon::Bell, Color::hex(0xFF9F0A))),
         t!("Sonido de los avisos", "Alert sound"),
-        Some(t!("Pulse uno para oírlo y elegirlo", "Click one to hear it and choose it")),
+        Some(t!(
+            "Pulse uno para elegirlo, y otra vez para oír sus otras melodías",
+            "Click one to choose it, and again to hear its other tunes"
+        )),
         0.0,
         ctl.c(),
     );
@@ -1386,9 +1389,12 @@ fn alert_sound(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         let chosen = sound == s.alert_sound;
         let silent = sound == AlertSound::Off;
         if speaker(ui, ctl, wid_n("set.alert_sound", i as u64), r, name, chosen, silent) {
-            // Al cambiarlo ya suena solo (`apply_settings`).
+            use notchi_core::chime::Chime;
+            // Al cambiarlo ya suena solo (`apply_settings`); pulsado otra vez,
+            // la melodía siguiente: cada aviso tiene la suya.
+            ctl.tune = if chosen { (ctl.tune + 1) % Chime::ALL.len() } else { 0 };
             if chosen {
-                crate::services::sound::play(notchi_core::chime::Chime::FocusDone, sound);
+                crate::services::sound::play(Chime::ALL[ctl.tune], sound);
             }
             s.alert_sound = sound;
         }

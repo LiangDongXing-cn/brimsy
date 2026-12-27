@@ -165,6 +165,8 @@ pub struct Ctl {
     /// cristal arrastrándose): la app dibuja el notch con ellos sin guardar
     /// (D133).
     pub preview: Option<notchi_core::settings::Settings>,
+    /// La melodía del sonido elegido que se oyó la última.
+    pub tune: usize,
     /// La casilla que escucha, si hay.
     pub record: Option<Record>,
     /// Los atajos que ya tenía otro programa.

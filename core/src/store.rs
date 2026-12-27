@@ -36,6 +36,8 @@ pub struct Store {
     pub last_page: String,
     /// Los tragos de agua de los últimos días (`water::KEEP_DAYS`).
     pub water: Vec<crate::water::WaterEntry>,
+    /// El último recordatorio de beber: reiniciar Brimsy no lo repite.
+    pub water_reminded: Option<crate::datetime::LocalDateTime>,
     /// Las tareas y sus listas (D57).
     pub todo: crate::todo::Todo,
     /// Lo que se ha dejado en el Shelf (D81).
@@ -48,6 +50,7 @@ impl Default for Store {
             version: STORE_VERSION,
             last_page: String::new(),
             water: Vec::new(),
+            water_reminded: None,
             todo: crate::todo::Todo::default(),
             shelf: crate::shelf::Shelf::default(),
         }
@@ -797,6 +800,7 @@ mod tests {
         };
         let s = Store {
             water: vec![crate::water::WaterEntry { at, ml: 250 }, crate::water::WaterEntry { at, ml: 500 }],
+            water_reminded: Some(at),
             ..Default::default()
         };
         save_json_atomic(&p, &s).unwrap();

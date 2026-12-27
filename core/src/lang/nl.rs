@@ -848,7 +848,7 @@ pub static TABLE: &[Entry] = &[
     ("Cada archivo que descarga, en cuanto termina", "Every file you download, as soon as it's done", "Elk bestand dat je downloadt, zodra het klaar is"),
     ("Recordar dónde estaba", "Remember your place", "Onthoud waar je was"),
     ("Si vuelve antes, sigue donde lo dejó", "Come back in time and pick up where you left off", "Kom op tijd terug en ga verder waar je gebleven was"),
-    ("Pulse uno para oírlo y elegirlo", "Click one to hear it and choose it", "Klik er een aan om hem te horen en te kiezen"),
+    ("Pulse uno para elegirlo, y otra vez para oír sus otras melodías", "Click one to choose it, and again to hear its other tunes", "Klik er een aan om hem te kiezen, en nog eens voor de andere melodieën"),
     ("Cuánto se quedan", "How long they stay", "Hoelang ze blijven"),
     ("También los de la IA; bajo el puntero, esperan", "Your AI helpers' too; they wait under the pointer", "Ook die van je AI-hulpen; onder de muis wachten ze"),
     ("No decirlo dos veces", "Don't say it twice", "Niet dubbel melden"),

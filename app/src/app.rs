@@ -474,7 +474,8 @@ pub struct App {
     /// Los avisos "Time's up" que esperan su turno (D75).
     task_alerts: TaskAlerts,
     /// El último recordatorio de agua (para no repetirlo, D46).
-    last_water_reminder: Option<LocalDateTime>,
+    /// Desde cuándo está el usuario, para no recordar beber nada más encender.
+    presence: water::Presence,
     sink: EventSink,
     /// Hilos de servicio (medios, volumen, letras); se sueltan en `shutdown`.
     services: Option<services::Services>,
@@ -712,7 +713,7 @@ impl App {
             peek_until: 0.0,
             water_queue: ReminderQueue::default(),
             task_alerts: TaskAlerts::default(),
-            last_water_reminder: None,
+            presence: water::Presence::new(clock::signed_in()),
             sink,
             services: None,
             rx,
@@ -974,12 +975,17 @@ impl App {
         if self.simulate {
             return;
         }
+        self.sync_windows_hud();
         let s = &self.st.settings;
-        services::windows_hud::set(s.hide_windows_hud && (s.huds.volume || s.huds.brightness));
         // Al arrancar, también apagado: puede quedar algo por devolver.
         if before.is_none_or(|b| b.windows_notes != s.windows_notes) {
             services::panels::quiet::hold(s.windows_notes);
         }
+    }
+
+    fn sync_windows_hud(&mut self) {
+        let s = &self.st.settings;
+        services::windows_hud::set(!self.simulate && s.hide_windows_hud && (s.huds.volume || s.huds.brightness));
     }
 
     fn shutdown(&mut self) -> i32 {
@@ -1812,6 +1818,9 @@ impl App {
                 self.check_tasks();
                 self.check_water();
                 self.check_moves();
+                if services::windows_hud::missing() {
+                    self.sync_windows_hud();
+                }
             }
             TIMER_POMODORO => {
                 unsafe {
@@ -3641,14 +3650,15 @@ impl App {
             return;
         }
         let now = clock::local_now();
-        let wanted = water::reminder_still_wanted(&now, &self.st.store.water, self.last_water_reminder, &self.st.settings.water);
+        let wanted = water::reminder_still_wanted(&now, &self.st.store.water, self.st.store.water_reminded, &self.st.settings.water);
         let todo = &self.st.store.todo;
         let still_open = |id| todo.alert_pending(id);
         match next_alert(&mut self.task_alerts, &mut self.water_queue, still_open, wanted) {
             Some(Alert::Task { id, sound }) => self.show_peek(PeekKind::Task(id), sound),
             Some(Alert::Water { sound }) => {
                 // Cuenta desde que se ve, no desde que venció.
-                self.last_water_reminder = Some(now);
+                self.st.store.water_reminded = Some(now);
+                self.store_changed();
                 self.show_peek(PeekKind::Water, sound);
             }
             None => {
@@ -3791,15 +3801,18 @@ impl App {
     }
 
     fn check_water(&mut self) {
+        let now = clock::local_now();
+        let since = self.presence.tick(&now);
         // Sin la página Agua no hay recordatorios (D105).
         if !self.st.settings.pages.water {
             return;
         }
-        let now = clock::local_now();
-        if !water::reminder_due(&now, &self.st.store.water, self.last_water_reminder, &self.st.settings.water) {
+        let store = &self.st.store;
+        if !water::reminder_due(&now, &store.water, store.water_reminded, since, &self.st.settings.water) {
             return;
         }
-        self.last_water_reminder = Some(now);
+        self.st.store.water_reminded = Some(now);
+        self.store_changed();
         pinfo!("water: reminder");
         // Con el notch abierto o con otro aviso a la vista, espera (D75).
         if let Some(sound) = self.water_queue.due(self.alert_must_wait()) {

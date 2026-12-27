@@ -19,9 +19,9 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, FindWindowExW, GetClassNameW, GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, KillTimer, PeekMessageW, PostThreadMessageW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW,
-    ShowWindowAsync, CHILDID_SELF, EVENT_OBJECT_SHOW, GWL_EXSTYLE, LWA_ALPHA, MSG, OBJID_WINDOW, PM_NOREMOVE, SW_HIDE,
+    DispatchMessageW, FindWindowExW, GetClassNameW, GetLayeredWindowAttributes, GetMessageW, GetShellWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, KillTimer, PeekMessageW, PostThreadMessageW, SetLayeredWindowAttributes, SetTimer,
+    SetWindowLongPtrW, ShowWindowAsync, CHILDID_SELF, EVENT_OBJECT_SHOW, GWL_EXSTYLE, LWA_ALPHA, MSG, OBJID_WINDOW, PM_NOREMOVE, SW_HIDE,
     WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED,
 };
 
@@ -47,7 +47,13 @@ struct Watch {
 thread_local! {
     static WATCH: Cell<Option<Watch>> = const { Cell::new(None) };
     /// En el hilo que mira: la barra que está transparente y su reloj.
+    static MISSING: Cell<bool> = const { Cell::new(false) };
     static CLEAR: Cell<Option<(HWND, usize)>> = const { Cell::new(None) };
+}
+
+/// Si habría que esconderla y no hay a quién mirar (Explorer aún no estaba).
+pub fn missing() -> bool {
+    MISSING.get()
 }
 
 /// Empieza o deja de esconderla. Hay que llamarlo siempre desde el mismo hilo,
@@ -67,9 +73,11 @@ pub fn set(on: bool) {
         }
         w.set(want.and_then(start));
     });
-    if on && want.is_none() {
-        crate::pwarn!("windows hud: Explorer's volume bar was not found; it stays");
+    let missing = on && want.is_none();
+    if missing && !MISSING.replace(missing) {
+        crate::pwarn!("windows hud: Explorer is not there yet; trying again every minute");
     }
+    MISSING.set(missing);
 }
 
 pub fn set_active(on: bool) {
@@ -133,9 +141,11 @@ fn bars() -> Vec<HWND> {
     all
 }
 
-/// El proceso que tiene la barra.
+/// El proceso que tiene la barra. Tras encender el PC aún no existe: Explorer
+/// la hace la primera vez que se toca el volumen o el brillo. Entonces, el que
+/// tiene el escritorio, que es quien la hará.
 fn explorer() -> Option<u32> {
-    bars().into_iter().find_map(|h| {
+    bars().into_iter().chain([unsafe { GetShellWindow() }]).find_map(|h| {
         let mut pid = 0;
         unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
         (pid != 0).then_some(pid)

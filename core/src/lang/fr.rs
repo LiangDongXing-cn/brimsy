@@ -850,7 +850,7 @@ pub static TABLE: &[Entry] = &[
     ("Cada archivo que descarga, en cuanto termina", "Every file you download, as soon as it's done", "Chaque fichier téléchargé, dès qu’il est prêt"),
     ("Recordar dónde estaba", "Remember your place", "Se souvenir de l’endroit"),
     ("Si vuelve antes, sigue donde lo dejó", "Come back in time and pick up where you left off", "Revenez à temps et reprenez où vous en étiez"),
-    ("Pulse uno para oírlo y elegirlo", "Click one to hear it and choose it", "Cliquez pour l’écouter et le choisir"),
+    ("Pulse uno para elegirlo, y otra vez para oír sus otras melodías", "Click one to choose it, and again to hear its other tunes", "Cliquez pour le choisir, et encore pour ses autres mélodies"),
     ("Cuánto se quedan", "How long they stay", "Combien de temps elles restent"),
     ("También los de la IA; bajo el puntero, esperan", "Your AI helpers' too; they wait under the pointer", "Celles de vos IA aussi ; sous le pointeur, elles attendent"),
     ("No decirlo dos veces", "Don't say it twice", "Ne pas le dire deux fois"),

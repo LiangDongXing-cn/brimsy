@@ -35,6 +35,24 @@ pub fn wall() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
+/// Cuándo se inició esta sesión de Windows, en hora local.
+pub fn signed_in() -> Option<LocalDateTime> {
+    use windows::Win32::System::RemoteDesktop::{
+        WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfo, WTSINFOW, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+    };
+    let (mut data, mut size) = (windows::core::PWSTR::null(), 0);
+    // SAFETY: Windows reserva `data`; se lee solo si cabe un WTSINFOW y se suelta aquí.
+    let logon = unsafe {
+        WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfo, &mut data, &mut size).ok()?;
+        let whole = size as usize >= std::mem::size_of::<WTSINFOW>();
+        let logon = whole.then(|| (*data.0.cast::<WTSINFOW>()).LogonTime);
+        WTSFreeMemory(data.0.cast());
+        logon?
+    };
+    let ago = (filetime_now() - logon) / 600_000_000;
+    (logon > 0 && ago >= 0).then(|| local_now().add_minutes(-ago))
+}
+
 pub fn local_now() -> LocalDateTime {
     let st = unsafe { GetLocalTime() };
     LocalDateTime {
@@ -44,5 +62,19 @@ pub fn local_now() -> LocalDateTime {
         hour: st.wHour as u8,
         minute: st.wMinute as u8,
         second: st.wSecond as u8,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// `cargo test -p brimsy signed_in -- --nocapture` enseña la hora.
+    #[test]
+    fn signed_in_is_in_the_past() {
+        // En un servicio (el CI) puede no haberla.
+        if let Some(t) = super::signed_in() {
+            println!("signed in {} {:02}:{:02}", t.day_key(), t.hour, t.minute);
+            let now = super::local_now();
+            assert!(t.is_valid() && (t.day_key(), t.minute_of_day()) <= (now.day_key(), now.minute_of_day()));
+        }
     }
 }
