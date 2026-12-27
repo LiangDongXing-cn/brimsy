@@ -269,12 +269,10 @@ impl Clocks {
         }
     }
 
-    /// Cuál lleva el notch cerrado junto a la hora: uno solo. Con un Pomodoro
-    /// en marcha, ninguno: se queda como siempre con él.
-    pub fn closed(&self, pomodoro_running: bool) -> Option<Choice> {
-        if pomodoro_running {
-            None
-        } else if self.timer.is_running() {
+    /// Cuál lleva el notch cerrado junto a la hora: uno solo. El
+    /// Pomodoro no sale ahí, así que tampoco los tapa.
+    pub fn closed(&self) -> Option<Choice> {
+        if self.timer.is_running() {
             Some(Choice::Timer)
         } else {
             self.watch.is_running().then_some(Choice::Stopwatch)
@@ -282,8 +280,8 @@ impl Clocks {
     }
 
     /// Lo que dice el notch cerrado de ese.
-    pub fn closed_text(&self, pomodoro_running: bool, now: f64) -> Option<(Choice, String)> {
-        let c = self.closed(pomodoro_running)?;
+    pub fn closed_text(&self, now: f64) -> Option<(Choice, String)> {
+        let c = self.closed()?;
         let text = match c {
             Choice::Stopwatch => fmt_elapsed(self.watch.elapsed(now)),
             _ => fmt_countdown(self.timer.remaining(now)),
@@ -294,11 +292,11 @@ impl Clocks {
     /// Segundos hasta el próximo momento en que hace falta despertar por
     /// alguno de los dos. Las décimas de la página no salen de aquí: las pide
     /// ella mientras se dibuja.
-    pub fn next_wake(&self, now: f64, seen: Seen, pomodoro_running: bool) -> Option<f64> {
+    pub fn next_wake(&self, now: f64, seen: Seen) -> Option<f64> {
         let shown = match seen {
             Seen::Nowhere => None,
             Seen::Page => Some(self.chosen),
-            Seen::Closed => self.closed(pomodoro_running),
+            Seen::Closed => self.closed(),
         };
         let timer = self.timer.next_wake(now, shown == Some(Choice::Timer));
         let watch = match (seen, shown) {
@@ -462,43 +460,40 @@ mod tests {
     #[test]
     fn the_closed_notch_shows_one_at_a_time() {
         let mut c = Clocks::default();
-        assert_eq!(c.closed_text(false, 0.0), None, "sin tocarlos no se ve nada");
+        assert_eq!(c.closed_text(0.0), None, "sin tocarlos no se ve nada");
         c.watch.toggle(0.0);
-        assert_eq!(c.closed_text(false, 65.0), Some((Choice::Stopwatch, "01:05".into())));
+        assert_eq!(c.closed_text(65.0), Some((Choice::Stopwatch, "01:05".into())));
         c.timer.toggle(0.0);
-        assert_eq!(c.closed_text(false, 65.0), Some((Choice::Timer, "03:55".into())));
-        assert_eq!(c.closed_text(true, 65.0), None, "con un Pomodoro, como siempre");
+        assert_eq!(c.closed_text(65.0), Some((Choice::Timer, "03:55".into())));
         // En pausa deja el sitio al cronómetro, y él a nadie.
         c.timer.toggle(65.0);
-        assert_eq!(c.closed(false), Some(Choice::Stopwatch));
+        assert_eq!(c.closed(), Some(Choice::Stopwatch));
         c.watch.toggle(65.0);
-        assert_eq!(c.closed(false), None);
+        assert_eq!(c.closed(), None);
     }
 
     #[test]
     fn it_wakes_once_a_second_only_for_what_is_seen() {
         let mut c = Clocks::default();
         for seen in [Seen::Nowhere, Seen::Page, Seen::Closed] {
-            assert_eq!(c.next_wake(0.0, seen, false), None, "parados no despiertan: {seen:?}");
+            assert_eq!(c.next_wake(0.0, seen), None, "parados no despiertan: {seen:?}");
         }
         c.watch.toggle(0.0);
-        assert_eq!(c.next_wake(10.25, Seen::Nowhere, false), None);
-        assert_eq!(c.next_wake(10.25, Seen::Closed, false), Some(0.75));
-        assert_eq!(c.next_wake(10.0, Seen::Closed, false), Some(1.0));
-        assert_eq!(c.next_wake(10.25, Seen::Closed, true), None, "con el Pomodoro no se ve");
+        assert_eq!(c.next_wake(10.25, Seen::Nowhere), None);
+        assert_eq!(c.next_wake(10.25, Seen::Closed), Some(0.75));
+        assert_eq!(c.next_wake(10.0, Seen::Closed), Some(1.0));
         c.chosen = Choice::Stopwatch;
-        assert_eq!(c.next_wake(10.25, Seen::Page, false), None, "la página pide sus décimas");
+        assert_eq!(c.next_wake(10.25, Seen::Page), None, "la página pide sus décimas");
         c.timer.toggle(0.0);
-        assert_eq!(c.next_wake(10.25, Seen::Nowhere, false), Some(289.75), "solo el final");
-        assert_eq!(c.next_wake(10.25, Seen::Closed, true), Some(289.75));
-        assert_eq!(c.next_wake(10.25, Seen::Closed, false), Some(0.75), "solo el que se ve");
-        assert_eq!(c.next_wake(10.25, Seen::Page, false), Some(289.75), "se ve el otro");
+        assert_eq!(c.next_wake(10.25, Seen::Nowhere), Some(289.75), "solo el final");
+        assert_eq!(c.next_wake(10.25, Seen::Closed), Some(0.75), "solo el que se ve");
+        assert_eq!(c.next_wake(10.25, Seen::Page), Some(289.75), "se ve el otro");
         c.chosen = Choice::Timer;
-        assert_eq!(c.next_wake(10.25, Seen::Page, false), Some(0.75));
-        assert_eq!(c.next_wake(299.75, Seen::Page, false), Some(0.25), "y el final");
-        assert_eq!(c.next_wake(400.0, Seen::Nowhere, false), Some(0.0), "vencido, ya");
+        assert_eq!(c.next_wake(10.25, Seen::Page), Some(0.75));
+        assert_eq!(c.next_wake(299.75, Seen::Page), Some(0.25), "y el final");
+        assert_eq!(c.next_wake(400.0, Seen::Nowhere), Some(0.0), "vencido, ya");
         c.timer.toggle(20.0);
-        assert_eq!(c.next_wake(20.0, Seen::Page, false), None);
+        assert_eq!(c.next_wake(20.0, Seen::Page), None);
     }
 
     #[test]

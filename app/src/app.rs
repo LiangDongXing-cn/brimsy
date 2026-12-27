@@ -6081,7 +6081,7 @@ impl App {
         let now = clock::wall();
         let (p, clocks) = (&self.st.pomodoro, &self.st.clocks);
         let phase = p.next_wake(now, seen == Seen::Page && clocks.chosen == Choice::Focus);
-        let wake = earliest(phase, clocks.next_wake(now, seen, p.is_running()));
+        let wake = earliest(phase, clocks.next_wake(now, seen));
         // Se llama en cada frame: el temporizador solo se toca si cambia el
         // momento en que tiene que sonar (O32).
         let due = wake.map(|w| now + w);

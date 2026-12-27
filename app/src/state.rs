@@ -438,7 +438,7 @@ impl AppState {
 
     /// La cuenta que lleva el notch cerrado junto a la hora, si lleva alguna.
     pub fn closed_count(&self) -> Option<(notchi_core::stopclock::Choice, String)> {
-        self.clocks.closed_text(self.pomodoro.is_running(), self.wall)
+        self.clocks.closed_text(self.wall)
     }
 
     /// Olvida los dispositivos (al apagar su batería): sin anillos fantasma
