@@ -28,7 +28,14 @@ fn keys(s: Section) -> &'static [&'static str] {
             "follow_rusty_skin",
             "follow_rusty_alone",
         ],
-        Section::Shape => &["scale", "notch_width", "minimal", "closed_battery", "battery_style"],
+        Section::Shape => &[
+            "scale",
+            "notch_width",
+            "minimal",
+            "closed_hidden",
+            "closed_battery",
+            "battery_style",
+        ],
         Section::Taskbar => &[
             "taskbar_row",
             "taskbar_search",

@@ -5,6 +5,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 ## 0.9.3
 
 ### New
+- The closed notch can be *Hidden*, next to *Normal* and *Minimal* in *Settings → Size and content*: nothing stays on the screen, not even a line. Move the pointer to the middle of the top edge and it comes out. Notifications still show.
 - Snip a piece of the screen and the mascot takes a photo of it: your snip comes out of its camera with its size, and buttons to edit it, save it or put it on the Shelf. A click on it opens your copied images. It replaces the Snipping Tool's own notification in the notch, and has a switch in *Settings → Notifications*.
 
 ### Better

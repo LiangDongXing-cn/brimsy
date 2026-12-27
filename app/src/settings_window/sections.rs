@@ -575,17 +575,40 @@ fn shape(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     battery(ui, ctl, p, s);
     p.header(ui, ctl, t!("Notch cerrado", "Closed notch"));
     let title = t!("Minimalista", "Minimal");
-    let names = [t!("Normal", "Normal"), title];
-    let picked = p.tiles(ui, ctl, ("set.minimal", title), &names, usize::from(s.minimal), |ui, i, r| {
-        if i == 0 {
+    let names = [t!("Normal", "Normal"), title, t!("Oculto", "Hidden")];
+    let at = match (s.minimal, s.closed_hidden) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    };
+    let picked = p.tiles(ui, ctl, ("set.minimal", title), &names, at, |ui, i, r| match i {
+        0 => {
             let n = small_notch(ui, r, 0.56, 0.32);
             ui.c.fill_rrect(Rect::from_center(n.center(), 16.0, 3.0), 1.5, Color::white(0.85));
-        } else {
+        }
+        1 => {
             small_notch(ui, r, 0.34, 0.09);
+        }
+        // Nada arriba: solo por dónde sale.
+        _ => {
+            small_notch(ui, r, 0.34, 0.0);
+            let at = Rect::new(r.center().x - 7.0, r.y + 5.0, 14.0, 14.0);
+            ui.c.icon(Icon::ChevronUp, at, Color::white(0.75));
         }
     });
     if let Some(i) = picked {
-        s.minimal = i == 1;
+        s.minimal = i > 0;
+        s.closed_hidden = i == 2;
+    }
+    if s.hidden() {
+        p.note(
+            ui,
+            ctl,
+            t!(
+                "Lleve el puntero al centro del borde de arriba y sale. Los avisos se siguen viendo; la mascota no viene de visita.",
+                "Move the pointer to the middle of the top edge and it comes out. Notifications still show; the mascot doesn't drop by."
+            ),
+        );
     }
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     let slot = row(

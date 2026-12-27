@@ -884,4 +884,6 @@ pub static TABLE: &[Entry] = &[
     ("No se guardó", "Not saved", "Niet opgeslagen"),
     ("Guardado", "Saved", "Opgeslagen"),
     ("Capturas", "Screenshots", "Schermafbeeldingen"),
+    ("Oculto", "Hidden", "Verborgen"),
+    ("Lleve el puntero al centro del borde de arriba y sale. Los avisos se siguen viendo; la mascota no viene de visita.", "Move the pointer to the middle of the top edge and it comes out. Notifications still show; the mascot doesn't drop by.", "Ga met de muis naar het midden van de bovenrand en hij komt tevoorschijn. Meldingen blijven zichtbaar; de mascotte komt niet op bezoek."),
 ];

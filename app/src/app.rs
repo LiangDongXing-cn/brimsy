@@ -947,6 +947,12 @@ impl App {
     fn set_minimal(&mut self, on: bool, from: &str) {
         pinfo!("{from}: minimal {}", if on { "on" } else { "off" });
         self.st.settings.minimal = on;
+        if self.st.settings.hidden() {
+            self.st.visits.clear();
+            self.st.crowd.clear();
+        } else {
+            self.play_along();
+        }
         self.st.cmd(Command::SaveSettings);
         if on && self.expanded {
             self.collapse();
@@ -3074,7 +3080,7 @@ impl App {
         if self.expanded {
             return self.island.canvas_rect_at(self.cx).contains(p);
         }
-        self.island.body_rect_at(self.cx).contains(p)
+        taking_rect(self.island.body_rect_at(self.cx)).contains(p)
     }
 
     /// Dónde coge el ratón la ventana ahora.
@@ -3356,7 +3362,15 @@ impl App {
                 // cristal sin copia ni sombreador), el cuerpo con el `Look` del
                 // estilo: el Esmerilado y el Líquido se ven entonces como el
                 // Ahumado, nunca en blanco (D113).
-                let glassy = if glass_ready {
+                // Escondido no queda nada, ni el borde. Sin la GPU, la franja del
+                // puntero es parte de este dibujo: tan tenue que no se ve.
+                let gone = body.h < 0.5;
+                if gone && !canvas.on_gpu() {
+                    canvas.fill_rect(taking_rect(body), Color::black(1.0 / 255.0));
+                }
+                let glassy = if gone {
+                    true
+                } else if glass_ready {
                     canvas.glass(canvas_r)
                 } else {
                     canvas.frozen_glass(canvas_px)
@@ -4005,7 +4019,9 @@ impl App {
     /// Con la mascota dormida se queda congelado, sin copia de la pantalla y
     /// sin retener la GPU (O23), salvo que el usuario apague Congelar (D134).
     fn glass_live(&self) -> bool {
-        self.glass_running() && !glass_frozen(&self.glass_prefs(), self.st.mascot.as_ref(), clock::mono())
+        // Escondido no hay cristal que ver: tampoco se copia la pantalla.
+        let gone = self.st.settings.hidden() && self.mode == Mode::Closed && self.island.settled();
+        !gone && self.glass_running() && !glass_frozen(&self.glass_prefs(), self.st.mascot.as_ref(), clock::mono())
     }
 
     /// Los ajustes del cristal elegido, o los que se arrastran en Ajustes
@@ -4868,6 +4884,13 @@ impl App {
         if e.media_off {
             state::apply_media(&mut self.st, None);
         }
+        if new.hidden() && !old.hidden() {
+            // Las mascotas que estuvieran fuera se van con él.
+            self.st.visits.clear();
+            self.st.crowd.clear();
+        } else if old.hidden() && !new.hidden() {
+            self.play_along();
+        }
         self.set_pace();
         self.watch_row();
         self.tell_sides();
@@ -5093,7 +5116,8 @@ impl App {
 
     /// El notch está cerrado y sin nada que enseñar.
     fn free_for_visit(&self) -> bool {
-        !self.blocked() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
+        // Escondido no sale por gusto: solo lo hacen los avisos.
+        !self.st.settings.hidden() && !self.blocked() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
     }
 
     /// Pasó algo que puede traer a la mascota.
@@ -5581,7 +5605,7 @@ impl App {
     fn cursor_on_target(&self) -> bool {
         let g = self.geom_for(&self.target_mode());
         self.cursor_dip()
-            .is_some_and(|p| Rect::new(self.cx - g.w / 2.0, 0.0, g.w, g.h).contains(p))
+            .is_some_and(|p| taking_rect(Rect::new(self.cx - g.w / 2.0, 0.0, g.w, g.h)).contains(p))
     }
 
     fn dismiss_peek(&mut self) {
@@ -5987,7 +6011,9 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
     let g = match m {
         Mode::Rest | Mode::Closed => {
             // En minimalista la mascota solo sale de visita, y necesita sitio.
-            if st.settings.minimal && matches!(m, Mode::Closed) {
+            if st.settings.hidden() && matches!(m, Mode::Closed) {
+                Geom::new(150.0, 0.0, 0.0)
+            } else if st.settings.minimal && matches!(m, Mode::Closed) {
                 Geom::new(150.0, 6.0, 3.0)
             } else if matches!(m, Mode::Closed) {
                 // Un texto largo (la fecha completa, la hora en 12 h) ensancha
@@ -6162,6 +6188,15 @@ fn keep_big_surface(planner_open: bool, settled: bool) -> bool {
     planner_open || !settled
 }
 
+/// Escondido, la franja del borde de arriba que aún nota el puntero: baja, para
+/// no quitarle sitio a la ventana que haya debajo.
+const HIDDEN_HIT: f32 = 3.0;
+
+/// El cuerpo cerrado para el puntero: escondido, su franja.
+fn taking_rect(body: Rect) -> Rect {
+    Rect::new(body.x, body.y, body.w, body.h.max(HIDDEN_HIT))
+}
+
 /// Dónde coge el ratón la ventana del notch (dp, espacio de ventana).
 /// Abierto: todo el lienzo, un margen tolerante alrededor del panel.
 /// Cerrado: la propia silueta del notch, orejas incluidas.
@@ -6174,6 +6209,12 @@ fn hit_mask_for(island: &Island, cx: f32, expanded: bool) -> HitMask {
     }
     let body = island.body_rect_at(cx);
     let r = island.current().r;
+    if body.h < HIDDEN_HIT {
+        return HitMask {
+            rect: Some(taking_rect(body)),
+            notch: None,
+        };
+    }
     HitMask {
         rect: None,
         notch: Some((body, r, shoulder_for(r))),
@@ -7316,6 +7357,22 @@ mod tests {
         let mut minimal = AppState::new(Settings::default(), Store::default());
         minimal.settings.minimal = true;
         assert_eq!(geom_for_mode(&Mode::Closed, &minimal, true), Geom::new(150.0, 6.0, 3.0));
+        // Escondido, nada; con un aviso, su tamaño de siempre.
+        minimal.settings.closed_hidden = true;
+        assert_eq!(geom_for_mode(&Mode::Closed, &minimal, true), Geom::new(150.0, 0.0, 0.0));
+        assert_eq!(geom_for_mode(&Mode::Peek(PeekKind::Water), &minimal, false).h, 60.0);
+        minimal.settings.minimal = false;
+        assert_eq!(geom_for_mode(&Mode::Closed, &minimal, false).h, 30.0);
+    }
+
+    #[test]
+    fn a_hidden_notch_still_feels_the_pointer_at_the_edge() {
+        let mut i = Island::new(Geom::new(150.0, 30.0, 14.0));
+        i.snap(Geom::new(150.0, 0.0, 0.0));
+        assert_eq!(i.current().h, 0.0);
+        let m = hit_mask_for(&i, CX, false);
+        assert!(m.contains(Point::new(CX, 0.0)) && m.contains(Point::new(CX + 70.0, 2.0)));
+        assert!(!m.contains(Point::new(CX, 4.0)) && !m.contains(Point::new(CX + 90.0, 0.0)));
     }
 
     #[test]

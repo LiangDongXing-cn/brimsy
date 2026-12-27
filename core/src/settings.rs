@@ -1062,6 +1062,10 @@ pub struct Settings {
     pub mascot: bool,
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub minimal: bool,
+    /// En minimalista, ni la raya: el notch cerrado no se ve, y sale al llevar
+    /// el puntero al centro del borde de arriba (o con un aviso).
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub closed_hidden: bool,
     /// Escala del notch sobre la de Windows: 0.8 ..= 1.6.
     #[serde(deserialize_with = "or_scale")]
     pub scale: f32,
@@ -1270,6 +1274,7 @@ impl Default for Settings {
             autostart: true,
             mascot: true,
             minimal: false,
+            closed_hidden: false,
             scale: 1.0,
             hide_fullscreen: true,
             hide_in_capture: false,
@@ -1429,6 +1434,11 @@ pub fn next_monitor(choice: &MonitorChoice, connected: &[(String, String, bool)]
 }
 
 impl Settings {
+    /// Si el notch cerrado no se ve.
+    pub fn hidden(&self) -> bool {
+        self.minimal && self.closed_hidden
+    }
+
     /// Elige el estilo del notch. Pasar al Esmerilado o al Líquido enciende
     /// "Ocultar en capturas", que el cristal necesita para ver lo de detrás;
     /// el usuario puede apagarlo después (D118).

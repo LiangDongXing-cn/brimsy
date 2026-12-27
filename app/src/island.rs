@@ -198,7 +198,8 @@ impl Island {
     pub fn current(&self) -> Geom {
         Geom {
             w: self.w.value.max(20.0),
-            h: self.h.value.max(4.0),
+            // Bajo 4 dp, solo si va a esconderse del todo.
+            h: self.h.value.max(self.h.target.clamp(0.0, 4.0)),
             r: self.r.value.max(0.0),
         }
     }
