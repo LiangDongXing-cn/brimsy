@@ -6,7 +6,6 @@ use super::*;
 /// que hay.
 pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     let cy = c.y + 1.6;
-    let (open, bend) = pose.lids();
     let white = tint_color(tint).unwrap_or(Color::white(0.92));
     let screen = accent(tint);
     let head = Rect::from_center(Point::new(c.x, cy), 42.0, 18.0);
@@ -24,9 +23,8 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     let ink = screen.with_alpha(1.0 - 0.35 * pose.asleep);
     for side in [-1.0f32, 1.0] {
         let eye = Point::new(c.x + side * 9.0 + pose.look * 2.4, cy - 0.8 + pose.look_y * 1.6);
-        if pose.brow > 0.0 {
-            draw_brow(ui, Point::new(eye.x, cy - 6.2), side, ink.with_alpha(pose.brow), 0.85);
-        }
+        let (open, bend) = pose.lids_of(side);
+        draw_brow(ui, &pose, Point::new(eye.x, cy - 6.2), side, ink, 0.85);
         if let Some(turns) = pose.spin.filter(|_| open < 0.15) {
             draw_spiral(ui, eye, turns, ink, 0.9 * (1.0 - open / 0.15));
         } else if open < 0.15 {

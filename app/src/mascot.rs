@@ -7,8 +7,13 @@
 mod bolitas;
 mod buh;
 mod extras;
+mod kero;
 mod michi;
+mod nimbi;
+mod ollie;
+mod pinza;
 mod pixel;
+mod puas;
 
 use std::cell::Cell;
 
@@ -16,6 +21,7 @@ use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::ui::Ui;
 use notchi_core::geom::{palette, Color, Point, Rect};
+use notchi_core::look;
 use notchi_core::mascot::{Extra, Pose};
 use notchi_core::settings::{MascotKind, MascotLook, MascotTint};
 use notchi_core::svgpath::Seg;
@@ -79,10 +85,70 @@ fn draw_spiral(ui: &mut Ui, eye: Point, turns: f32, ink: Color, k: f32) {
     ui.c.arc(eye, 2.2 * k, (turns + 0.45).fract(), 0.6, ink, 1.3);
 }
 
-/// Una ceja, más alta por dentro: preocupación. `side` es -1 o 1.
-fn draw_brow(ui: &mut Ui, at: Point, side: f32, ink: Color, k: f32) {
+/// La ceja que diga `pose` (`side` es -1 o 1): más alta por dentro si se
+/// preocupa, más baja si se empeña.
+fn draw_brow(ui: &mut Ui, pose: &Pose, at: Point, side: f32, ink: Color, k: f32) {
+    if pose.brow == 0.0 {
+        return;
+    }
+    let ink = ink.with_alpha(ink.a * pose.brow.abs());
     let (out, inside) = (at.x + side * 3.5 * k, at.x - side * 3.5 * k);
-    ui.c.line(Point::new(inside, at.y - 1.5 * k), Point::new(out, at.y + 0.8 * k), ink, 1.4);
+    let (up, down) = if pose.brow > 0.0 { (-1.5, 0.8) } else { (0.9, -1.9) };
+    ui.c.line(Point::new(inside, at.y + up * k), Point::new(out, at.y + down * k), ink, 1.4);
+}
+
+/// El color elegido o, si es el suyo, `own`.
+fn own_or(tint: MascotTint, own: u32) -> Color {
+    tint_color(tint).unwrap_or(Color::hex(own))
+}
+
+/// Un ojo blanco de radio `r` sobre su propia piel, con la pupila de radio
+/// `pupil` y su brillo; mareado o cerrado, en `line`.
+#[allow(clippy::too_many_arguments)]
+fn draw_white_eye(ui: &mut Ui, pose: &Pose, eye: Point, side: f32, r: f32, pupil: f32, line: Color, tint: MascotTint) {
+    let (open, bend) = pose.lids_of(side);
+    let k = r / 6.0;
+    if let Some(turns) = pose.spin.filter(|_| open < 0.15) {
+        draw_spiral(ui, eye, turns, line, k * (1.0 - open / 0.15));
+    } else if open < 0.15 {
+        draw_lid(ui, eye, bend, line, k);
+    } else {
+        let r = r * (1.0 + 0.14 * pose.wide);
+        let h = (2.0 * r * open).max(1.5);
+        let at = Rect::from_center(eye, 2.0 * r, h);
+        if tint == MascotTint::White {
+            // Blanco sobre blanco: que se vea dónde acaba el ojo.
+            let rim = Rect::from_center(eye, at.w + 1.4, at.h + 1.4);
+            ui.c.fill_rrect(rim, rim.w.min(rim.h) / 2.0, Color::hex(0x9AA7BA));
+        }
+        ui.c.fill_rrect(at, r.min(h / 2.0), Color::white(1.0));
+        if open > 0.55 {
+            let at = Point::new(eye.x + pose.look * 0.32 * r, eye.y + pose.look_y * 0.3 * r);
+            ui.c.fill_circle(at, pupil, Color::black(1.0));
+            ui.c.fill_circle(
+                Point::new(at.x + 0.32 * pupil, at.y - 0.32 * pupil),
+                0.32 * pupil,
+                Color::white(0.96),
+            );
+        }
+    }
+}
+
+/// Un ojo oscuro de `size` sobre una cara clara, con su brillo.
+fn draw_bead(ui: &mut Ui, pose: &Pose, eye: Point, side: f32, size: (f32, f32), dark: Color) {
+    let (open, bend) = pose.lids_of(side);
+    if let Some(turns) = pose.spin.filter(|_| open < 0.15) {
+        draw_spiral(ui, eye, turns, dark, 0.6 * (1.0 - open / 0.15));
+    } else if open < 0.15 {
+        draw_lid(ui, eye, bend, dark, 0.6);
+    } else {
+        let k = 1.0 + 0.18 * pose.wide;
+        let at = Rect::from_center(eye, size.0 * k, (size.1 * k * open).max(1.3));
+        ui.c.fill_rrect(at, at.w.min(at.h) / 2.0, dark);
+        if open > 0.55 {
+            ui.c.fill_circle(Point::new(eye.x + 0.7, eye.y - 0.8 * k), 0.8, Color::white(0.96));
+        }
+    }
 }
 
 thread_local! {
@@ -191,6 +257,19 @@ fn draw_face(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: Mascot
         MascotKind::Michi => michi::draw(ui, c, pose, tint),
         MascotKind::Pixel => pixel::draw(ui, c, pose, tint),
         MascotKind::Buh => buh::draw(ui, c, pose, tint),
+        // Estas van rellenas, con sus propios colores: los mismos en un notch
+        // claro que en uno oscuro.
+        _ => {
+            let before = ui.c.swap_look(look::CLASSIC);
+            match kind {
+                MascotKind::Kero => kero::draw(ui, c, pose, tint),
+                MascotKind::Ollie => ollie::draw(ui, c, pose, tint),
+                MascotKind::Nimbi => nimbi::draw(ui, c, pose, tint, before.light),
+                MascotKind::Puas => puas::draw(ui, c, pose, tint),
+                _ => pinza::draw(ui, c, pose, tint),
+            }
+            ui.c.swap_look(before);
+        }
     }
     if pose.asleep > 0.99 {
         let st = TextStyle::new(8.0).color(Color::white(0.6));

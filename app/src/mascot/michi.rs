@@ -7,7 +7,6 @@ use super::*;
 pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     const EYE: f32 = 4.9;
     let cy = c.y + 2.2;
-    let (open, bend) = pose.lids();
     let white = Color::white(0.96);
     let fur = tint_color(tint).unwrap_or(white);
     // Con el pelaje de un color cálido, los ojos ámbar no se verían.
@@ -38,10 +37,8 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         ui.c.path(&ear(10.0, 16.6, 11.0, 7.0), Some(inner.with_alpha(0.85)), None);
         let ex = c.x + side * 9.8;
         let eye = Point::new(ex, cy + 0.6);
-        if pose.brow > 0.0 {
-            let at = Point::new(ex, eye.y - EYE - 1.2);
-            draw_brow(ui, at, side, amber.with_alpha(pose.brow), 0.9);
-        }
+        let (open, bend) = pose.lids_of(side);
+        draw_brow(ui, &pose, Point::new(ex, eye.y - EYE - 1.2), side, amber, 0.9);
         if let Some(turns) = pose.spin.filter(|_| open < 0.15) {
             draw_spiral(ui, eye, turns, amber, 0.95 * (1.0 - open / 0.15));
         } else if open < 0.15 {

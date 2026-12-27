@@ -16,7 +16,6 @@ const MAX: usize = 32;
 /// Lo que cabe de un título en una casilla.
 const WORDS: usize = 3;
 const LETTERS: usize = 20;
-const KINDS: [MascotKind; 4] = [MascotKind::Bolitas, MascotKind::Michi, MascotKind::Pixel, MascotKind::Buh];
 
 /// Cuándo se dice el nombre de cada sesión.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,9 +43,10 @@ impl<W: Into<Who>> From<W> for Guise {
 
 /// La figura del sitio `slot` junto a la elegida: otra, del mismo color.
 pub fn figure(base: MascotLook, slot: usize) -> MascotLook {
-    let at = KINDS.iter().position(|k| *k == base.kind).unwrap_or(0);
+    let kinds = MascotKind::ALL;
+    let at = kinds.iter().position(|k| *k == base.kind).unwrap_or(0);
     MascotLook {
-        kind: KINDS[(at + slot) % KINDS.len()],
+        kind: kinds[(at + slot) % kinds.len()],
         ..base
     }
 }
@@ -285,7 +285,8 @@ mod tests {
         };
         let kinds: Vec<MascotKind> = slots.iter().map(|n| figure(base.clone(), *n).kind).collect();
         use MascotKind::*;
-        assert_eq!(kinds, [Pixel, Buh, Bolitas, Michi, Pixel], "la quinta repite figura");
+        assert_eq!(kinds, [Pixel, Buh, Kero, Ollie, Nimbi]);
+        assert_eq!(figure(base.clone(), 9).kind, Pixel, "la décima repite figura");
         assert!(slots.iter().all(|n| figure(base.clone(), *n).tint == base.tint), "nunca color");
     }
 

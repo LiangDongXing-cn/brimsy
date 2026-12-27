@@ -4,16 +4,13 @@ use super::*;
 
 pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     let cy = c.y - 1.0;
-    let (open, bend) = pose.lids();
     // Con color, lo son el iris y lo que se ve con los ojos cerrados.
     let iris = tint_color(tint);
     let (white, line) = (Color::white(0.96), iris.unwrap_or(Color::white(0.96)));
     for side in [-1.0f32, 1.0] {
         let ex = c.x + side * EYE_DX;
-        if pose.brow > 0.0 {
-            let ink = line.with_alpha(line.a * pose.brow);
-            draw_brow(ui, Point::new(ex, cy - EYE_R - 2.0), side, ink, 1.0);
-        }
+        let (open, bend) = pose.lids_of(side);
+        draw_brow(ui, &pose, Point::new(ex, cy - EYE_R - 2.0), side, line, 1.0);
         if let Some(turns) = pose.spin.filter(|_| open < 0.15) {
             // Los ojos se cierran y se abren ya en espiral.
             draw_spiral(ui, Point::new(ex, cy), turns, line, 1.0 - open / 0.15);

@@ -109,6 +109,16 @@ pub enum MascotKind {
     Pixel,
     /// Un fantasma.
     Buh,
+    /// Una rana.
+    Kero,
+    /// Un búho.
+    Ollie,
+    /// Una nube.
+    Nimbi,
+    /// Un erizo.
+    Puas,
+    /// Un cangrejo.
+    Pinza,
 }
 
 /// De qué color es.
@@ -124,6 +134,20 @@ pub enum MascotTint {
     Blue,
     Purple,
     Pink,
+}
+
+impl MascotKind {
+    pub const ALL: [MascotKind; 9] = [
+        MascotKind::Bolitas,
+        MascotKind::Michi,
+        MascotKind::Pixel,
+        MascotKind::Buh,
+        MascotKind::Kero,
+        MascotKind::Ollie,
+        MascotKind::Nimbi,
+        MascotKind::Puas,
+        MascotKind::Pinza,
+    ];
 }
 
 pub const MASCOT_NAME_MAX: usize = 16;

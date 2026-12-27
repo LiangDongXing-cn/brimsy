@@ -909,4 +909,9 @@ pub static TABLE: &[Entry] = &[
     ("Lo que sí sale, sale en silencio", "What does come through stays silent", "Ce qui passe reste silencieux"),
     ("El volumen, el brillo y sus recortes se ven siempre. También se pone con un atajo, o con un clic derecho en el icono junto al reloj.", "Volume, brightness and your snips always show. You can also switch it with a shortcut, or by right-clicking the icon next to the clock.", "Le volume, la luminosité et vos captures s’affichent toujours. Il s’active aussi avec un raccourci, ou d’un clic droit sur l’icône près de l’horloge."),
     ("Calla lo que elija aquí", "Keeps away what you choose here", "Retient ce que vous choisissez ici"),
+    ("Kero", "Kero", "Kero"),
+    ("Ollie", "Ollie", "Ollie"),
+    ("Nimbi", "Nimbi", "Nimbi"),
+    ("Púas", "Spike", "Pic"),
+    ("Pinza", "Pinchy", "Pince"),
 ];

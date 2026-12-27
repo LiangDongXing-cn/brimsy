@@ -121,8 +121,12 @@ pub struct Pose {
     pub mouth: f32,
     /// Cuánto se agrandan los ojos (0 a 1): un susto.
     pub wide: f32,
-    /// Las cejas de preocupación (0 a 1).
+    /// Las cejas: de preocupación (hasta 1) o de empeño, y hasta de enfado
+    /// (hasta -1).
     pub brow: f32,
+    /// El guiño: cuánto se cierra el ojo izquierdo (hasta -1) o el derecho
+    /// (hasta 1).
+    pub wink: f32,
     /// Lo que se mueve la cara entera, hacia abajo y a la derecha (dp).
     pub bob: f32,
     pub sway: f32,
@@ -155,6 +159,7 @@ impl Pose {
             mouth: 0.0,
             wide: 0.0,
             brow: 0.0,
+            wink: 0.0,
             bob: 0.0,
             sway: 0.0,
             tilt: 0.0,
@@ -200,6 +205,7 @@ impl Pose {
             mouth: mix(self.mouth, to.mouth),
             wide: mix(self.wide, to.wide),
             brow: mix(self.brow, to.brow),
+            wink: mix(self.wink, to.wink),
             bob: mix(self.bob, to.bob),
             sway: mix(self.sway, to.sway),
             tilt: mix(self.tilt, to.tilt),
@@ -224,6 +230,17 @@ impl Pose {
             0.0
         };
         (open, bend)
+    }
+
+    /// Los de un ojo solo (`side`: -1 el izquierdo, 1 el derecho): el que
+    /// guiña se cierra como al sonreír.
+    pub fn lids_of(&self, side: f32) -> (f32, f32) {
+        let wink = (self.wink * side).clamp(0.0, 1.0);
+        Pose {
+            smile: self.smile.max(wink * (1.0 - self.asleep)),
+            ..*self
+        }
+        .lids()
     }
 }
 
@@ -718,5 +735,17 @@ mod tests {
     fn rest_wait_counts_down() {
         assert_eq!(rest_wait(30.0, 90.0), 60.0);
         assert_eq!(rest_wait(120.0, 90.0), 0.0);
+    }
+
+    #[test]
+    fn a_wink_shuts_one_eye_only() {
+        let p = Pose {
+            wink: 1.0,
+            ..Pose::awake()
+        };
+        assert_eq!(p.lids_of(-1.0), Pose::awake().lids(), "el otro sigue igual");
+        assert_eq!(p.lids_of(1.0), (0.0, 1.0), "cerrado, sonriendo");
+        let slept = Pose { asleep: 1.0, ..p };
+        assert_eq!(slept.lids_of(1.0), slept.lids(), "dormida no guiña");
     }
 }

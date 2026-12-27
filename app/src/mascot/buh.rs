@@ -6,7 +6,6 @@ use super::*;
 pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     const HALF: f32 = 12.0;
     let cy = c.y + 0.4;
-    let (open, bend) = pose.lids();
     let (left, right) = (c.x - HALF, c.x + HALF);
     let (top, bottom) = (cy - 11.4, cy + 10.2);
     // Tres ondas abajo, que se quedan atrás cuando mira a un lado.
@@ -44,9 +43,8 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     let face = Point::new(c.x + pose.look * 2.6, cy - 2.4 + pose.look_y * 1.8);
     for side in [-1.0f32, 1.0] {
         let eye = Point::new(face.x + side * 4.7, face.y);
-        if pose.brow > 0.0 {
-            draw_brow(ui, Point::new(eye.x, eye.y - 5.0), side, dark.with_alpha(pose.brow), 0.6);
-        }
+        let (open, bend) = pose.lids_of(side);
+        draw_brow(ui, &pose, Point::new(eye.x, eye.y - 5.0), side, dark, 0.6);
         if let Some(turns) = pose.spin.filter(|_| open < 0.15) {
             draw_spiral(ui, eye, turns, dark, 0.62 * (1.0 - open / 0.15));
         } else if open < 0.15 {

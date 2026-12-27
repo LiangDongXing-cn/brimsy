@@ -16,11 +16,16 @@ use notchi_core::settings_layout::RowKind;
 use notchi_core::t;
 use std::cell::Cell;
 
-const KINDS: [(MascotKind, Text); 4] = [
+const KINDS: [(MascotKind, Text); MascotKind::ALL.len()] = [
     (MascotKind::Bolitas, Text::new("Bolitas", "Bolitas")),
     (MascotKind::Michi, Text::new("Michi", "Michi")),
     (MascotKind::Pixel, Text::new("Pixel", "Pixel")),
     (MascotKind::Buh, Text::new("Buh", "Boo")),
+    (MascotKind::Kero, Text::new("Kero", "Kero")),
+    (MascotKind::Ollie, Text::new("Ollie", "Ollie")),
+    (MascotKind::Nimbi, Text::new("Nimbi", "Nimbi")),
+    (MascotKind::Puas, Text::new("Púas", "Spike")),
+    (MascotKind::Pinza, Text::new("Pinza", "Pinchy")),
 ];
 
 const TINTS: [(MascotTint, Text); 8] = [
@@ -46,6 +51,9 @@ thread_local! {
 /// Casillas por fila, y lo que baja cada fila de más.
 const PER_ROW: usize = 6;
 const ROW_STEP: f32 = 78.0;
+
+/// Las mascotas para elegir, en dos filas.
+const KINDS_PER_ROW: usize = KINDS.len().div_ceil(2);
 
 /// La próxima vez que se dibuje, la mascota de `who`.
 pub fn choose_for(who: Who) {
@@ -174,8 +182,12 @@ fn editor(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, whose: Op
         Some(m) => (&mut m.look.kind, &mut m.look.tint, &mut m.look.name),
         None => (&mut s.mascot_kind, &mut s.mascot_tint, &mut s.mascot_name),
     };
-    let area = p.free_card(ui, ctl, 92.0);
-    for (i, ((k, title), r)) in KINDS.iter().zip(slots(area, KINDS.len(), 14.0)).enumerate() {
+    let area = p.free_card(ui, ctl, 92.0 + ROW_STEP);
+    for (i, (k, title)) in KINDS.iter().enumerate() {
+        let Some(mut r) = slots(area, KINDS_PER_ROW, 14.0).nth(i % KINDS_PER_ROW) else {
+            continue;
+        };
+        r.y += ROW_STEP * (i / KINDS_PER_ROW) as f32;
         let chosen = *kind == *k;
         let pose = if chosen { Pose::happy() } else { Pose::awake() };
         if tile(ui, ctl, wid_n("set.mascot.kind", i as u64), r, chosen, pose, (*k, *tint), title) {
