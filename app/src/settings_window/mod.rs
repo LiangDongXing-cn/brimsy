@@ -1055,6 +1055,10 @@ impl SettingsWindow {
                 let top_of = |s: Section| shown.iter().position(|x| *x == s).map(|i| tops[i]);
                 ui.c.unclip();
                 self.ctl.finish(&mut ui);
+                if let Some(to) = self.ctl.go.take() {
+                    self.sidebar.reveal(to, now);
+                    go = Some((to, 0.0));
+                }
                 self.search.draw_lit(&mut ui, c, |s| top_of(s).map(|top| scroll - top));
                 // Un deslizador del cristal que se arrastra: la app lo enseña ya (D133).
                 self.preview = self.ctl.preview.take();

@@ -35,6 +35,7 @@ use notchi_core::hover::{HoverEvent, HoverFsm};
 use notchi_core::mascot::{can_rest, rest_wait, Mascot, RestBlockers, SLEEP_AFTER_S};
 use notchi_core::pageslide::{is_forward, PageSlide};
 use notchi_core::pull::Pull;
+use notchi_core::seats::Guise;
 use notchi_core::settings::{needs, next_monitor, RightClick, Settings};
 use notchi_core::shelf::PathInfo;
 use notchi_core::shortcuts::Action;
@@ -2103,6 +2104,15 @@ impl App {
                     self.request_frame();
                 }
             }
+            AppEvent::SessionNames(found) => {
+                let mut news = false;
+                for (who, session, title) in found {
+                    news |= self.st.seats.entitle(who, session, &title);
+                }
+                if news {
+                    self.request_frame();
+                }
+            }
             AppEvent::AgentLinks { on, problem } => {
                 let mut links = self.st.settings.agent_links;
                 for &(h, linked) in &on {
@@ -2119,6 +2129,7 @@ impl App {
                         kind,
                         from: (*h).into(),
                         window: 0,
+                        session: 0,
                     }));
                 }
                 self.refresh_settings_window();
@@ -4828,20 +4839,23 @@ impl App {
             if (old.mascot_mood, face(&old, None)) != (new.mascot_mood, face(&new, None)) {
                 self.offer_visit(Moment::Petted);
             } else if let Some(w) = all.find(own) {
-                self.offer_visit_of(Some(w), Moment::Petted);
+                self.offer_visit_of(Some(w.into()), Moment::Petted);
             }
         }
         // La herramienta que se apagó o se quitó deja de verse.
         if old.custom_helpers != new.custom_helpers {
             for c in old.custom_helpers.iter().filter(|c| new.custom(c.who()).is_none_or(|n| !n.on)) {
                 self.st.agents.forget(c.who());
+                self.st.seats.forget(c.who());
             }
             self.play_along();
         }
         if (old.follow_rusty_skin, old.follow_rusty_alone) != (new.follow_rusty_skin, new.follow_rusty_alone) {
             self.refresh_skin();
         }
-        if (old.agents.show, old.agents.several, old.mascot) != (new.agents.show, new.agents.several, new.mascot) {
+        if (old.agents.show, old.agents.several, old.agent_sessions.figures, old.mascot)
+            != (new.agents.show, new.agents.several, new.agent_sessions.figures, new.mascot)
+        {
             // De nuevo, según lo que se acaba de elegir.
             self.st.visits.release(clock::mono());
             self.play_along();
@@ -5126,7 +5140,7 @@ impl App {
     }
 
     /// Lo mismo, con la mascota de un ayudante.
-    fn offer_visit_of(&mut self, who: Option<Who>, m: Moment) {
+    fn offer_visit_of(&mut self, who: Option<Guise>, m: Moment) {
         if !self.st.settings.mascot {
             return;
         }
@@ -5140,7 +5154,7 @@ impl App {
     }
 
     /// La mascota de `who` hace `m`; si hay varias trabajando, entre ellas.
-    fn act_out(&mut self, who: Option<Who>, m: Moment, now: f64) {
+    fn act_out(&mut self, who: Option<Guise>, m: Moment, now: f64) {
         if self.st.crowd.is_empty() {
             self.st.visits.act_out(m, now);
         } else {
@@ -5326,6 +5340,8 @@ impl App {
         }
         let name = tool.map(|c| c.shown_name().to_string());
         let notice = self.st.agents.on(s, now, &self.st.settings.agents);
+        self.st.seats.on(s, now);
+        self.name_sessions(now);
         self.play_along();
         if let Some(mut n) = notice {
             // La apuntada se llama como la llamó el usuario.
@@ -5341,19 +5357,31 @@ impl App {
             }
             if proud && self.st.settings.agents.show != notchi_core::settings::AgentShow::Never {
                 // Sale tras el aviso.
-                let who = self.with_own_mascot(&s.who);
+                let who = self.guise(s.session, &s.who);
                 self.offer_visit_of(who, Moment::Proud);
             }
         }
     }
 
-    /// El ayudante que se llama así, si tiene mascota propia.
-    fn with_own_mascot(&self, who: &str) -> Option<Who> {
-        Some(Who::of(who)).filter(|w| self.st.settings.own_mascot(*w).is_some())
+    /// Mira cómo se llaman las sesiones a las que la carpeta no distingue.
+    fn name_sessions(&mut self, now: f64) {
+        let mut wanted = self.st.seats.untitled(self.st.settings.agent_sessions.names, now);
+        wanted.retain(|(w, _)| matches!(w, Who::Built(h) if services::agent_usage::READABLE.contains(h)));
+        if !wanted.is_empty() {
+            services::session_names::ask(wanted, self.sink.clone());
+        }
+    }
+
+    /// Con qué cara sale una sesión del ayudante que se llama así, si no es la
+    /// mascota de todo.
+    fn guise(&self, session: u64, who: &str) -> Option<Guise> {
+        let who = Who::of(who);
+        let slot = self.st.slot_of(session, who);
+        (slot > 0 || self.st.settings.own_mascot(who).is_some()).then_some(Guise { who, slot })
     }
 
     /// De quién será la próxima visita, y si su mascota ya está a la vista.
-    fn visits_by(&mut self, who: Option<Who>) {
+    fn visits_by(&mut self, who: Option<Guise>) {
         self.st.visits.who = who;
         self.st.visits.here = self.st.mascot.is_some() && who.is_none();
     }
@@ -5387,7 +5415,7 @@ impl App {
         // Las que salían todas se van antes.
         let free = free && self.st.crowd.is_empty();
         let leading = self.st.agents.leading(now, first).filter(|_| show != AgentShow::Never);
-        let (who, act) = leading.map_or((None, None), |(who, act)| (self.with_own_mascot(who), Some(act)));
+        let (who, act) = leading.map_or((None, None), |(session, who, act)| (self.guise(session, who), Some(act)));
         self.visits_by(who);
         let changed = match act {
             None => self.st.visits.release(now),
@@ -5406,7 +5434,7 @@ impl App {
             .st
             .agents
             .all(now)
-            .map(|(session, who, act)| (session, self.with_own_mascot(who), act))
+            .map(|(session, who, act)| (session, self.guise(session, who), act))
             .collect();
         let free = free && !self.hovering && self.st.visits.showing().is_none();
         let resting = self.st.mascot.is_some();
@@ -6051,7 +6079,7 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
 /// El contenido de un modo, abierto (una página) o cerrado.
 fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
     let who = st.visits.showing().and_then(|v| v.who).filter(|_| *m == Mode::Rest);
-    crate::mascot::choose(&st.settings.mascot_look(who));
+    crate::mascot::choose(&st.settings.guise_look(who));
     match m {
         Mode::Open(page) => pages::draw_open(ui, st, body, *page),
         Mode::Lyrics => pages::draw_lyrics_mode(ui, st, body),
@@ -6072,6 +6100,16 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
                     });
                 }
             }
+            // Con varias sesiones, el nombre de la suya en vez de la carpeta.
+            let named = match k {
+                PeekKind::Agent(n) => {
+                    let names = st.settings.agent_sessions.names;
+                    let name = st.seats.name(n.session, n.from, &n.who, names, clock::mono());
+                    name.map(|folder| PeekKind::Agent(notchi_core::agent::Notice { folder, ..n.clone() }))
+                }
+                _ => None,
+            };
+            let k = named.as_ref().unwrap_or(k);
             let told = matches!(k, PeekKind::Agent(n) if crate::agent_peek::draw(ui, st, body, n));
             if !told {
                 activities::draw_system_peek(ui, st, body, k);

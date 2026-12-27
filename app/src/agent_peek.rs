@@ -9,15 +9,16 @@ use crate::ui::Ui;
 use notchi_core::agent::{Notice, NoticeKind};
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::mascot::Pose;
+use notchi_core::seats::Guise;
 use notchi_core::settings::{MascotLook, Settings};
 
 /// La que da el aviso: la suya, o la de todo si tiene nombre. `None`, el
 /// aviso de siempre.
-fn teller(s: &Settings, n: &Notice) -> Option<MascotLook> {
+fn teller(s: &Settings, n: &Notice, slot: usize) -> Option<MascotLook> {
     if !s.mascot || matches!(n.kind, NoticeKind::NotFound | NoticeKind::Unreadable) {
         return None;
     }
-    let look = s.mascot_look(Some(n.from));
+    let look = s.guise_look(Some(Guise { who: n.from, slot }));
     let own = s.own_mascot(n.from).is_some();
     (own || !look.name.trim().is_empty()).then_some(look)
 }
@@ -38,13 +39,14 @@ fn told(n: &Notice, name: &str) -> (String, String) {
         kind: n.kind,
         from: n.from,
         window: n.window,
+        session: n.session,
     }))
 }
 
 /// Dibuja el aviso sobre el cuerpo de 310×60. `false` si no hay mascota que
 /// lo dé.
 pub fn draw(ui: &mut Ui, st: &AppState, body: Rect, n: &Notice) -> bool {
-    let Some(look) = teller(&st.settings, n) else {
+    let Some(look) = teller(&st.settings, n, st.slot_of(n.session, n.from)) else {
         return false;
     };
     let awake = Pose::awake();
@@ -79,6 +81,7 @@ mod tests {
             kind,
             from: Who::Built(Helper::Claude),
             window: 0,
+            session: 0,
         }
     }
 
@@ -95,14 +98,14 @@ mod tests {
     fn without_a_mascot_of_its_own_or_a_name_the_notice_stays_as_it_was() {
         let n = notice("notes", NoticeKind::Wait);
         let mut s = Settings::default();
-        assert_eq!(teller(&s, &n), None);
+        assert_eq!(teller(&s, &n, 0), None);
         s.mascot_name = "Pip".into();
-        assert_eq!(teller(&s, &n).unwrap().name, "Pip");
+        assert_eq!(teller(&s, &n, 0).unwrap().name, "Pip");
         s.agent_mascots.turn(Helper::Claude, true, MascotKind::Buh);
-        assert_eq!(teller(&s, &n).unwrap().kind, MascotKind::Buh);
-        assert_eq!(teller(&s, &notice("", NoticeKind::NotFound)), None);
+        assert_eq!(teller(&s, &n, 0).unwrap().kind, MascotKind::Buh);
+        assert_eq!(teller(&s, &notice("", NoticeKind::NotFound), 0), None);
         s.mascot = false;
-        assert_eq!(teller(&s, &n), None);
+        assert_eq!(teller(&s, &n, 0), None);
     }
 
     #[test]
@@ -114,8 +117,8 @@ mod tests {
             from: s.custom_helpers[0].who(),
             ..notice("", NoticeKind::Wait)
         };
-        assert_eq!(teller(&s, &n), None);
+        assert_eq!(teller(&s, &n, 0), None);
         s.custom_helpers[0].turn_mascot(true, MascotKind::Michi);
-        assert_eq!(teller(&s, &n).unwrap().kind, MascotKind::Michi);
+        assert_eq!(teller(&s, &n, 0).unwrap().kind, MascotKind::Michi);
     }
 }

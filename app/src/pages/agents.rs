@@ -18,6 +18,7 @@ use notchi_core::fade::Fade;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::i18n::{percent, Text};
 use notchi_core::mascot::{Pose, MORPH_S};
+use notchi_core::seats::{Guise, Seat};
 use notchi_core::settings::DeviceView;
 use notchi_core::usage::{tokens_text, Limit, LimitsState, Usage};
 use notchi_core::visit::{Visits, STAY_FPS};
@@ -46,10 +47,13 @@ const FULL: f32 = 0.92;
 /// Desde cuándo se dice de hace cuánto son los límites (segundos).
 const OLD_S: i64 = 15 * 60;
 
+/// De quién es una casilla: de un ayudante, o de una de sus sesiones.
+type Spot = (Who, Option<u64>);
+
 /// La cara de uno: la de lo que hace, o la de descansar.
 #[derive(Debug)]
 struct Face {
-    who: Who,
+    spot: Spot,
     visits: Visits,
     /// Desde cuándo descansa, y la cara que tenía.
     rest: Option<(f64, Pose)>,
@@ -58,7 +62,7 @@ struct Face {
 /// Lo que la página recuerda entre fotogramas.
 #[derive(Debug)]
 pub struct AgentsUi {
-    open: Option<Who>,
+    open: Option<Spot>,
     turn: Fade,
     faces: Vec<Face>,
     asked: f64,
@@ -85,7 +89,13 @@ impl AgentsUi {
 /// Un ayudante, con lo que se sabe de él.
 struct One {
     who: Who,
+    /// Con varias a la vez, cada una en su casilla.
+    session: Option<u64>,
+    /// Qué figura le toca.
+    slot: usize,
     name: String,
+    /// El nombre de su sesión, si hay que decirlo.
+    label: Option<String>,
     status: Option<Status>,
     usage: Option<Usage>,
     /// Claude Code, sin permiso para leer sus límites.
@@ -93,6 +103,15 @@ struct One {
 }
 
 impl One {
+    fn spot(&self) -> Spot {
+        (self.who, self.session)
+    }
+
+    /// Lo que lleva escrito su casilla.
+    fn title(&self) -> &str {
+        self.label.as_ref().unwrap_or(&self.name)
+    }
+
     fn act(&self) -> Option<Act> {
         self.status.as_ref()?.act
     }
@@ -144,8 +163,12 @@ fn all_of(st: &AppState) -> Vec<One> {
         .iter()
         .filter(|c| c.on)
         .map(|c| (c.who(), c.shown_name().to_string()));
+    let label = |x: &Seat, name: &str| st.seats.name(x.session, x.who, name, s.agent_sessions.names, st.now);
     let one = |(who, name): (Who, String)| One {
         who,
+        session: None,
+        slot: 0,
+        label: None,
         name,
         status: st.agents.status(who, st.now),
         usage: match who {
@@ -154,13 +177,59 @@ fn all_of(st: &AppState) -> Vec<One> {
         },
         no_limits: who == Who::Built(Helper::Claude) && !s.claude_limits,
     };
-    built.map(|h| (Who::Built(h), h.name().to_string())).chain(own).map(one).collect()
+    let mut list = Vec::new();
+    for all in built.map(|h| (Who::Built(h), h.name().to_string())).chain(own).map(one) {
+        let seats = st.seats.of(all.who, st.now);
+        match seats.as_slice() {
+            [] => list.push(all),
+            [x] => list.push(One {
+                slot: st.slot_of(x.session, x.who),
+                label: label(x, &all.name),
+                ..all
+            }),
+            // Los límites y los tokens son del ayudante; lo demás, de cada una.
+            many => list.extend(many.iter().map(|x| {
+                let working = st.agents.working(x.session, x.who, st.now);
+                One {
+                    who: x.who,
+                    session: Some(x.session),
+                    slot: st.slot_of(x.session, x.who),
+                    label: label(x, &all.name),
+                    name: all.name.clone(),
+                    status: Some(Status {
+                        act: working.map(|(act, _)| act),
+                        since: working.map(|(_, since)| since).or(x.done).unwrap_or(st.now),
+                        folder: x.folder.clone(),
+                        busy: 1,
+                    }),
+                    usage: all.usage.clone().map(|u| Usage {
+                        context: u.sessions.iter().find(|(id, _)| *id == x.session).map(|(_, c)| *c),
+                        folder: String::new(),
+                        ..u
+                    }),
+                    no_limits: all.no_limits,
+                }
+            })),
+        }
+    }
+    // Si no caben, primero los que esperan y los que trabajan.
+    if list.len() > MOST {
+        list.sort_by_key(|o| match (&o.status, o.act()) {
+            (_, Some(Act::Wait)) => 0,
+            (_, Some(_)) => 1,
+            (Some(_), None) => 2,
+            _ => 3,
+        });
+        list.truncate(MOST);
+    }
+    list
 }
 
-fn key(who: Who) -> u64 {
-    match who {
-        Who::Built(h) => h as u64,
-        Who::Own(k) => k | 1 << 63,
+fn key((who, session): Spot) -> u64 {
+    match (session, who) {
+        (Some(s), _) => s,
+        (None, Who::Built(h)) => h as u64,
+        (None, Who::Own(k)) => k | 1 << 63,
     }
 }
 
@@ -179,7 +248,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     }
     // Para volver a pedirlas, y que "3 min" pase a "4 min".
     ui.request_live_fps(1.0);
-    au.faces.retain(|f| list.iter().any(|o| o.who == f.who));
+    au.faces.retain(|f| list.iter().any(|o| o.spot() == f.spot));
     if let [one] = list.as_slice() {
         detail(ui, st, &mut au, area, one, false);
         st.ui.agents = au;
@@ -190,7 +259,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         ui.request_anim();
     }
     // Como en Dispositivos: se va una vista y luego viene la otra.
-    match au.open.and_then(|w| list.iter().find(|o| o.who == w)) {
+    match au.open.and_then(|w| list.iter().find(|o| o.spot() == w)) {
         Some(one) if k > 0.5 => {
             let a = k * 2.0 - 1.0;
             let back = faded(ui, a, TURN_X * (1.0 - a), |ui| detail(ui, st, &mut au, area, one, true));
@@ -208,8 +277,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
             }
             let a = 1.0 - k * 2.0;
             let picked = faded(ui, a, -TURN_X * (1.0 - a), |ui| all(ui, st, &mut au, area, &list));
-            if let Some(who) = picked {
-                au.open = Some(who);
+            if let Some(spot) = picked {
+                au.open = Some(spot);
                 au.turn = Fade::still(0.0);
                 au.turn.aim(1.0, TURN_S, ui.now);
                 ui.request_repaint();
@@ -220,14 +289,14 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
 }
 
 /// Todos; devuelve el que se pulsa.
-fn all(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, area: Rect, list: &[One]) -> Option<Who> {
+fn all(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, area: Rect, list: &[One]) -> Option<Spot> {
     let (places, tiles) = places(list.len(), DeviceView::Tiles, area);
     let wall = crate::clock::unix_now();
     let dy = tile_drop(list.iter().map(|o| shown_context(st, o).is_some()));
     let mut picked = None;
     for (one, r) in list.iter().take(MOST).zip(places) {
         let radius = if tiles { TILE_R } else { ROW_R };
-        let resp = ui.tile(wid_n("agent.tile", key(one.who)), r, radius, palette::SURFACE, |ui, lit| {
+        let resp = ui.tile(wid_n("agent.tile", key(one.spot())), r, radius, palette::SURFACE, |ui, lit| {
             if tiles {
                 tile(ui, st, au, one, r, dy, lit, wall);
             } else {
@@ -235,7 +304,7 @@ fn all(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, area: Rect, list: &[One]) 
             }
         });
         if resp.clicked {
-            picked = Some(one.who);
+            picked = Some(one.spot());
         }
     }
     picked
@@ -258,12 +327,12 @@ fn tile(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, one: &One, r: Rect, dy: f
     face(ui, st, au, one, Point::new(cx, r.y + 16.0 + dy), 0.82);
     let line = |y: f32| Rect::new(r.x + 6.0, r.y + y + dy, r.w - 12.0, 16.0);
     let name = TextStyle::new(11.5).weight(Weight::Semibold).color(palette::TEXT).center();
-    ui.c.text(&one.name, line(29.0), &name);
+    ui.c.text(one.title(), line(29.0), &name);
     let small = TextStyle::new(10.5).color(state_ink(one)).center();
     ui.c.text(&one.doing(st.now, wall, false), line(43.5), &small);
     if let Some(share) = shown_context(st, one) {
         let bar = Rect::new(r.x + 12.0, r.bottom() - 11.0, r.w - 24.0 - 26.0, 4.0);
-        meter(ui, wid_n("agent.bar", key(one.who)), bar, share);
+        meter(ui, wid_n("agent.bar", key(one.spot())), bar, share);
         let text = percent((share * 100.0).round() as u32);
         let at = Rect::new(r.right() - 12.0 - 30.0, bar.center().y - 7.0, 30.0, 14.0);
         ui.c.text(&text, at, &TextStyle::new(10.0).color(palette::TEXT_DIM).tabular().right());
@@ -284,7 +353,7 @@ fn row(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, one: &One, r: Rect, wall: 
     let w = ui.c.measure(&right, &style, 90.0).0 + 2.0;
     ui.c.text(&right, Rect::new(r.right() - 8.0 - w, r.y, w, r.h), &style);
     let name = TextStyle::new(11.5).weight(Weight::Semibold).color(palette::TEXT);
-    ui.c.text(&one.name, Rect::new(r.x + 45.0, r.y, r.w - 45.0 - w - 14.0, r.h), &name);
+    ui.c.text(one.title(), Rect::new(r.x + 45.0, r.y, r.w - 45.0 - w - 14.0, r.h), &name);
 }
 
 fn state_ink(one: &One) -> Color {
@@ -303,13 +372,13 @@ fn shown_context(st: &AppState, one: &One) -> Option<f32> {
 /// La mascota de `one` con su centro en `at`, a escala `k`.
 fn face(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, one: &One, at: Point, k: f32) {
     let now = ui.now;
-    let i = match au.faces.iter().position(|f| f.who == one.who) {
+    let i = match au.faces.iter().position(|f| f.spot == one.spot()) {
         Some(i) => i,
         None => {
             let mut visits = Visits::default();
             visits.here = true;
             au.faces.push(Face {
-                who: one.who,
+                spot: one.spot(),
                 visits,
                 rest: None,
             });
@@ -344,7 +413,10 @@ fn face(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, one: &One, at: Point, k: 
             was.toward(rested, t)
         }
     };
-    let look = st.settings.mascot_look(Some(one.who));
+    let look = st.settings.guise_look(Some(Guise {
+        who: one.who,
+        slot: one.slot,
+    }));
     let outer = ui.c.save_transform();
     ui.c.scale_about(at, k);
     draw_look(ui, Rect::from_center(at, FACE.0, FACE.1), pose, look.kind, look.tint);
@@ -464,7 +536,7 @@ fn detail(ui: &mut Ui, st: &mut AppState, au: &mut AgentsUi, area: Rect, one: &O
     };
     // A la izquierda, él: su mascota, su nombre, lo que hace y dónde.
     let cx = area.x + LEFT_W / 2.0;
-    let folder = one.folder().to_string();
+    let folder = one.label.clone().unwrap_or_else(|| one.folder().to_string());
     let dy = if folder.is_empty() { 5.0 } else { 0.0 };
     face(ui, st, au, one, Point::new(cx, area.y + 15.0 + dy), 1.0);
     let line = |y: f32| Rect::new(area.x, area.y + y + dy, LEFT_W, 16.0);
@@ -510,7 +582,7 @@ fn detail(ui: &mut Ui, st: &mut AppState, au: &mut AgentsUi, area: Rect, one: &O
             Line::Meter(id, title, share, text, after) => {
                 ui.c.text(title, name, &label);
                 let bar = Rect::new(rest.x, r.center().y - BAR_H / 2.0, rest.w - VALUE_W, BAR_H);
-                meter(ui, wid_n(id, key(one.who)), bar, *share);
+                meter(ui, wid_n(id, key(one.spot())), bar, *share);
                 let quiet = TextStyle::new(11.0).color(palette::TEXT_DIM).tabular().right();
                 let w = ui.c.measure(after, &quiet, VALUE_W).0 + 1.0;
                 ui.c.text(after, Rect::new(r.right() - w, r.y, w, r.h), &quiet);

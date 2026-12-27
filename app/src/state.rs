@@ -368,6 +368,8 @@ pub struct AppState {
     pub drop_zone: Option<notchi_core::shelf::DropVerdict>,
     /// Los ayudantes de IA que trabajan ahora.
     pub agents: notchi_core::agent::Agents,
+    /// Sus sesiones, cada una con su figura y su nombre.
+    pub seats: notchi_core::seats::Seats,
     /// La mascota, mientras el notch está en reposo (D101).
     pub mascot: Option<notchi_core::mascot::Mascot>,
     /// Sus visitas mientras se usa el PC, y hacia dónde queda el puntero.
@@ -394,6 +396,15 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Qué figura le toca a una sesión, si cada una tiene la suya.
+    pub fn slot_of(&self, session: u64, who: notchi_core::agent::Who) -> usize {
+        if self.settings.agent_sessions.figures {
+            self.seats.slot(session, who)
+        } else {
+            0
+        }
+    }
+
     /// Olvida los dispositivos (al apagar su batería): sin anillos fantasma
     /// al volver a encenderla.
     pub fn forget_devices(&mut self) {
@@ -452,6 +463,7 @@ impl AppState {
             devices: Default::default(),
             low_battery: Default::default(),
             agents: Default::default(),
+            seats: Default::default(),
             devices_round_s: None,
             shelf_thumbs: std::collections::HashMap::new(),
             clips: Default::default(),

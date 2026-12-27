@@ -50,6 +50,7 @@ pub mod reorder;
 pub mod row_scroll;
 pub mod rusty_look;
 pub mod rusty_skin;
+pub mod seats;
 pub mod settings;
 pub mod settings_layout;
 pub mod settings_page;

@@ -4,10 +4,10 @@
 //! hay nada que mover ni temporizador en marcha.
 
 use crate::agent::Act;
-use crate::agent::Who;
 #[cfg(test)]
 use crate::agent_hooks::Helper;
 use crate::mascot::{ducking, hops, rising, Extra, Pose, DUCK_S, ENTER_S, MORPH_S};
+use crate::seats::Guise;
 use crate::settings::MascotMood;
 
 /// Lo que espera una visita a que el notch quede libre (s).
@@ -283,7 +283,7 @@ fn smooth(t: f32) -> f32 {
 pub struct Visit {
     pub moment: Moment,
     /// El ayudante de IA que la manda, si tiene mascota propia.
-    pub who: Option<Who>,
+    pub who: Option<Guise>,
     t0: f64,
     until: f64,
     /// La cara que tenía al interrumpirse lo anterior: es la primera.
@@ -369,11 +369,11 @@ pub struct Visits {
     /// La mascota ya se ve, en reposo: las visitas ni llegan ni se van.
     pub here: bool,
     /// De qué ayudante es la próxima: la de otro no sigue desde su cara.
-    pub who: Option<Who>,
+    pub who: Option<Guise>,
     /// Hacia dónde queda el puntero.
     pub look: (f32, f32),
     showing: Option<Visit>,
-    waiting: Option<(Moment, Option<Who>, f64)>,
+    waiting: Option<(Moment, Option<Guise>, f64)>,
     pets: Vec<f64>,
     last_music: Option<f64>,
     last_work: Option<(Act, f64)>,
@@ -509,7 +509,7 @@ impl Visits {
     }
 
     /// La que esperaba al notch, si no es tarde.
-    pub fn take_waiting(&mut self, now: f64) -> Option<(Moment, Option<Who>)> {
+    pub fn take_waiting(&mut self, now: f64) -> Option<(Moment, Option<Guise>)> {
         let (m, who, until) = self.waiting.take()?;
         (now < until).then_some((m, who))
     }

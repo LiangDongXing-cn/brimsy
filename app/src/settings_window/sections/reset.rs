@@ -63,7 +63,7 @@ fn keys(s: Section) -> &'static [&'static str] {
             "huds",
             "moves",
         ],
-        Section::Agents => &[],
+        Section::Agents => &["agent_sessions"],
         Section::AgentPage => &["agent_page", "claude_limits"],
         Section::AgentNotices => &["agents"],
         Section::Devices => &["devices"],

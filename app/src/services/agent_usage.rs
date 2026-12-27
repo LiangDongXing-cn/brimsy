@@ -5,7 +5,7 @@
 
 use crate::events::{AppEvent, EventSink};
 use notchi_core::agent_hooks::Helper;
-use notchi_core::usage::{claude_turn, codex_turn, iso_secs, live_limits, Limit, Tally, Turn, Usage};
+use notchi_core::usage::{claude_turn, codex_turn, iso_secs, live_limits, session_of, Context, Limit, Tally, Turn, Usage};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -93,6 +93,8 @@ fn worker(rx: Receiver<Job>) {
 struct Talk {
     pos: u64,
     folder: Option<String>,
+    session: u64,
+    context: Option<Context>,
 }
 
 /// Lo leído de un ayudante. Se empieza de nuevo cada día.
@@ -126,11 +128,14 @@ impl Book {
             }
             self.follow(h, f, from);
         }
+        let mut sessions: Vec<_> = self.talks.values().filter_map(|t| Some((t.session, t.context?))).collect();
+        sessions.sort_unstable_by_key(|(s, _)| *s);
         Usage {
             today: self.tally.since(midnight),
             recent: self.tally.since(now - RECENT_S),
             limits: live_limits(self.limits.1.clone(), now),
             limits_at: self.limits.0,
+            sessions,
             ..self.last.clone()
         }
     }
@@ -144,10 +149,11 @@ impl Book {
         if known == Some(len) {
             return;
         }
-        let (mut pos, mut folder) = match known.filter(|p| *p <= len) {
-            Some(p) => (p, self.talks.remove(&f.path).and_then(|t| t.folder)),
+        let (mut pos, old) = match known.filter(|p| *p <= len) {
+            Some(p) => (p, self.talks.remove(&f.path)),
             None => (start_of(&mut file, len, from).min(len.saturating_sub(TAIL)), None),
         };
+        let (mut folder, mut context) = old.map_or((None, None), |t| (t.folder, t.context));
         let name = f.path.file_stem().unwrap_or_default().to_string_lossy();
         let session = notchi_core::agent::hash(&name);
         let turn = |line: &str| match h {
@@ -179,10 +185,18 @@ impl Book {
             }
             if let Some(mut t) = std::str::from_utf8(&line).ok().and_then(turn) {
                 folder = t.folder.take().or(folder);
+                context = t.context.or(context);
                 self.note(t, folder.as_deref(), from);
             }
         }
-        self.talks.insert(f.path.clone(), Talk { pos, folder });
+        let session = session_of(&name);
+        let talk = Talk {
+            pos,
+            folder,
+            session,
+            context,
+        };
+        self.talks.insert(f.path.clone(), talk);
     }
 
     fn note(&mut self, t: Turn, folder: Option<&str>, from: i64) {

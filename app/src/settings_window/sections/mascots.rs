@@ -47,6 +47,11 @@ thread_local! {
 const PER_ROW: usize = 6;
 const ROW_STEP: f32 = 78.0;
 
+/// La próxima vez que se dibuje, la mascota de `who`.
+pub fn choose_for(who: Who) {
+    WHOSE.set(Some(who));
+}
+
 /// Cómo se llama un ayudante.
 fn who_name(s: &Settings, who: Who) -> String {
     match who {

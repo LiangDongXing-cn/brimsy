@@ -142,6 +142,12 @@ impl Sidebar {
         self.set(place(s).0, open, None);
     }
 
+    /// Un botón de una página lleva a `s`: su grupo se despliega.
+    pub fn reveal(&mut self, s: Section, now: f64) {
+        self.follow = true;
+        self.set(place(s).0, true, animations().then_some(now));
+    }
+
     /// La elección cambió al desplazar la página: que quede a la vista.
     pub fn keep_in_view(&mut self) {
         self.follow = true;

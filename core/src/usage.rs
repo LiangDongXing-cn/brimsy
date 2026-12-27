@@ -72,6 +72,8 @@ pub struct Usage {
     pub folder: String,
     /// Cuándo contestó por última vez (segundos Unix); 0, no se sabe.
     pub at: i64,
+    /// Lo llena que está cada conversación, por su sesión.
+    pub sessions: Vec<(u64, Context)>,
 }
 
 /// Una respuesta de un ayudante.
@@ -189,6 +191,45 @@ pub fn claude_turn(line: &str) -> Option<Turn> {
         folder: Some(clean(folder_name(&l.cwd), FOLDER_MAX)).filter(|f| !f.is_empty()),
         limits: Vec::new(),
     })
+}
+
+#[derive(Deserialize)]
+struct TitleLine {
+    #[serde(default, deserialize_with = "lenient", rename = "customTitle")]
+    given: String,
+    #[serde(default, deserialize_with = "lenient", rename = "aiTitle")]
+    made: String,
+}
+
+/// El título de una conversación de Claude Code, de lo último de su archivo:
+/// el que puso el usuario, o si no el que le puso ella.
+pub fn claude_title(text: &str) -> Option<String> {
+    let last = |kind: &str, of: fn(TitleLine) -> String| {
+        let start = format!("{{\"type\":\"{kind}\"");
+        let line = text.lines().rev().find(|l| l.starts_with(&start))?;
+        Some(of(serde_json::from_str(line).ok()?)).filter(|t| !t.trim().is_empty())
+    };
+    last("custom-title", |l| l.given).or_else(|| last("ai-title", |l| l.made))
+}
+
+/// Una línea de `~/.codex/session_index.jsonl`: la sesión y su título.
+pub fn codex_title(line: &str) -> Option<(u64, String)> {
+    #[derive(Deserialize)]
+    struct Entry {
+        id: String,
+        thread_name: String,
+    }
+    let e: Entry = serde_json::from_str(line).ok()?;
+    (!e.thread_name.trim().is_empty()).then(|| (hash(&e.id), e.thread_name))
+}
+
+/// La sesión de un archivo de conversación, por su nombre. Los de Codex llevan
+/// la hora delante: `rollout-2026-12-25T10-00-00-<sesión>`.
+pub fn session_of(stem: &str) -> u64 {
+    const ID: usize = 36;
+    let cut = stem.len().saturating_sub(ID);
+    let id = stem.starts_with("rollout-").then(|| stem.get(cut..)).flatten();
+    hash(id.unwrap_or(stem))
 }
 
 #[derive(Deserialize)]
@@ -366,6 +407,25 @@ pub fn tokens_text(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_you_gave_wins_from_the_made_one() {
+        let made = r#"{"type":"ai-title","aiTitle":"Fix login","sessionId":"a"}"#;
+        let given = r#"{"type":"custom-title","customTitle":"Shop","sessionId":"a"}"#;
+        assert_eq!(claude_title(&format!("cut\n{made}\n{{}}")).as_deref(), Some("Fix login"));
+        assert_eq!(claude_title(&format!("{given}\n{made}")).as_deref(), Some("Shop"));
+        // Lo que se escribió no cuenta, aunque lo parezca.
+        assert_eq!(claude_title(&format!("{{\"type\":\"user\",\"x\":{made}}}")), None);
+        assert_eq!(codex_title(r#"{"id":"a","thread_name":" "}"#), None);
+    }
+
+    #[test]
+    fn a_file_tells_its_session() {
+        let id = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+        assert_eq!(session_of(id), hash(id));
+        assert_eq!(session_of(&format!("rollout-2026-12-25T10-00-00-{id}")), hash(id));
+        assert_eq!(session_of("rollout-ñ"), hash("rollout-ñ"));
+    }
 
     const CLAUDE: &str = r#"{"parentUuid":"a","isSidechain":false,"type":"assistant","cwd":"C:\\Work\\demo","timestamp":"2026-12-25T20:15:30.250Z","message":{"id":"msg_1","model":"claude-opus-5-6","content":[{"type":"text","text":"Hello"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":3000,"cache_read_input_tokens":180000,"output_tokens":500}}}"#;
     const CODEX: &str = r#"{"timestamp":"2026-12-25T20:15:30.250Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":813752,"cached_input_tokens":602752,"output_tokens":2639,"total_tokens":816391},"last_token_usage":{"input_tokens":55095,"cached_input_tokens":54144,"output_tokens":101,"total_tokens":55196},"model_context_window":258400},"rate_limits":{"primary":{"used_percent":70.5,"window_minutes":10080,"resets_at":1798900000},"secondary":null}}}"#;

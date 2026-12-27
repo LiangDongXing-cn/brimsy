@@ -1,16 +1,89 @@
 //! Los ayudantes de IA: a cuáles se conecta Brimsy, de qué avisan y cómo los
 //! acompaña la mascota.
 
+use super::super::controls::link_button;
 use super::*;
+use notchi_core::settings_layout::{ROW_GAP, ROW_H, ROW_H2};
+
+/// Lo que lo de dentro de cada uno se mete hacia la derecha.
+const INDENT: f32 = 24.0;
+
+/// Lo que se elige de un ayudante conectado: su mascota y sus sesiones.
+fn more_of(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, h: notchi_core::agent_hooks::Helper) {
+    use notchi_core::seats::SessionNames::{self, *};
+    let mut kinds = vec![RowKind::TwoLine];
+    let mut more = vec![t!("El nombre es el de la carpeta. Si dos sesiones comparten carpeta, son las primeras palabras de su título, o un número. Sale en la página y en los avisos.", "The name is the folder's. When two sessions share a folder, it is the first words of their title, or a number. It shows on the page and in notices.")];
+    if s.mascot {
+        kinds = vec![RowKind::TwoLine; 3];
+        more = vec!["", "", more[0]];
+    }
+    let rows = p.card_told(ui, ctl, &kinds, &more);
+    if let [mine, figures, _] = rows.as_slice() {
+        const LOOK_W: f32 = 48.0;
+        const BUTTON_W: f32 = 116.0;
+        let title = t!("Su mascota", "Its mascot");
+        let sub = t!("Cuál es, su color y su nombre", "Which one, its color and its name");
+        let slot = row(ui, *mine, None, title, Some(sub), LOOK_W + 12.0 + BUTTON_W, ctl.c());
+        let mine = s.mascot_look(Some(h.into()));
+        let r = Rect::new(slot.right() - BUTTON_W - 12.0 - LOOK_W, slot.center().y - 15.0, LOOK_W, 30.0);
+        // Sin fondo negro: sobre los ajustes claros, con tinta oscura, como en
+        // el notch claro.
+        use notchi_core::look;
+        let ink = if ctl.c().window.r > 0.5 { look::LIGHT } else { look::CLASSIC };
+        let before = ui.c.swap_look(ink);
+        crate::mascot::draw_look(ui, r, notchi_core::mascot::Pose::awake(), mine.kind, mine.tint);
+        ui.c.swap_look(before);
+        let button = Rect::new(slot.right() - BUTTON_W, slot.y, BUTTON_W, slot.h);
+        let id = wid_n("set.agents.mascot", h as u64);
+        if link_button(ui, ctl, id, button, t!("Personalizar", "Personalize")) {
+            super::mascots::choose_for(h.into());
+            ctl.go = Some(super::super::Section::Mascot);
+        }
+        let title = t!("Otra figura para cada sesión", "A different figure for each session");
+        let sub = t!("El color sigue siendo el del ayudante", "The colour stays the helper's");
+        let on = &mut s.agent_sessions.figures;
+        switch_row(ui, ctl, *figures, "set.agents.figures", None, title, Some(sub), on);
+    }
+    let names = &mut s.agent_sessions.names;
+    let slot = row(
+        ui,
+        rows[rows.len() - 1],
+        None,
+        t!("Nombres de las sesiones", "Session names"),
+        Some(match names {
+            Auto => t!("Con varias del mismo ayudante", "With several of the same helper"),
+            Always => t!("También con una sola", "With just one as well"),
+            Never => t!("Solo el ayudante", "Only the helper"),
+        }),
+        SEGMENTED_W,
+        ctl.c(),
+    );
+    const NAMES: [SessionNames; 3] = [Auto, Always, Never];
+    let at = NAMES.iter().position(|v| v == names).unwrap_or(0);
+    let labels = [t!("Automático", "Automatic"), t!("Siempre", "Always"), t!("Nunca", "Never")];
+    if let Some(i) = segmented(ui, ctl, wid("set.agents.names"), slot, &labels, at) {
+        *names = NAMES[i];
+    }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Lo de las sesiones vale para todos sus ayudantes.",
+            "What you choose for sessions counts for all your helpers."
+        ),
+    );
+    // La nota no se pega al ayudante siguiente.
+    p.y += 8.0;
+}
 
 /// Conectar los ayudantes de IA: Claude Code y los demás que haya en este PC.
-fn agent_links(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, links: &mut notchi_core::agent_hooks::Links) {
+fn agent_links(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     use notchi_core::agent_hooks::Helper;
     let found = crate::agent_link::found();
-    let shown = |h: &Helper| *h == Helper::Claude || found.get(*h) || links.get(*h);
+    let shown = |h: &Helper| *h == Helper::Claude || found.get(*h) || s.agent_links.get(*h);
     let shown: Vec<Helper> = Helper::ALL.into_iter().filter(shown).collect();
     // Estos no lanzan un hook nuevo hasta que se aprueba allí.
-    let approve = |h: Helper| {
+    let approve = |h: Helper, on: bool| {
         let how = match h {
             Helper::Codex => t!("Apruébelo una vez en Codex, con /hooks", "Approve it once in Codex, with /hooks"),
             Helper::Hermes => t!(
@@ -19,17 +92,20 @@ fn agent_links(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, links: &mut notchi_cor
             ),
             _ => return None,
         };
-        links.get(h).then_some(how)
+        on.then_some(how)
     };
-    let kinds: Vec<RowKind> = shown
-        .iter()
-        .map(|h| if approve(*h).is_some() { RowKind::TwoLine } else { RowKind::Plain })
-        .collect();
-    let subs: Vec<Option<&str>> = shown.iter().map(|h| approve(*h)).collect();
-    let rows = p.card(ui, ctl, &kinds);
-    for ((h, r), sub) in shown.into_iter().zip(rows).zip(subs) {
-        let key = format!("set.agents.{}", h.id());
-        switch_row(ui, ctl, r, &key, None, h.name(), sub, links.at(h));
+    let ids: Vec<_> = shown.iter().map(|h| wid_n("set.agents.more", *h as u64)).collect();
+    for (i, (h, id)) in shown.into_iter().zip(ids.iter().copied()).enumerate() {
+        // Seguidas, como las filas de una tarjeta.
+        if i > 0 {
+            p.y -= CARD_GAP - ROW_GAP;
+        }
+        let sub = approve(h, s.agent_links.get(h));
+        let head = p.free_card(ui, ctl, if sub.is_some() { ROW_H2 } else { ROW_H });
+        let open = ctl.fold_switch(ui, id, &ids, head, h.name(), sub, s.agent_links.at(h));
+        if s.agent_links.get(h) {
+            p.under(ui, ctl, (id, head, open), INDENT, |ui, ctl, p| more_of(ui, ctl, p, s, h));
+        }
     }
     p.note(
         ui,
@@ -101,7 +177,7 @@ fn agents_at_once(
 
 /// A qué ayudantes se conecta.
 pub(super) fn agents(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    agent_links(ui, ctl, p, &mut s.agent_links);
+    agent_links(ui, ctl, p, s);
     super::own_tools::own_tools(ui, ctl, p, s);
 }
 
@@ -161,8 +237,8 @@ pub(super) fn agent_page(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         ui,
         ctl,
         t!(
-            "Las cifras salen de lo que Claude Code y Codex guardan en este PC. Brimsy lo mira solo con la página abierta, no lee lo que se escribió y no envía nada. De los demás enseña lo que hacen.",
-            "The figures come from what Claude Code and Codex keep on this PC. Brimsy looks only while the page is open, does not use what was written, and sends nothing. For the others it shows what they are doing."
+            "Las cifras salen de lo que Claude Code y Codex guardan en este PC. Brimsy lo mira solo con la página abierta, no lee lo que se escribió y no envía nada. De los demás enseña lo que hacen. Con varias sesiones en la misma carpeta mira también cómo se llaman, para distinguirlas.",
+            "The figures come from what Claude Code and Codex keep on this PC. Brimsy looks only while the page is open, does not use what was written, and sends nothing. For the others it shows what they are doing. With several sessions in the same folder it also looks up their names, to tell them apart."
         ),
     );
     if s.agent_links.get(Helper::Claude) {

@@ -168,9 +168,22 @@ impl Panel {
         let id = wid(key);
         let head = self.free_card(ui, ctl, notchi_core::settings_layout::ROW_H2);
         let open = ctl.fold_head(ui, id, head, title, sub);
+        self.under(ui, ctl, (id, head, open), 0.0, body);
+    }
+
+    /// Lo que guarda la fila `head`, desplegado hasta `open` y metido
+    /// `indent` hacia dentro.
+    fn under(
+        &mut self,
+        ui: &mut Ui,
+        ctl: &mut Ctl,
+        (id, head, open): (crate::ui::WidgetId, Rect, f32),
+        indent: f32,
+        body: impl FnOnce(&mut Ui, &mut Ctl, &mut Panel),
+    ) {
         let mut inner = Panel {
-            x: self.x,
-            w: self.w,
+            x: self.x + indent,
+            w: self.w - indent,
             y: self.y - CARD_GAP + notchi_core::settings_layout::ROW_GAP,
             after_card: false,
         };

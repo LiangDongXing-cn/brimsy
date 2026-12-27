@@ -8,6 +8,7 @@ use crate::agent::{own_key, visible, Who};
 use crate::agent_hooks::Helper;
 use crate::glass_prefs::GlassPrefs;
 use crate::panels::{BackArrow, KeepPlace, NoteTime, PullPick, RadioColors, WayUp};
+use crate::seats::{figure, Guise, SessionNames};
 use crate::style_presets::SolidPrefs;
 use crate::todo::{lenient, lenient_list};
 use serde::{Deserialize, Serialize};
@@ -686,6 +687,27 @@ impl Default for AgentPage {
     }
 }
 
+/// Cómo se distinguen las sesiones de un mismo ayudante.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentSessions {
+    /// Cada una, con su figura.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub figures: bool,
+    /// Cuándo se dice su nombre, en la página y en sus avisos.
+    #[serde(deserialize_with = "lenient")]
+    pub names: SessionNames,
+}
+
+impl Default for AgentSessions {
+    fn default() -> Self {
+        Self {
+            figures: true,
+            names: SessionNames::Auto,
+        }
+    }
+}
+
 /// Lo que se dice de un ayudante de IA.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1148,6 +1170,8 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient")]
     pub agents: AgentSettings,
     #[serde(deserialize_with = "lenient")]
+    pub agent_sessions: AgentSessions,
+    #[serde(deserialize_with = "lenient")]
     pub agent_page: AgentPage,
     /// Preguntar a Claude Code por los límites del plan: sale a Internet.
     #[serde(deserialize_with = "or_bool::<_, false>")]
@@ -1308,6 +1332,7 @@ impl Default for Settings {
             equalizer: true,
             agent_links: crate::agent_hooks::Links::default(),
             agents: AgentSettings::default(),
+            agent_sessions: AgentSessions::default(),
             agent_page: AgentPage::default(),
             claude_limits: false,
             custom_helpers: Vec::new(),
@@ -1506,6 +1531,12 @@ impl Settings {
             tint: self.mascot_tint,
             name: self.mascot_name.clone(),
         })
+    }
+
+    /// La de una de sus sesiones: la suya, con otra figura.
+    pub fn guise_look(&self, guise: Option<Guise>) -> MascotLook {
+        let look = self.mascot_look(guise.map(|g| g.who));
+        figure(look, guise.map_or(0, |g| g.slot))
     }
 
     /// La suya, si la tiene y está encendida.

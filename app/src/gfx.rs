@@ -2047,6 +2047,11 @@ impl<'a> Canvas<'a> {
         accented(c, self.g.accent)
     }
 
+    /// Los colores de otro estilo, hasta que se devuelva el que había.
+    pub fn swap_look(&mut self, look: Look) -> Look {
+        std::mem::replace(&mut self.g.look, look)
+    }
+
     /// Run `f` painting colours exactly as given, outside the theme (Oyen's
     /// own face).
     pub fn unthemed<R>(&mut self, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {

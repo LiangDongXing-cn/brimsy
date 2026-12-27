@@ -382,6 +382,8 @@ pub struct Notice {
     pub from: Who,
     /// La ventana a la que lleva un clic; 0 si no se sabe.
     pub window: i64,
+    /// De qué sesión, para su figura y su nombre; 0, de ninguna.
+    pub session: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -562,6 +564,7 @@ impl Agents {
             kind,
             from,
             window: s.window,
+            session: s.session,
         })
     }
 
@@ -619,6 +622,13 @@ impl Agents {
         })
     }
 
+    /// Lo que hace una sesión y desde cuándo trabaja; `None`, no trabaja.
+    pub fn working(&self, session: u64, who: Who, now: f64) -> Option<(Act, f64)> {
+        let live = self.works.iter().filter(|w| now - w.last < LOST_S);
+        let mut mine = live.filter(|w| w.session == session && Who::of(&w.who) == who);
+        mine.next().map(|w| (w.shown(now), w.since))
+    }
+
     /// Ahora no se podía enseñar: se guarda, uno por sesión.
     pub fn later(&mut self, n: Notice, session: u64, now: f64) {
         self.late.retain(|(_, s, _)| *s != session);
@@ -639,18 +649,22 @@ impl Agents {
     /// Lo que hace el que espera al usuario; si ninguno, el que se sigue, y
     /// si ya acabó, el que se movió el último.
     pub fn doing(&self, now: f64) -> Option<Act> {
-        self.leading(now, None).map(|(_, act)| act)
+        self.leading(now, None).map(|(_, _, act)| act)
     }
 
     /// Lo mismo, y quién es. Con `first`, ese por delante de los demás.
-    pub fn leading(&self, now: f64, first: Option<Who>) -> Option<(&str, Act)> {
+    pub fn leading(&self, now: f64, first: Option<Who>) -> Option<(u64, &str, Act)> {
         let live = || self.works.iter().filter(|w| now - w.last < LOST_S);
         let is_first = |w: &&Work| first == Some(Who::of(&w.who));
         let first = live().filter(is_first).max_by(|a, b| a.last.total_cmp(&b.last));
         let waits = live().find(|w| w.act == Act::Wait);
         let lead = || live().find(|w| Some(w.session) == self.lead);
         let last = || live().max_by(|a, b| a.last.total_cmp(&b.last));
-        first.or(waits).or_else(lead).or_else(last).map(|w| (w.who.as_str(), w.shown(now)))
+        first
+            .or(waits)
+            .or_else(lead)
+            .or_else(last)
+            .map(|w| (w.session, w.who.as_str(), w.shown(now)))
     }
 
     /// Lo que hace cada uno, en el orden en que empezaron.
@@ -1162,7 +1176,7 @@ mod tests {
         a.on(&sig(1, Act::Read), 0.0, &cfg);
         a.on(&sig(2, Act::Write), 5.0, &cfg);
         assert_eq!(a.doing(6.0), Some(Act::Read), "se sigue al primero");
-        let who = a.leading(6.0, None).map(|(who, _)| Helper::of(who));
+        let who = a.leading(6.0, None).map(|(_, who, _)| Helper::of(who));
         assert_eq!(who, Some(Some(crate::agent_hooks::Helper::Claude)));
         a.on(&sig(1, Act::Gone), 7.0, &cfg);
         assert_eq!(a.doing(8.0), Some(Act::Write));
@@ -1183,13 +1197,10 @@ mod tests {
         };
         a.on(&sig(1, Act::Read), 0.0, &cfg);
         a.on(&codex(Act::Run), 1.0, &cfg);
-        assert_eq!(a.leading(2.0, None), Some(("Claude", Act::Read)));
-        assert_eq!(a.leading(2.0, Some(Helper::Codex.into())), Some(("Codex", Act::Run)));
-        assert_eq!(
-            a.leading(2.0, Some(Helper::Cursor.into())),
-            Some(("Claude", Act::Read)),
-            "no trabaja"
-        );
+        let leading = |first| a.leading(2.0, first).map(|(_, who, act)| (who, act));
+        assert_eq!(leading(None), Some(("Claude", Act::Read)));
+        assert_eq!(leading(Some(Helper::Codex.into())), Some(("Codex", Act::Run)));
+        assert_eq!(leading(Some(Helper::Cursor.into())), Some(("Claude", Act::Read)), "no trabaja");
         let all: Vec<_> = a.all(2.0).collect();
         assert_eq!(all, [(1, "Claude", Act::Read), (2, "Codex", Act::Run)]);
         // Uno acaba: de ese se avisa igual, y el otro sigue.

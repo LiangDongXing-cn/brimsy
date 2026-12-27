@@ -165,6 +165,8 @@ pub struct Ctl {
     /// cristal arrastrándose): la app dibuja el notch con ellos sin guardar
     /// (D133).
     pub preview: Option<notchi_core::settings::Settings>,
+    /// La sección a la que lleva el botón que se acaba de pulsar.
+    pub go: Option<super::Section>,
     /// La melodía del sonido elegido que se oyó la última.
     pub tune: usize,
     /// La casilla que escucha, si hay.
@@ -421,6 +423,55 @@ impl Ctl {
             open,
             if resp.hovered { c.text } else { c.text2 },
         );
+        open
+    }
+
+    /// Una fila con su interruptor que, encendida, guarda otras debajo: al
+    /// encenderla salen solas, y un clic en la fila las abre o las cierra.
+    /// Solo una de `all` está abierta. Devuelve cuánto se ha desplegado.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fold_switch(
+        &mut self,
+        ui: &mut Ui,
+        id: WidgetId,
+        all: &[WidgetId],
+        r: Rect,
+        title: &str,
+        sub: Option<&str>,
+        on: &mut bool,
+    ) -> f32 {
+        let c = self.c();
+        let mut flip = false;
+        if *on {
+            let resp = ui.interact(id, r, CursorKind::Hand);
+            let (_, key) = self.focus(r, notchi_core::settings_layout::CARD_R);
+            flip = resp.clicked || key == Some(CtlKey::Activate);
+            if resp.hovered {
+                ui.c.fill_rrect(r, notchi_core::settings_layout::CARD_R, c.hover);
+            }
+        }
+        let slot = row(ui, r, None, title, sub, 40.0 + 12.0 + SWITCH_LABEL_W, c);
+        let mut want = self.told.contains(&id) != flip;
+        if let Some(v) = toggle_switch(ui, self, crate::ui::wid_in(id, ".on", 0), slot, *on) {
+            *on = v;
+            want = v;
+        }
+        want &= *on;
+        if want && !self.told.contains(&id) {
+            self.told.retain(|t| !all.contains(t));
+            self.told.insert(id);
+            // La que se cierra más arriba ya se dibujó en este fotograma.
+            ui.request_anim();
+        } else if !want {
+            self.told.remove(&id);
+        }
+        let open = self.slide(ui, id, if want { 1.0 } else { 0.0 });
+        if *on {
+            // Detrás del título, como en las demás filas que se despliegan.
+            let w = ui.c.measure(title, &TextStyle::new(14.0), r.w).0;
+            let y = if sub.is_some() { r.y + 23.0 } else { r.center().y + 1.0 };
+            chevron(ui, Point::new(r.x + 18.0 + w + 13.0, y), open, c.text2);
+        }
         open
     }
 

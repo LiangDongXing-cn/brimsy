@@ -2,7 +2,8 @@
 //! una llega, cambia de paso y se va por su cuenta; las demás se corren para
 //! hacerle sitio o cerrar el hueco.
 
-use crate::agent::{Act, Who};
+use crate::agent::Act;
+use crate::seats::Guise;
 use crate::visit::{Moment, Visit, Visits};
 
 /// Las que se ven a la vez; de las demás, solo cuántas son.
@@ -20,7 +21,7 @@ pub const MORE_W: f32 = 22.0;
 const SLIDE_S: f64 = 0.3;
 
 /// Lo que hace uno: su sesión, su mascota propia si la tiene, y el paso.
-pub type Doing = (u64, Option<Who>, Act);
+pub type Doing = (u64, Option<Guise>, Act);
 
 /// La que viene a contar algo no es de ninguna sesión.
 const GUEST: u64 = u64::MAX;
@@ -148,7 +149,7 @@ impl Crowd {
 
     /// Pasó algo de `who`: lo cuenta la suya sin que las demás se muevan, o
     /// una que viene solo a eso, si cabe.
-    pub fn react(&mut self, who: Option<Who>, m: Moment, now: f64) {
+    pub fn react(&mut self, who: Option<Guise>, m: Moment, now: f64) {
         let at = self.members.iter().position(|x| x.visits.who == who);
         let at = match at {
             None if self.members.len() >= CROWD_MAX => return,
@@ -217,7 +218,11 @@ mod tests {
     use crate::visit::Moment;
 
     const A: Doing = (1, None, Act::Read);
-    const B: Doing = (2, Some(Who::Built(Helper::Codex)), Act::Run);
+    const CODEX: Guise = Guise {
+        who: crate::agent::Who::Built(Helper::Codex),
+        slot: 0,
+    };
+    const B: Doing = (2, Some(CODEX), Act::Run);
     const C: Doing = (3, None, Act::Think);
     const D: Doing = (4, None, Act::Web);
 
@@ -262,7 +267,7 @@ mod tests {
         let moments: Vec<_> = seen(&c, 5.1).into_iter().map(|s| s.1).collect();
         assert_eq!(moments, [Moment::Proud, Moment::Work(Act::Run)]);
         // Otra viene solo a contarlo, y se va sola.
-        c.react(Some(Who::Built(Helper::Cursor)), Moment::Proud, 5.0);
+        c.react(Some(Helper::Cursor.into()), Moment::Proud, 5.0);
         assert_eq!(c.seats(5.0).count(), 3);
         c.follow(&[A, B], true, false, 5.5);
         assert!(c.tick(9.0));
