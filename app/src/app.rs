@@ -4,7 +4,7 @@
 
 use crate::activities;
 use crate::clock;
-use crate::commands::{ClipCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, SnipCmd, TodoCmd};
+use crate::commands::{ClipCmd, ClockCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, SnipCmd, TodoCmd};
 use crate::events::{
     AppEvent, EventSink, SendHwnd, WM_APP_APPBAR, WM_APP_EVENT, WM_APP_FRAME, WM_APP_GPU_READY, WM_APP_REMOTE, WM_APP_TRAY,
 };
@@ -42,6 +42,7 @@ use notchi_core::seats::Guise;
 use notchi_core::settings::{needs, next_monitor, RightClick, Settings};
 use notchi_core::shelf::PathInfo;
 use notchi_core::shortcuts::Action;
+use notchi_core::stopclock::{earliest, Choice, Seen};
 use notchi_core::store::{load_json, save_json_atomic, LoadOutcome, Store};
 use notchi_core::swipe::Swipe;
 use notchi_core::sysnews::{quiet, ChargerWatch, NetNews, NetWatch, BRIGHTNESS_QUIET_S, RESUME_QUIET_S};
@@ -615,6 +616,8 @@ pub struct App {
     /// Una fase del Pomodoro terminó a pantalla completa: suena y se abre al
     /// salir (D93).
     pomodoro_pending: bool,
+    /// Lo mismo con el temporizador suelto.
+    timer_pending: bool,
     /// Los atajos de teclado puestos.
     hotkeys: services::hotkeys::Hotkeys,
     /// Cuántas veces se volvió a mirar la pantalla completa desde que se
@@ -802,6 +805,7 @@ impl App {
             aside_spot: Rect::new(0.0, 0.0, 0.0, 0.0),
             side_button: None,
             pomodoro_pending: false,
+            timer_pending: false,
             hotkeys: services::hotkeys::Hotkeys::new(helper),
             fullscreen_rechecks: 0,
             charger: ChargerWatch::default(),
@@ -2827,6 +2831,9 @@ impl App {
         if !self.expanded {
             self.expanded = true;
             self.on_mic = false;
+            if self.st.page == PageKind::Pomodoro {
+                self.st.open_clocks();
+            }
         }
         // Rusty Files pudo cambiar de tema o de énfasis con el notch cerrado (D157).
         self.refresh_skin();
@@ -4275,9 +4282,19 @@ impl App {
         }
     }
 
-    /// El fin de fase que esperaba a que se pudiera avisar.
+    /// El fin de fase, o el del temporizador suelto, que esperaba a que se
+    /// pudiera avisar.
     fn release_pomodoro(&mut self) {
-        if !self.fullscreen && !self.st.settings.hushes(Caller::Reminders) && std::mem::take(&mut self.pomodoro_pending) {
+        if self.fullscreen || self.st.settings.hushes(Caller::Reminders) {
+            return;
+        }
+        // Si entretanto se volvió a poner en marcha, ya no hay nada que decir.
+        let timer = std::mem::take(&mut self.timer_pending) && self.st.clocks.timer.rang();
+        let phase = std::mem::take(&mut self.pomodoro_pending);
+        // Un solo aviso: el Pomodoro sigue contándolo en su sitio.
+        if timer {
+            self.timer_alert();
+        } else if phase {
             self.pomodoro_alert();
         }
     }
@@ -4292,9 +4309,23 @@ impl App {
         match a {
             Action::Dnd => self.set_dnd(!self.st.settings.dnd),
             Action::Timer if pages.pomodoro => {
-                self.st.pomodoro.toggle(clock::wall());
+                let (wall, clocks) = (clock::wall(), &mut self.st.clocks);
+                let did = match clocks.chosen {
+                    Choice::Focus => {
+                        self.st.pomodoro.toggle(wall);
+                        Did::Timer(self.st.pomodoro.is_running())
+                    }
+                    c @ Choice::Timer => {
+                        clocks.timer.toggle(wall);
+                        Did::Clock(c, clocks.timer.is_running())
+                    }
+                    c @ Choice::Stopwatch => {
+                        clocks.watch.toggle(wall);
+                        Did::Clock(c, clocks.watch.is_running())
+                    }
+                };
                 self.schedule_pomodoro();
-                self.offer_hud(HudKind::Did(Did::Timer(self.st.pomodoro.is_running())));
+                self.offer_hud(HudKind::Did(did));
             }
             Action::Drink if pages.water => {
                 let m = self.drink();
@@ -5094,6 +5125,8 @@ impl App {
         }
         if e.pomodoro_stop {
             self.st.pomodoro = notchi_core::pomodoro::Pomodoro::new(new.pomodoro.clone());
+            self.st.clocks = Default::default();
+            self.timer_pending = false;
         } else {
             self.st.pomodoro.cfg = new.pomodoro.clone();
         }
@@ -6040,11 +6073,15 @@ impl App {
         }
     }
 
-    /// Pone `TIMER_POMODORO` donde haga falta, o lo quita si la cuenta no corre.
+    /// Pone `TIMER_POMODORO` donde haga falta, o lo quita si ninguna cuenta
+    /// corre: lo comparten el Pomodoro, el temporizador suelto y el cronómetro.
     fn schedule_pomodoro(&mut self) {
-        let visible = self.expanded && self.st.page == PageKind::Pomodoro;
+        let covered = self.fullscreen || self.locked || self.aside.away() || self.st.settings.minimal;
+        let seen = clocks_seen(self.expanded, self.st.page, &self.mode, covered);
         let now = clock::wall();
-        let wake = self.st.pomodoro.next_wake(now, visible);
+        let (p, clocks) = (&self.st.pomodoro, &self.st.clocks);
+        let phase = p.next_wake(now, seen == Seen::Page && clocks.chosen == Choice::Focus);
+        let wake = earliest(phase, clocks.next_wake(now, seen, p.is_running()));
         // Se llama en cada frame: el temporizador solo se toca si cambia el
         // momento en que tiene que sonar (O32).
         let due = wake.map(|w| now + w);
@@ -6067,6 +6104,7 @@ impl App {
     /// Cierra las fases vencidas; si alguna terminó, avisa (D47, D48), o lo
     /// deja para cuando acabe la pantalla completa (D93).
     fn pomodoro_tick(&mut self) {
+        let rang = self.timer_tick();
         let Some(e) = self.st.pomodoro.tick(clock::wall()) else {
             return;
         };
@@ -6077,6 +6115,8 @@ impl App {
             if e.auto_started { "started" } else { "waiting" }
         );
         match pomodoro_on_phase_end(self.fullscreen || self.st.settings.hushes(Caller::Reminders)) {
+            // Los dos a la vez: un solo aviso, el del temporizador.
+            PomodoroAction::Alert if rang => {}
             PomodoroAction::Alert => self.pomodoro_alert(),
             PomodoroAction::Defer => self.pomodoro_pending = true,
         }
@@ -6086,15 +6126,42 @@ impl App {
         }
     }
 
-    /// El aviso de fin de fase: suena y, con el notch cerrado, se abre 3 s
-    /// en la página Pomodoro (D47).
+    /// El final del temporizador suelto, con las reglas del de una fase.
+    /// Devuelve si ha avisado ahora.
+    fn timer_tick(&mut self) -> bool {
+        if !self.st.clocks.timer.tick(clock::wall()) {
+            return false;
+        }
+        pinfo!("timer: ended");
+        match pomodoro_on_phase_end(self.fullscreen || self.st.settings.hushes(Caller::Reminders)) {
+            PomodoroAction::Alert => {
+                self.timer_alert();
+                true
+            }
+            PomodoroAction::Defer => {
+                self.timer_pending = true;
+                false
+            }
+        }
+    }
+
+    fn timer_alert(&mut self) {
+        self.clock_alert(Chime::Task, Choice::Timer);
+    }
+
     fn pomodoro_alert(&mut self) {
+        // La fase ya es la siguiente.
+        let chime = match self.st.pomodoro.phase {
+            notchi_core::pomodoro::Phase::Focus => Chime::BreakDone,
+            _ => Chime::FocusDone,
+        };
+        self.clock_alert(chime, Choice::Focus);
+    }
+
+    /// El aviso de que `what` acabó: suena y, con el notch cerrado, se abre
+    /// 3 s en la página Pomodoro (D47), por él.
+    fn clock_alert(&mut self, chime: Chime, what: Choice) {
         if self.st.settings.pomodoro.sound && !self.st.settings.muted() {
-            // La fase ya es la siguiente.
-            let chime = match self.st.pomodoro.phase {
-                notchi_core::pomodoro::Phase::Focus => Chime::BreakDone,
-                _ => Chime::FocusDone,
-            };
             services::sound::play(chime, self.st.settings.alert_sound);
         }
         // Abierto, el usuario ya lo está mirando: solo suena.
@@ -6103,6 +6170,9 @@ impl App {
             self.requeue_peek();
             self.set_page(PageKind::Pomodoro);
             self.expand();
+            if self.expanded {
+                self.st.clocks.chosen = what;
+            }
             unsafe {
                 SetTimer(self.hwnd, TIMER_AUTO_CLOSE, AUTO_OPEN_MS, None);
             }
@@ -6128,6 +6198,10 @@ impl App {
             self.st.page = p;
             match p {
                 PageKind::Clipboard => self.st.ui.clipboard.start_over(),
+                PageKind::Pomodoro => {
+                    self.st.ui.clipboard.fold();
+                    self.st.open_clocks();
+                }
                 // La que se va aún se ve mientras sale: su búsqueda se queda
                 // hasta que se vuelva a ella.
                 _ => self.st.ui.clipboard.fold(),
@@ -6364,6 +6438,17 @@ impl App {
                         PomodoroCmd::SetPhase(phase) => p.set_phase(phase),
                     }
                 }
+                Command::Clock(c) => {
+                    let (wall, clocks) = (clock::wall(), &mut self.st.clocks);
+                    match c {
+                        ClockCmd::ToggleTimer => clocks.timer.toggle(wall),
+                        ClockCmd::ResetTimer => clocks.timer.reset(),
+                        ClockCmd::SetMinutes(m) => clocks.timer.set_minutes(m),
+                        ClockCmd::Turn(notches) => clocks.timer.turn(notches),
+                        ClockCmd::ToggleWatch => clocks.watch.toggle(wall),
+                        ClockCmd::ResetWatch => clocks.watch.reset(),
+                    }
+                }
                 Command::Media(cmd) => {
                     // Respuesta optimista: el botón cambia ya; el informe del
                     // reproductor lo confirma o lo corrige.
@@ -6557,7 +6642,7 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
             // El notch cerrado mide lo que su texto si no cabe en el de
             // siempre (D126, D128): si cambió (otro día, otro formato), el
             // frame siguiente lo sigue. El layout está en la caché.
-            let w = ui.c.measure(&activities::closed_label(st), &activities::closed_style(), 10_000.0).0;
+            let w = activities::closed_text_w(ui, st);
             if (w - st.closed_text_w).abs() > 0.5 {
                 st.closed_text_w = w;
                 ui.request_repaint();
@@ -6670,6 +6755,19 @@ fn same_due(a: Option<f64>, b: Option<f64>) -> bool {
         (None, None) => true,
         (Some(a), Some(b)) => (a - b).abs() < 0.02,
         _ => false,
+    }
+}
+
+/// Dónde se ve una cuenta: en su página, o en el notch cerrado si nada lo tapa
+/// (`covered`: escondido, apartado, minimalista o con la sesión bloqueada). Un
+/// aviso, un HUD o la mascota ocupan el sitio de la hora, y con ella el suyo.
+fn clocks_seen(expanded: bool, page: PageKind, mode: &Mode, covered: bool) -> Seen {
+    if expanded && page == PageKind::Pomodoro {
+        Seen::Page
+    } else if !expanded && !covered && *mode == Mode::Closed {
+        Seen::Closed
+    } else {
+        Seen::Nowhere
     }
 }
 
@@ -7719,6 +7817,18 @@ mod tests {
         assert!(same_due(Some(100.0), Some(100.01)));
         assert!(!same_due(Some(100.0), Some(101.0)));
         assert!(!same_due(Some(100.0), None));
+    }
+
+    #[test]
+    fn a_count_wakes_the_notch_only_where_it_is_seen() {
+        let music = PageKind::Music;
+        assert_eq!(clocks_seen(true, PageKind::Pomodoro, &Mode::Closed, false), Seen::Page);
+        assert_eq!(clocks_seen(true, music, &Mode::Open(music), false), Seen::Nowhere);
+        assert_eq!(clocks_seen(false, music, &Mode::Closed, false), Seen::Closed);
+        assert_eq!(clocks_seen(false, music, &Mode::Closed, true), Seen::Nowhere, "tapado");
+        for mode in [Mode::Rest, Mode::Peek(PeekKind::Water), Mode::Hud(HudKind::CapsLock(true))] {
+            assert_eq!(clocks_seen(false, music, &mode, false), Seen::Nowhere, "{mode:?}");
+        }
     }
 
     #[test]

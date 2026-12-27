@@ -26,6 +26,20 @@ pub enum PomodoroCmd {
     SetPhase(Phase),
 }
 
+/// Órdenes al temporizador suelto y al cronómetro.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClockCmd {
+    /// Arrancar o pausar.
+    ToggleTimer,
+    ResetTimer,
+    /// Cuánto dura, en minutos.
+    SetMinutes(u32),
+    /// La rueda sobre su número, en muescas.
+    Turn(f32),
+    ToggleWatch,
+    ResetWatch,
+}
+
 /// Órdenes sobre las tareas (`data.json`, `store.todo`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TodoCmd {
@@ -114,6 +128,7 @@ pub enum Command {
     SetAutostart(bool),
     SetPage(PageKind),
     Pomodoro(PomodoroCmd),
+    Clock(ClockCmd),
     /// Apunta un trago de `settings.water.sip_ml` ahora.
     Drink,
     /// Enciende o apaga los recordatorios de agua y guarda los ajustes.

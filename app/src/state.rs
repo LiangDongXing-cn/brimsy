@@ -102,8 +102,10 @@ pub enum HudKind {
 pub enum Did {
     /// "No molestar", activado o no.
     Dnd(bool),
-    /// El temporizador, en marcha o en pausa.
+    /// El temporizador (el Pomodoro), en marcha o en pausa.
     Timer(bool),
+    /// El temporizador suelto o el cronómetro, en marcha o en pausa.
+    Clock(notchi_core::stopclock::Choice, bool),
     /// Fijado apartado, o suelto.
     Aside(bool),
     /// El micrófono, como ha quedado.
@@ -288,6 +290,7 @@ pub fn apply_lyrics(st: &mut AppState, track_key: &str, result: LyricsResult) {
 pub struct PageUiState {
     pub header: crate::pages::header::HeaderUi,
     pub music: crate::pages::music::MusicUi,
+    pub clocks: crate::pages::stopclock::ClocksUi,
     pub water: crate::pages::water::WaterUi,
     pub lyrics: crate::pages::lyrics::LyricsUi,
     pub todo: crate::pages::todo::TodoUi,
@@ -328,6 +331,8 @@ pub struct AppState {
     pub wall: f64,
     /// El Pomodoro (no se guarda entre arranques, D43).
     pub pomodoro: Pomodoro,
+    /// Sus compañeros de página, y cuál de los tres enseña; tampoco se guardan.
+    pub clocks: notchi_core::stopclock::Clocks,
     /// Lo que dice la clave Run (None hasta que se lee).
     pub autostart: Option<bool>,
     /// La sesión multimedia activa, si hay.
@@ -425,6 +430,17 @@ impl AppState {
         }
     }
 
+    /// La página Pomodoro se abre: por lo que esté en marcha.
+    pub fn open_clocks(&mut self) {
+        self.clocks.open(self.pomodoro.is_running());
+        self.ui.clocks = Default::default();
+    }
+
+    /// La cuenta que lleva el notch cerrado junto a la hora, si lleva alguna.
+    pub fn closed_count(&self) -> Option<(notchi_core::stopclock::Choice, String)> {
+        self.clocks.closed_text(self.pomodoro.is_running(), self.wall)
+    }
+
     /// Olvida los dispositivos (al apagar su batería): sin anillos fantasma
     /// al volver a encenderla.
     pub fn forget_devices(&mut self) {
@@ -454,6 +470,7 @@ impl AppState {
             local: LocalDateTime::default(),
             wall: 0.0,
             pomodoro,
+            clocks: Default::default(),
             autostart: None,
             media: None,
             lyrics: LyricsState::default(),

@@ -140,6 +140,10 @@ pub static TABLE: &[Entry] = &[
     ("Carpeta", "Folder", "Map"),
     ("No está", "Missing", "Ontbreekt"),
     ("Suelte aquí archivos o carpetas", "Drop files or folders here", "Zet hier bestanden of mappen neer"),
+    // pages/stopclock.rs
+    ("Enfoque", "Focus", "Focus"),
+    ("Cronómetro", "Stopwatch", "Stopwatch"),
+    ("Se acabó el tiempo", "Time's up", "De tijd is om"),
     // pages/todo.rs
     ("Añadir una tarea…", "Add a task…", "Taak toevoegen…"),
     ("Nada para hoy", "Nothing for today", "Niets voor vandaag"),
@@ -534,6 +538,8 @@ pub static TABLE: &[Entry] = &[
     ("No molestar desactivado", "Do not disturb off", "Niet storen uit"),
     ("Temporizador en marcha", "Timer running", "Timer loopt"),
     ("Temporizador en pausa", "Timer paused", "Timer gepauzeerd"),
+    ("Cronómetro en marcha", "Stopwatch running", "Stopwatch loopt"),
+    ("Cronómetro en pausa", "Stopwatch paused", "Stopwatch gepauzeerd"),
     ("{} de {}", "{} of {}", "{} van {}"),
     ("Atajos de teclado", "Shortcuts", "Sneltoetsen"),
     ("Abrir y cerrar", "Open and close", "Openen en sluiten"),

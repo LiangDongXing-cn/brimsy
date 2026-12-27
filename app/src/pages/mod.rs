@@ -12,6 +12,7 @@ pub mod panels;
 pub mod planner;
 pub mod pomodoro;
 pub mod shelf;
+pub mod stopclock;
 pub mod taskbar;
 pub mod todo;
 pub mod water;
@@ -157,7 +158,7 @@ pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
     let body = Rect::new(body.center().x - PAGE_W / 2.0, body.y, PAGE_W, body.h);
     match kind {
         PageKind::Music => music::draw(ui, st, body, false),
-        PageKind::Pomodoro => pomodoro::draw(ui, st, body),
+        PageKind::Pomodoro => stopclock::draw(ui, st, body),
         PageKind::Water => water::draw(ui, st, body),
         PageKind::Todo => todo::draw(ui, st, body),
         PageKind::Shelf => shelf::draw(ui, st, body),

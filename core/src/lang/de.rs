@@ -142,6 +142,10 @@ pub static TABLE: &[Entry] = &[
     ("Carpeta", "Folder", "Ordner"),
     ("No está", "Missing", "Fehlt"),
     ("Suelte aquí archivos o carpetas", "Drop files or folders here", "Dateien oder Ordner hier ablegen"),
+    // pages/stopclock.rs
+    ("Enfoque", "Focus", "Fokus"),
+    ("Cronómetro", "Stopwatch", "Stoppuhr"),
+    ("Se acabó el tiempo", "Time's up", "Die Zeit ist um"),
     // pages/todo.rs
     ("Añadir una tarea…", "Add a task…", "Aufgabe hinzufügen…"),
     ("Nada para hoy", "Nothing for today", "Nichts für heute"),
@@ -536,6 +540,8 @@ pub static TABLE: &[Entry] = &[
     ("No molestar desactivado", "Do not disturb off", "Nicht stören aus"),
     ("Temporizador en marcha", "Timer running", "Timer läuft"),
     ("Temporizador en pausa", "Timer paused", "Timer pausiert"),
+    ("Cronómetro en marcha", "Stopwatch running", "Stoppuhr läuft"),
+    ("Cronómetro en pausa", "Stopwatch paused", "Stoppuhr pausiert"),
     ("{} de {}", "{} of {}", "{} von {}"),
     ("Atajos de teclado", "Shortcuts", "Tastenkürzel"),
     ("Abrir y cerrar", "Open and close", "Öffnen und schließen"),

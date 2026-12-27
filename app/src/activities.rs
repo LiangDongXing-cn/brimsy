@@ -13,6 +13,7 @@ use notchi_core::equalizer;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
 use notchi_core::microphone;
+use notchi_core::stopclock::Choice;
 use notchi_core::todo::{fmt_time, Task};
 use notchi_core::water::{fmt_liters, today_ml};
 use notchi_core::{t, tf};
@@ -360,8 +361,10 @@ const CAPS_ON: Text = Text::new("Bloq Mayús activado", "Caps Lock on");
 const CAPS_OFF: Text = Text::new("Bloq Mayús desactivado", "Caps Lock off");
 const DND_ON: Text = Text::new("No molestar activado", "Do not disturb on");
 const DND_OFF: Text = Text::new("No molestar desactivado", "Do not disturb off");
-const TIMER_ON: Text = Text::new("Temporizador en marcha", "Timer running");
-const TIMER_OFF: Text = Text::new("Temporizador en pausa", "Timer paused");
+pub const TIMER_ON: Text = Text::new("Temporizador en marcha", "Timer running");
+pub const TIMER_OFF: Text = Text::new("Temporizador en pausa", "Timer paused");
+pub const WATCH_ON: Text = Text::new("Cronómetro en marcha", "Stopwatch running");
+pub const WATCH_OFF: Text = Text::new("Cronómetro en pausa", "Stopwatch paused");
 const MIC_ON: Text = Text::new("Micrófono activado", "Microphone on");
 const MIC_OFF: Text = Text::new("Micrófono desactivado", "Microphone off");
 const MIC_NONE: Text = Text::new("No hay micrófono", "No microphone");
@@ -378,7 +381,8 @@ pub fn hud_value(k: &HudKind) -> String {
         HudKind::CapsLock(false) => CAPS_OFF.to_string(),
         HudKind::Language { short, .. } => short.clone(),
         HudKind::Did(Did::Dnd(on)) => (if *on { DND_ON } else { DND_OFF }).to_string(),
-        HudKind::Did(Did::Timer(on)) => (if *on { TIMER_ON } else { TIMER_OFF }).to_string(),
+        HudKind::Did(Did::Clock(Choice::Stopwatch, on)) => (if *on { WATCH_ON } else { WATCH_OFF }).to_string(),
+        HudKind::Did(Did::Timer(on) | Did::Clock(_, on)) => (if *on { TIMER_ON } else { TIMER_OFF }).to_string(),
         HudKind::Did(Did::Aside(on)) => (if *on { ASIDE_ON } else { ASIDE_OFF }).to_string(),
         HudKind::Did(Did::Mic(state)) => (match state.muted() {
             Some(true) => MIC_OFF,
@@ -444,6 +448,7 @@ pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
             let (icon, lit) = match k {
                 HudKind::Did(Did::Dnd(on)) => (if *on { Icon::MoonFill } else { Icon::Moon }, on.then_some(palette::PURPLE)),
                 HudKind::Did(Did::Timer(on)) => (Icon::Timer, on.then_some(palette::FOCUS)),
+                HudKind::Did(Did::Clock(c, on)) => (Icon::Timer, on.then_some(crate::pages::stopclock::accent(*c))),
                 HudKind::Did(Did::Aside(on)) => (Icon::Lock, on.then_some(palette::GREEN)),
                 // Callado, tachado y rojo como en el notch.
                 HudKind::Did(Did::Mic(state)) => match state.muted() {
@@ -565,7 +570,8 @@ fn draw_question(ui: &mut Ui, body: Rect, icon: Icon, ask: &str, sub: &str) -> O
 }
 
 /// El notch cerrado (sección 5.6): la batería a la izquierda, la hora en
-/// negrita en el centro y, a la derecha, el ecualizador mientras hay una
+/// negrita en el centro (y tras ella el temporizador suelto o el cronómetro en
+/// marcha) y, a la derecha, el ecualizador mientras hay una
 /// sesión de música, y la luna de "No molestar" si está puesto. Con un vídeo, su miniatura va en el sitio de la
 /// batería (D158). En modo minimal (6 dp) no cabe nada.
 pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
@@ -597,7 +603,23 @@ pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let text = closed_label(st);
     let side = closed_side(st);
     let box_w = (body.w - 2.0 * side).max(0.0);
-    ui.c.text(&text, Rect::new(body.x + side, body.y, box_w, body.h), &closed_style());
+    match st.closed_count() {
+        None => ui.c.text(&text, Rect::new(body.x + side, body.y, box_w, body.h), &closed_style()),
+        Some((what, count)) => {
+            // Las dos juntas, en el centro. La cuenta va con su icono y su
+            // color: "04:59" sola se leería como otra hora.
+            let color = crate::pages::stopclock::accent(what);
+            let left = closed_style().align(crate::gfx::Align::Left);
+            let text_w = ui.c.measure(&text, &left, 10_000.0).0;
+            let count_w = ui.c.measure(&count, &left, 10_000.0).0;
+            let x = body.center().x - (text_w + COUNT_LEAD + count_w) / 2.0;
+            ui.c.text(&text, Rect::new(x, body.y, text_w + 2.0, body.h), &left);
+            let icon = Point::new(x + text_w + COUNT_LEAD - COUNT_GAP - COUNT_ICON / 2.0, cy);
+            ui.c.icon(Icon::Timer, Rect::from_center(icon, COUNT_ICON, COUNT_ICON), color);
+            let at = Rect::new(x + text_w + COUNT_LEAD, body.y, count_w + 2.0, body.h);
+            ui.c.text(&count, at, &left.color(color));
+        }
+    }
     // Los puntos de micrófono y cámara van debajo del último dibujo, que sube
     // un poco; si no hay ninguno, en su sitio.
     let dots = st.settings.in_use_dot && st.in_use.any();
@@ -739,6 +761,19 @@ pub fn closed_label(st: &AppState) -> String {
     }
 }
 
+/// La cuenta del notch cerrado: su icono, lo que hay de él a ella, y lo que
+/// hay de la hora a la cuenta con él en medio.
+const COUNT_ICON: f32 = 11.0;
+const COUNT_GAP: f32 = 3.0;
+const COUNT_LEAD: f32 = 8.0 + COUNT_ICON + COUNT_GAP;
+
+/// Lo que mide todo el texto del notch cerrado. Las cifras miden todas lo
+/// mismo: con una cuenta en marcha no cambia a cada segundo.
+pub fn closed_text_w(ui: &mut Ui, st: &AppState) -> f32 {
+    let mut w = |s: &str| ui.c.measure(s, &closed_style(), 10_000.0).0;
+    w(&closed_label(st)) + st.closed_count().map_or(0.0, |(_, c)| COUNT_LEAD + w(&c))
+}
+
 pub fn closed_style() -> TextStyle {
     TextStyle::headline().color(palette::TEXT).center().tabular()
 }
@@ -866,6 +901,15 @@ mod tests {
         assert_eq!(times_up_label(&task), "Es la hora · 09:30");
         task.time = None;
         assert_eq!(times_up_label(&task), "Es la hora");
+    }
+
+    #[test]
+    fn a_shortcut_says_which_clock_it_moved() {
+        let said = |d: Did| hud_value(&HudKind::Did(d));
+        assert_eq!(said(Did::Timer(true)), "Temporizador en marcha", "el Pomodoro, como siempre");
+        assert_eq!(said(Did::Clock(Choice::Timer, false)), "Temporizador en pausa");
+        assert_eq!(said(Did::Clock(Choice::Stopwatch, true)), "Cronómetro en marcha");
+        assert_eq!(said(Did::Clock(Choice::Stopwatch, false)), "Cronómetro en pausa");
     }
 
     #[test]
