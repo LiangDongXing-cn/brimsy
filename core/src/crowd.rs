@@ -179,6 +179,15 @@ impl Crowd {
         }
     }
 
+    /// La sesión para la que trabaja la que está más cerca de `x`; `None` si esa
+    /// está a otra cosa.
+    pub fn worker(&self, x: f32, now: f64) -> Option<u64> {
+        let far = |m: &&Member| (m.x(now) - x).abs();
+        let near = self.members.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let works = matches!(near.visits.showing()?.moment, Moment::Work(_));
+        (works && near.session != GUEST).then_some(near.session)
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -308,6 +317,23 @@ mod tests {
         assert!(c.follow(&[A], false, false, 2.0));
         assert!(c.tick(3.0));
         assert_eq!(c.seats(3.0).count(), 1);
+    }
+
+    #[test]
+    fn the_one_under_the_pointer_says_which_session_it_works_for() {
+        let mut c = Crowd::default();
+        assert_eq!(c.worker(0.0, 0.0), None);
+        c.follow(&[A, B], true, false, 0.0);
+        assert_eq!((c.worker(-40.0, 1.0), c.worker(40.0, 1.0)), (Some(1), Some(2)));
+        // También mientras se va porque llegó el puntero; no si está a otra cosa.
+        c.hurry(5.0);
+        assert_eq!(c.worker(-40.0, 5.1), Some(1));
+        c.pet(40.0, 5.1);
+        assert_eq!(c.worker(40.0, 5.2), None);
+        // La que viene a contar algo no es de ninguna.
+        let mut c = Crowd::default();
+        c.react(None, Moment::Proud, 0.0);
+        assert_eq!(c.worker(0.0, 1.0), None);
     }
 
     #[test]

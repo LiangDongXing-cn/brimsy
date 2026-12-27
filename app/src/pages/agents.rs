@@ -41,6 +41,8 @@ const LEFT_W: f32 = 108.0;
 const LABEL_W: f32 = 68.0;
 const VALUE_W: f32 = 98.0;
 const BAR_H: f32 = 5.0;
+/// Lo que ocupa en una fila el botón de ir a su ventana.
+const DOOR_W: f32 = 22.0;
 /// Desde cuánto se pone naranja una barra, y roja.
 const HIGH: f32 = 0.75;
 const FULL: f32 = 0.92;
@@ -91,6 +93,8 @@ struct One {
     who: Who,
     /// Con varias a la vez, cada una en su casilla.
     session: Option<u64>,
+    /// La suya, también si es la única: por ella se sabe a qué ventana ir.
+    seat: Option<u64>,
     /// Qué figura le toca.
     slot: usize,
     name: String,
@@ -167,6 +171,7 @@ fn all_of(st: &AppState) -> Vec<One> {
     let one = |(who, name): (Who, String)| One {
         who,
         session: None,
+        seat: None,
         slot: 0,
         label: None,
         name,
@@ -183,6 +188,7 @@ fn all_of(st: &AppState) -> Vec<One> {
         match seats.as_slice() {
             [] => list.push(all),
             [x] => list.push(One {
+                seat: Some(x.session),
                 slot: st.slot_of(x.session, x.who),
                 label: label(x, &all.name),
                 ..all
@@ -193,6 +199,7 @@ fn all_of(st: &AppState) -> Vec<One> {
                 One {
                     who: x.who,
                     session: Some(x.session),
+                    seat: Some(x.session),
                     slot: st.slot_of(x.session, x.who),
                     label: label(x, &all.name),
                     name: all.name.clone(),
@@ -203,7 +210,7 @@ fn all_of(st: &AppState) -> Vec<One> {
                         busy: 1,
                     }),
                     usage: all.usage.clone().map(|u| Usage {
-                        context: u.sessions.iter().find(|(id, _)| *id == x.session).map(|(_, c)| *c),
+                        context: u.sessions.iter().find(|(id, _, _)| *id == x.session).map(|(_, c, _)| *c),
                         folder: String::new(),
                         ..u
                     }),
@@ -289,7 +296,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
 }
 
 /// Todos; devuelve el que se pulsa.
-fn all(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, area: Rect, list: &[One]) -> Option<Spot> {
+fn all(ui: &mut Ui, st: &mut AppState, au: &mut AgentsUi, area: Rect, list: &[One]) -> Option<Spot> {
     let (places, tiles) = places(list.len(), DeviceView::Tiles, area);
     let wall = crate::clock::unix_now();
     let dy = tile_drop(list.iter().map(|o| shown_context(st, o).is_some()));
@@ -306,8 +313,28 @@ fn all(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, area: Rect, list: &[One]) 
         if resp.clicked {
             picked = Some(one.spot());
         }
+        // Después de la casilla: el clic en él es suyo.
+        let at = if tiles {
+            Rect::new(r.x + 4.0, r.y + 4.0, 20.0, 20.0)
+        } else {
+            Rect::from_center(Point::new(r.right() - DOOR_W / 2.0 - 2.0, r.center().y), 18.0, 18.0)
+        };
+        door(ui, st, one, at, 11.0);
     }
     picked
+}
+
+/// El botón que lleva a la ventana de `one`, si hay a dónde ir.
+fn door(ui: &mut Ui, st: &mut AppState, one: &One, r: Rect, icon: f32) {
+    if !st.doors.lead_from(one.who, one.seat) {
+        return;
+    }
+    let id = wid_n("agent.door", key(one.spot()));
+    let clicked = ui.icon_button(id, r, Icon::Open, palette::TEXT_DIM, icon).clicked;
+    crate::tips::tip(ui, id, r, || t!("Ir a su ventana", "Go to its window").into());
+    if clicked {
+        st.cmd(Command::GoToAgent(one.who, one.seat));
+    }
 }
 
 /// Cuánto baja lo de las casillas: un poco si ninguna lleva barra debajo. Todas
@@ -344,6 +371,11 @@ fn tile(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, one: &One, r: Rect, dy: f
 /// Una fila, cuando son más: lo mismo, seguido.
 fn row(ui: &mut Ui, st: &AppState, au: &mut AgentsUi, one: &One, r: Rect, wall: i64) {
     let cy = r.center().y;
+    // El botón va al final de la fila; sin él, lo escrito llega hasta el borde.
+    let r = match st.doors.lead_from(one.who, one.seat) {
+        true => Rect::new(r.x, r.y, r.w - DOOR_W + 4.0, r.h),
+        false => r,
+    };
     face(ui, st, au, one, Point::new(r.x + 19.0, cy), 0.5);
     let right = match shown_context(st, one) {
         Some(share) => percent((share * 100.0).round() as u32),
@@ -448,7 +480,7 @@ enum Line {
     Off,
 }
 
-fn limit_name(l: &Limit) -> String {
+pub(crate) fn limit_name(l: &Limit) -> String {
     match l.minutes {
         300 => t!("5 horas", "5 hours").into(),
         10_080 => t!("Semana", "Week").into(),
@@ -458,7 +490,7 @@ fn limit_name(l: &Limit) -> String {
 }
 
 /// Cuándo vuelve a cero: la hora, o el día si falta más de uno.
-fn resets_text(st: &AppState, l: &Limit, wall: i64) -> String {
+pub(crate) fn resets_text(st: &AppState, l: &Limit, wall: i64) -> String {
     let left = l.resets_at - wall;
     let at = st.local.add_minutes((left + st.local.second as i64) / 60);
     if left < 86_400 {
@@ -548,6 +580,10 @@ fn detail(ui: &mut Ui, st: &mut AppState, au: &mut AgentsUi, area: Rect, one: &O
         let faint = TextStyle::new(10.5).color(palette::TEXT_FAINT).center();
         ui.c.text(&folder, line(60.0), &faint);
     }
+
+    // A la altura de la flecha, al otro lado de la mascota.
+    let at = Rect::new(area.x + LEFT_W - 14.0, area.y + 3.0, 24.0, 24.0);
+    door(ui, st, one, at, 13.0);
 
     // A la derecha, lo que lleva gastado.
     let right = Rect::new(area.x + LEFT_W + 14.0, area.y, area.w - LEFT_W - 14.0, area.h);

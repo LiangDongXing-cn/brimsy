@@ -11,6 +11,7 @@
 mod plog;
 mod activities;
 mod addon;
+mod agent_doors;
 mod agent_link;
 mod agent_peek;
 mod app;

@@ -748,6 +748,9 @@ pub struct AgentSettings {
     /// Que espera una respuesta.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub waits: bool,
+    /// Que su conversación o un límite de su plan está casi lleno.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub full: bool,
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub sound: bool,
     /// Lo que ya cuenta su mascota no sale otra vez como aviso de su app.
@@ -765,6 +768,7 @@ impl Default for AgentSettings {
             done: true,
             done_after_s: 30,
             waits: true,
+            full: true,
             sound: false,
             once: true,
             show: AgentShow::Glances,

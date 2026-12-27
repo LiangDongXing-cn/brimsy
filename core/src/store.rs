@@ -42,6 +42,9 @@ pub struct Store {
     pub todo: crate::todo::Todo,
     /// Lo que se ha dejado en el Shelf (D81).
     pub shelf: crate::shelf::Shelf,
+    /// De lo que se llena de los ayudantes de IA, lo que ya se dijo.
+    #[serde(deserialize_with = "crate::todo::lenient")]
+    pub nearly: crate::nearly::Told,
 }
 
 impl Default for Store {
@@ -53,6 +56,7 @@ impl Default for Store {
             water_reminded: None,
             todo: crate::todo::Todo::default(),
             shelf: crate::shelf::Shelf::default(),
+            nearly: crate::nearly::Told::default(),
         }
     }
 }

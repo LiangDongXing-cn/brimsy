@@ -197,6 +197,10 @@ pub enum AppEvent {
     },
     /// Lo que llevan gastado los ayudantes de IA.
     AgentUsage(Vec<(notchi_core::agent_hooks::Helper, notchi_core::usage::Usage)>),
+    /// Lo llena que quedó la conversación de uno al contestar, y sus límites.
+    AgentTurn(notchi_core::agent_hooks::Helper, notchi_core::usage::Usage),
+    /// Los ayudantes de IA que tienen su app abierta.
+    AgentApps(Vec<notchi_core::agent_hooks::Helper>),
     /// Cómo se llaman algunas de sus sesiones.
     SessionNames(Vec<(notchi_core::agent::Who, u64, String)>),
     /// Una ventana a pantalla completa cubre el monitor del notch (o dejó de).
