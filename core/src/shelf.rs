@@ -241,6 +241,21 @@ pub fn path_name(path: &str) -> String {
     }
 }
 
+/// Las que están en la misma carpeta que la primera, que va incluida: el
+/// Explorador solo marca cosas de una carpeta.
+pub fn beside_first(paths: &[String]) -> Vec<&str> {
+    let folder = |p: &str| {
+        let p = p.trim_end_matches(['\\', '/']).to_lowercase();
+        p.rfind(['\\', '/']).map(|at| p[..at].to_string())
+    };
+    let first = paths.first().and_then(|p| folder(p));
+    let mut kept = paths
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| *i == 0 || (first.is_some() && folder(p) == first));
+    kept.by_ref().map(|(_, p)| p.as_str()).collect()
+}
+
 /// Tamaño de archivo como lo enseña la tarjeta: "512 B", "180 KB" (hacia
 /// arriba), "3,2 MB", "120 MB", "1,4 GB" (coma decimal en español, punto en
 /// inglés; D111, D147).
@@ -454,6 +469,14 @@ mod tests {
         for (n, want) in cases {
             assert_eq!(fmt_size(n), want, "{n}");
         }
+    }
+
+    #[test]
+    fn only_what_is_next_to_the_first_is_shown_with_it() {
+        let all = paths(&["C:\\a\\x.txt", "C:\\b\\y.txt", "c:\\A\\z", "C:\\a\\in\\w.txt"]);
+        assert_eq!(beside_first(&all), ["C:\\a\\x.txt", "c:\\A\\z"]);
+        assert_eq!(beside_first(&paths(&["D:\\", "E:\\"])), ["D:\\"], "una unidad va sola");
+        assert!(beside_first(&[]).is_empty());
     }
 
     #[test]

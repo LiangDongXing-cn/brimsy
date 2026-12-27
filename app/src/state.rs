@@ -58,6 +58,8 @@ pub enum PeekKind {
     /// Una descarga terminó y está en el Estante (`kept`), con otras `more`:
     /// un clic lo abre.
     Download { name: String, more: usize, kept: bool },
+    /// El zip que se pidió en el Estante, con su nombre (vacío si no pudo ser).
+    Zip { name: String, end: crate::pages::shelf::ZipEnd },
     /// Un recorte de pantalla recién copiado (`AppState::snip`).
     Snip,
     /// Un ayudante de IA acabó, falló o espera una respuesta.

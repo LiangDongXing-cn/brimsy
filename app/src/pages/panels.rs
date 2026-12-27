@@ -104,6 +104,8 @@ pub struct PanelsUi {
     /// En Inicio: lo que se busca, y el programa al que llevaron las flechas.
     find: String,
     at: Option<usize>,
+    /// Hasta cuándo el resultado de una cuenta dice "Copiado".
+    copied_until: f64,
     /// El botón de apagado que espera su segundo clic, y hasta cuándo.
     pub armed: Option<(crate::pc::Act, f64)>,
 }

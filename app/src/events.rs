@@ -122,6 +122,8 @@ pub enum AppEvent {
         path: String,
         image: Option<Image>,
     },
+    /// El zip que se pidió en el Estante: su ruta, o que no pudo ser.
+    Zipped(Option<String>),
     /// Se copió una imagen y ya está guardada como PNG con ese nombre.
     ClipImage {
         w: u32,
@@ -178,6 +180,8 @@ pub enum AppEvent {
     },
     /// El brillo de la pantalla (0..=100).
     Brightness(u8),
+    /// Los ajustes en un archivo: cómo va, o lo que trae el elegido.
+    SettingsFile(crate::services::settings_file::News),
     /// Se pulsó o se soltó una tecla que aparta el notch.
     /// Los avisos que guarda Windows cambiaron.
     Notes(notchi_core::panels::Notes),

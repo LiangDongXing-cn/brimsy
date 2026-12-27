@@ -87,6 +87,12 @@ pub enum ShelfCmd {
     WantThumbs(Vec<String>),
     /// Sacar estas tarjetas arrastrando (un arrastre OLE modal, D85).
     DragOut(Vec<u64>),
+    /// Enseñarlas en el Explorador, marcadas en su carpeta.
+    ShowInFolder(Vec<u64>),
+    /// Copiar sus rutas, una por línea.
+    CopyPaths(Vec<u64>),
+    /// Hacer un zip con ellas, junto a la primera.
+    Zip(Vec<u64>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,6 +151,8 @@ pub enum Command {
     HiddenIcons,
     /// Un programa del panel de Inicio.
     Launch(String),
+    /// Copiar el resultado de la cuenta escrita en el buscador de Inicio.
+    CopyAnswer(String),
     ShutNotch,
     /// Los ajustes, en las novedades.
     OpenNews,

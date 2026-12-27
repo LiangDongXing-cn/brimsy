@@ -6,6 +6,7 @@ use crate::battery;
 use crate::commands::{Command, TodoCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
+use crate::pages::shelf::ZipEnd;
 use crate::state::{AppState, Did, HudKind, Mode, PeekKind, PowerState};
 use crate::ui::{wid, PillStyle, Ui};
 use crate::winfmt;
@@ -163,6 +164,14 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
                 t!("El estante está lleno", "The shelf is full").to_string()
             },
         ),
+        PeekKind::Zip { name, end } => match end {
+            ZipEnd::Ready => (name.clone(), t!("En el estante", "On the shelf").to_string()),
+            ZipEnd::Full => (name.clone(), end.words().to_string()),
+            ZipEnd::Failed => (
+                end.words().to_string(),
+                t!("Los archivos siguen como estaban", "Your files are untouched").to_string(),
+            ),
+        },
         PeekKind::Updated => (
             tf!("Brimsy es ahora la {}", "Brimsy is now {}", env!("CARGO_PKG_VERSION")),
             t!("Un clic y verá qué hay de nuevo", "Click to see what's new").to_string(),
@@ -291,6 +300,14 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
         PeekKind::Download { .. } => {
             title_w = 238.0;
             ui.c.icon(Icon::Tray, Rect::from_center(icon_c, 22.0, 22.0), Color::hex(0xFF9F0A));
+        }
+        PeekKind::Zip { end, .. } => {
+            title_w = 238.0;
+            let (icon, color) = match end {
+                ZipEnd::Failed => (Icon::Info, palette::RED),
+                _ => (Icon::Zip, Color::hex(0xFF9F0A)),
+            };
+            ui.c.icon(icon, Rect::from_center(icon_c, 22.0, 22.0), color);
         }
         PeekKind::Updated => {
             title_w = 238.0;
