@@ -36,6 +36,7 @@ pub mod lyrics_layout;
 pub mod lyrics_lookup;
 pub mod mascot;
 pub mod memo;
+pub mod microphone;
 pub mod moves;
 pub mod music_layout;
 pub mod night_light;
