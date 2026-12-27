@@ -326,12 +326,24 @@ fn bring(root: HWND) -> bool {
 /// Trae al frente la ventana en la que trabaja un ayudante: la que dijo él
 /// (`window_of_parents`) o, si ya no está, una de su app (`exe`, sin `.exe`).
 pub fn show_agent_window(window: i64, exe: Option<&str>) -> bool {
-    let told = HWND(window as *mut core::ffi::c_void);
-    if window != 0 && unsafe { IsWindow(told).as_bool() && IsWindowVisible(told).as_bool() } {
-        bring(told);
+    if still_there(window) {
+        bring(HWND(window as *mut core::ffi::c_void));
         return true;
     }
     exe.is_some_and(|exe| show_window(exe, ""))
+}
+
+/// Si la ventana que dijo un ayudante sigue abierta. No espera a su programa.
+pub fn still_there(window: i64) -> bool {
+    let told = HWND(window as *mut core::ffi::c_void);
+    window != 0 && unsafe { IsWindow(told).as_bool() && IsWindowVisible(told).as_bool() }
+}
+
+/// Cuáles de esos programas (`exe`, sin `.exe`) tienen una ventana que traer.
+/// Recorre el escritorio entero: fuera del hilo de la ventana.
+pub fn with_a_window(exes: &[&str]) -> Vec<bool> {
+    let infos: Vec<WindowInfo> = desktop_windows().into_iter().map(|w| w.info).collect();
+    exes.iter().map(|exe| pick_window(&infos, exe, "").is_some()).collect()
 }
 
 /// Más padres no tiene un programa lanzado desde una terminal o una app.

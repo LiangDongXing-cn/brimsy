@@ -51,8 +51,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         }
     };
     if let Some(s) = signal {
-        // Buscarla cuesta unos milisegundos: solo si puede haber un aviso.
-        let window = if s.act.may_tell() { crate::shell::window_of_parents() } else { 0 };
+        let window = if s.wants_window() { crate::shell::window_of_parents() } else { 0 };
         send(&Signal {
             at: started_ms(),
             window,

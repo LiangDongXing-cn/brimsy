@@ -313,6 +313,8 @@ pub struct AppState {
     /// Lo que llevan gastado los ayudantes de IA, de la última vez que se miró
     /// su página.
     pub usage: Vec<(notchi_core::agent_hooks::Helper, notchi_core::usage::Usage)>,
+    /// Desde cuáles se puede ir a su ventana.
+    pub doors: crate::agent_doors::Doors,
     /// El bloque y el porcentaje de la batería del dock de Rusty Files, como los
     /// tiene allí; `None` si no está en este PC.
     pub rusty_battery: Option<(bool, bool)>,
@@ -428,6 +430,7 @@ impl AppState {
             store_rev: 0,
             closed_text_w: 0.0,
             usage: Vec::new(),
+            doors: Default::default(),
             rusty_battery: None,
             now: 0.0,
             local: LocalDateTime::default(),

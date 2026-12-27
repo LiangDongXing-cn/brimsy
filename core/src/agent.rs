@@ -337,6 +337,13 @@ impl Signal {
         })
     }
 
+    /// Si vale la pena buscar en qué ventana trabaja, que cuesta unos
+    /// milisegundos: con lo que puede dar un aviso y al pedirle algo, que son
+    /// momentos raros. En cada herramienta, no.
+    pub fn wants_window(&self) -> bool {
+        self.asked || self.act.may_tell()
+    }
+
     pub fn encode(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
@@ -724,6 +731,17 @@ mod tests {
         // Un Brimsy más viejo no la manda.
         let old = r#"{"who":"Claude","session":1,"act":"Done"}"#;
         assert_eq!(Signal::decode(old.as_bytes()).unwrap().window, 0);
+    }
+
+    #[test]
+    fn the_window_is_looked_up_at_rare_moments_only() {
+        let wants = |json: &str| Signal::from_hook("claude", json.as_bytes()).unwrap().wants_window();
+        assert!(wants(r#"{"hook_event_name":"UserPromptSubmit"}"#));
+        assert!(wants(r#"{"hook_event_name":"Stop"}"#));
+        assert!(wants(r#"{"hook_event_name":"PermissionRequest"}"#));
+        assert!(!wants(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash"}"#));
+        assert!(!wants(r#"{"hook_event_name":"PostToolBatch"}"#));
+        assert!(!wants(r#"{"hook_event_name":"SessionEnd"}"#));
     }
 
     #[test]

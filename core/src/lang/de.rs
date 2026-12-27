@@ -780,6 +780,7 @@ pub static TABLE: &[Entry] = &[
     ("Cerca", "Close by", "Nah"),
     ("Lejos", "Far away", "Weit weg"),
     // La página Agentes, y sus ajustes
+    ("Ir a su ventana", "Go to its window", "Zum Fenster wechseln"),
     ("Inactivo", "Idle", "Untätig"),
     ("Lee", "Reading", "Liest"),
     ("Escribe", "Writing", "Schreibt"),

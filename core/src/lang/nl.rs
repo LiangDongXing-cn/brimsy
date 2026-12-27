@@ -778,6 +778,7 @@ pub static TABLE: &[Entry] = &[
     ("Cerca", "Close by", "Dichtbij"),
     ("Lejos", "Far away", "Ver weg"),
     // La página Agentes, y sus ajustes
+    ("Ir a su ventana", "Go to its window", "Naar het venster"),
     ("Inactivo", "Idle", "Rust"),
     ("Lee", "Reading", "Leest"),
     ("Escribe", "Writing", "Schrijft"),

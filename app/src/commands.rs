@@ -84,6 +84,8 @@ pub enum Command {
     OpenAgentSettings,
     /// Ir a la ventana del ayudante que dio el aviso que se ve.
     OpenAgent,
+    /// Ir a la ventana de un ayudante, o de una de sus sesiones.
+    GoToAgent(notchi_core::agent::Who, Option<u64>),
     /// La respuesta a "¿Iniciar Notchi con Windows?" (D148).
     AnswerAutostart(bool),
     /// La respuesta a "¿Conectar sus ayudantes de IA?".

@@ -532,6 +532,8 @@ pub struct App {
     /// Dónde estaba el puntero cuando terminó el último aviso: un
     /// `WM_MOUSEMOVE` en ese mismo punto no es un movimiento (D78).
     peek_end_at: Option<Point>,
+    /// La sesión de la mascota que se está pulsando: al soltar, a su ventana.
+    jump: Option<(Who, u64)>,
     /// La página Shelf se veía en el frame anterior (al pasar a verse se
     /// comprueban sus rutas, D84).
     shelf_visible: bool,
@@ -753,6 +755,7 @@ impl App {
             blur_on_release: false,
             peek_held: false,
             peek_end_at: None,
+            jump: None,
             shelf_visible: false,
             pending_deferred: Vec::new(),
             moved_watch: Vec::new(),
@@ -1296,6 +1299,13 @@ impl App {
                 unsafe { SetCapture(self.hwnd) };
                 if !self.expanded && self.peek.is_some() && self.input.pressed_id.is_some() {
                     // Un botón del aviso (Drink): lo atiende la interfaz al soltar.
+                } else if let Some(work) = self.worker_at(p) {
+                    // Trabaja para una sesión: al soltar se va a su ventana, y
+                    // mientras tanto el notch no se abre. La segunda pulsación
+                    // de un doble clic no vuelve a ir.
+                    self.hover.force_close();
+                    self.sync_hover_timer();
+                    self.jump = (!self.dbl_press).then_some(work);
                 } else if !self.expanded && self.peek.is_none() && self.pettable_at(p) {
                     // Una caricia. El saludo, si aún duraba, acaba en ella.
                     if self.st.mascot.take().is_some() {
@@ -1360,11 +1370,15 @@ impl App {
                     }
                 }
                 self.last_click = on;
+                let jump = self.jump.take();
                 if self.input.down {
                     self.input.released = self.input.pressed_id.map(|id| (id, p));
                 }
                 self.dbl_press = false;
                 self.release_mouse();
+                if let Some((who, session)) = jump.filter(|_| !self.expanded && self.hovering_inside(p)) {
+                    self.go_to_session(who, Some(session));
+                }
                 if !self.hovering_inside(p) {
                     self.input.mouse = None;
                     if self.hovering {
@@ -1378,6 +1392,7 @@ impl App {
                 if lp.0 != self.hwnd.0 as isize && (self.input.down || self.input.pressed_id.is_some()) {
                     self.input.down = false;
                     self.input.pressed_id = None;
+                    self.jump = None;
                     self.request_frame();
                 }
                 Some(LRESULT(0))
@@ -2096,6 +2111,12 @@ impl App {
             AppEvent::AgentUsage(found) => {
                 if self.st.usage != found {
                     self.st.usage = found;
+                    self.request_frame();
+                }
+            }
+            AppEvent::AgentApps(open) => {
+                if self.st.doors.apps != open {
+                    self.st.doors.apps = open;
                     self.request_frame();
                 }
             }
@@ -5375,6 +5396,45 @@ impl App {
         (slot > 0 || self.st.settings.own_mascot(who).is_some()).then_some(Guise { who, slot })
     }
 
+    /// El que va por delante de los demás, si el usuario eligió uno.
+    fn followed_first(&self) -> Option<Who> {
+        use notchi_core::settings::{AgentShow, Several};
+        match self.st.settings.agents.several {
+            _ if self.st.settings.agents.show != AgentShow::Always => None,
+            Several::First(h) => Some(Who::Built(h)),
+            Several::FirstOwn(key) => Some(Who::Own(key)),
+            _ => None,
+        }
+    }
+
+    /// La sesión para la que trabaja la mascota que está en `p`, si se sabe en
+    /// qué ventana. Donde un clic no la acaricia, tampoco lleva a ninguna parte.
+    fn worker_at(&self, p: Point) -> Option<(Who, u64)> {
+        if self.expanded || self.peek.is_some() || !self.pettable_at(p) {
+            return None;
+        }
+        let now = clock::mono();
+        let (session, who) = match self.st.visits.showing() {
+            Some(v) => {
+                let (session, who, _) = self.st.agents.leading(now, self.followed_first())?;
+                // Si ya se sigue a otro, la que se ve no es la suya.
+                let its_own = matches!(v.moment, Moment::Work(_)) && self.guise(session, who) == v.who;
+                (session, its_own.then(|| Who::of(who))?)
+            }
+            None => {
+                let session = self.st.crowd.worker(p.x - self.cx, now)?;
+                let (_, who, _) = self.st.agents.all(now).find(|(s, _, _)| *s == session)?;
+                (session, Who::of(who))
+            }
+        };
+        self.has_window(self.st.seats.window(session, who)).then_some((who, session))
+    }
+
+    /// Si esa ventana sigue ahí. Las de una prueba no son de verdad.
+    fn has_window(&self, window: i64) -> bool {
+        window != 0 && (self.simulate || crate::shell::still_there(window))
+    }
+
     /// De quién será la próxima visita, y si su mascota ya está a la vista.
     fn visits_by(&mut self, who: Option<Guise>) {
         self.st.visits.who = who;
@@ -5387,6 +5447,7 @@ impl App {
     fn play_along(&mut self) {
         use notchi_core::settings::{AgentShow, Several};
         let now = clock::mono();
+        let first = self.followed_first();
         let s = &self.st.settings;
         let show = if s.mascot { s.agents.show } else { AgentShow::Never };
         let stays = show == AgentShow::Always;
@@ -5399,11 +5460,6 @@ impl App {
         if stays && s.agents.several == Several::Together {
             return self.play_along_all(free, now);
         }
-        let first = match s.agents.several {
-            Several::First(h) if stays => Some(Who::Built(h)),
-            Several::FirstOwn(key) if stays => Some(Who::Own(key)),
-            _ => None,
-        };
         if self.st.crowd.release(now) {
             self.arm_visit();
         }
@@ -5520,11 +5576,9 @@ impl App {
     /// lista de Windows ya está visto.
     fn go_to_agent(&mut self) {
         let Some(PeekKind::Agent(n)) = self.peek.clone() else { return };
-        let exe = match n.from {
-            Who::Built(h) => Some(h.id()),
-            Who::Own(_) => None,
-        };
-        let shown = crate::shell::show_agent_window(n.window, exe);
+        // Un ayudante de antes no la dice en cada aviso, pero pudo decirla.
+        let known = if n.window != 0 { n.window } else { self.st.seats.window(n.session, n.from) };
+        let shown = self.show_agent_window(known, n.from);
         let at = self.hushed.iter().position(|(w, _, _)| *w == n.from);
         match at.map(|i| self.hushed.remove(i)) {
             Some((_, id, _)) if shown => services::note_open::seen(id),
@@ -5534,6 +5588,55 @@ impl App {
         }
         self.end_peek();
         self.collapse();
+    }
+
+    /// Trae al frente la ventana de un ayudante o, si no se sabe cuál es, la de su
+    /// app. En una prueba no se toca ninguna.
+    fn show_agent_window(&self, window: i64, who: Who) -> bool {
+        if self.simulate {
+            pinfo!("agents: a test, so its window stays where it is (known: {})", window != 0);
+            return window != 0;
+        }
+        let exe = match who {
+            Who::Built(h) => Some(h.id()),
+            Who::Own(_) => None,
+        };
+        crate::shell::show_agent_window(window, exe)
+    }
+
+    /// A la ventana de una sesión, sin aviso de por medio, y el notch se cierra. Si
+    /// la acaban de cerrar, se queda como está.
+    fn go_to_session(&mut self, who: Who, session: Option<u64>) {
+        let window = session.map_or(0, |s| self.st.seats.window(s, who));
+        if !self.show_agent_window(window, who) {
+            pinfo!("agents: no window to go to");
+            return self.look_at_doors();
+        }
+        self.collapse();
+        // Como tras un aviso: el puntero que se quedó encima no lo abre.
+        if self.hovering {
+            self.pointer_left();
+        }
+        self.peek_end_at = self.cursor_dip();
+    }
+
+    /// Mira desde qué sesiones se puede ir a su ventana, para la página Agentes.
+    /// Las apps abiertas, en otro hilo y menos veces.
+    fn look_at_doors(&mut self) {
+        let now = clock::mono();
+        let there: Vec<_> = self.st.seats.live(now).filter(|x| self.has_window(x.window)).collect();
+        let sessions = there.iter().map(|x| (x.who, x.session)).collect();
+        if self.st.doors.sessions != sessions {
+            self.st.doors.sessions = sessions;
+            self.request_frame();
+        }
+        let soon = self.st.doors.looked.is_some_and(|t| now - t < crate::agent_doors::APPS_S);
+        let links = self.st.settings.agent_links;
+        let who: Vec<_> = Helper::ALL.into_iter().filter(|h| links.get(*h)).collect();
+        if !soon && !self.simulate && !who.is_empty() {
+            self.st.doors.looked = Some(now);
+            crate::agent_doors::ask(who, self.sink.clone());
+        }
     }
 
     /// El aviso de un programa que esperaba, si sigue siendo noticia y nadie lo
@@ -5767,6 +5870,7 @@ impl App {
                 Command::SetAgentLink(h, on) => crate::agent_link::report(self.sink.clone(), Some((h, on))),
                 Command::WantUsage => {
                     use services::agent_usage::{ask, READABLE};
+                    self.look_at_doors();
                     let links = &self.st.settings.agent_links;
                     let who: Vec<_> = READABLE.into_iter().filter(|h| links.get(*h)).collect();
                     if !who.is_empty() {
@@ -5939,6 +6043,7 @@ impl App {
                     self.collapse();
                 }
                 Command::OpenAgent => self.go_to_agent(),
+                Command::GoToAgent(who, session) => self.go_to_session(who, session),
                 Command::PlanDay(day) => {
                     self.open_planner(None);
                     self.st.ui.planner.select(day);
