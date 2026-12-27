@@ -6318,6 +6318,12 @@ impl App {
                     crate::shell::open(&key);
                     self.collapse();
                 }
+                Command::CopyAnswer(text) => {
+                    if self.copy_text(&text) {
+                        self.st.ui.panels.answer_copied(clock::mono());
+                        self.request_frame();
+                    }
+                }
                 Command::ShutNotch => self.collapse(),
                 Command::InstallUpdate => {
                     self.update_from_notch = true;

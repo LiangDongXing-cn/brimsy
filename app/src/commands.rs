@@ -134,6 +134,8 @@ pub enum Command {
     HiddenIcons,
     /// Un programa del panel de Inicio.
     Launch(String),
+    /// Copiar el resultado de la cuenta escrita en el buscador de Inicio.
+    CopyAnswer(String),
     ShutNotch,
     /// Los ajustes, en las novedades.
     OpenNews,

@@ -70,6 +70,7 @@ pub static TABLE: &[Entry] = &[
     ("1 copiado", "1 copied", "1 kopiert"),
     ("copiados", "copied", "kopiert"),
     ("Copiado", "Copied", "Kopiert"),
+    ("Copiar", "Copy", "Kopieren"),
     ("Borrar todo", "Clear all", "Alle löschen"),
     ("¿Seguro?", "Sure?", "Sicher?"),
     ("Buscar en lo copiado", "Search what you copied", "Im Kopierten suchen"),

@@ -8,6 +8,7 @@ pub mod agent_hooks;
 pub mod agent_step;
 pub mod agent_yaml;
 pub mod alerts;
+pub mod calc;
 pub mod changelog;
 pub mod chime;
 pub mod clip_search;
