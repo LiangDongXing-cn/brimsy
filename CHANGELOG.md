@@ -2,7 +2,7 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## Unreleased
+## 0.9.0
 
 ### New
 - Any wireless device that connects says so on the notch, with its battery: mice, keyboards and controllers too, not only headphones. Click it for the Devices page. Those with a receiver of their own join in when *Read device battery* is on. Choose all, audio only or off in Settings → Notifications → *Devices*.
