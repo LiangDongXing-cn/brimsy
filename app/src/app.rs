@@ -1529,6 +1529,7 @@ impl App {
             }
             WM_ACTIVATE => {
                 if (wp.0 & 0xffff) as u32 == WA_INACTIVE && self.text_focus {
+                    let finding = self.input.focused.is_some_and(pages::clipboard::is_finding);
                     self.text_focus = false;
                     self.input.focused = None;
                     self.input.edit = None;
@@ -1536,6 +1537,10 @@ impl App {
                     // Inicio se abrió para escribir: otra ventana delante lo cierra.
                     if self.st.panel == Some(notchi_core::panels::Kind::Start) {
                         self.collapse();
+                    }
+                    // El teclado lo tenía abierto aunque el puntero ya no esté.
+                    if finding {
+                        self.let_go();
                     }
                     self.request_frame();
                 }
@@ -2622,6 +2627,7 @@ impl App {
         if self.st.panel.take().is_some() {
             self.panel_service = None;
             self.st.ui.panels.forget_secret();
+            self.st.ui.clipboard.start_over();
             self.blur_text();
             self.request_frame();
         }
@@ -2741,7 +2747,7 @@ impl App {
         // mostrado).
         self.dismiss_peek();
         self.dismiss_hud();
-        self.st.ui.clipboard.fold();
+        self.st.ui.clipboard.start_over();
         if !self.simulate {
             self.st.power.limited = services::power::limit() == Some(true);
         }
@@ -2970,6 +2976,10 @@ impl App {
             self.big_surface = true;
             pinfo!("planner: open");
         }
+        // Abierto con un atajo mientras se escribía en la página: ese campo ya
+        // no se ve, y Escape tiene que ser del planificador.
+        self.input.focused = None;
+        self.input.edit = None;
         self.focus_text();
         self.request_frame();
     }
@@ -4252,6 +4262,12 @@ impl App {
         self.close_planner(true);
         self.set_page(p);
         self.expand();
+        // Pedida con una tecla, como la tarea nueva: lo que se escriba ya busca.
+        if self.expanded && p == PageKind::Clipboard && pages::clipboard::can_find(&self.st) {
+            self.input.edit = None;
+            self.input.focused = Some(pages::clipboard::keys());
+            self.focus_text();
+        }
     }
 
     /// Fija el notch apartado, o lo suelta. No se guarda: al volver a arrancar
@@ -4601,6 +4617,17 @@ impl App {
         self.request_frame();
     }
 
+    /// Copia un texto; vuelve por WM_CLIPBOARDUPDATE y sube arriba en el
+    /// historial. Una copia de prueba no toca el portapapeles del usuario: solo
+    /// lo apunta.
+    fn copy_text(&mut self, text: &str) {
+        if self.simulate {
+            self.st.clips.add(text, clock::wall() as i64);
+        } else {
+            services::clipboard::set_text(self.hwnd, text);
+        }
+    }
+
     /// Un recorte quedó en Capturas; al Estante va ese archivo, que se queda.
     fn snip_kept(&mut self, path: Option<String>, shelf: bool) {
         use crate::snip_peek::Kept;
@@ -4699,8 +4726,7 @@ impl App {
             }
             ClipCmd::Copy(id) => {
                 if let Some(text) = clips.get(id).map(|c| c.text.clone()) {
-                    // Vuelve por WM_CLIPBOARDUPDATE y sube arriba sin repetirse.
-                    services::clipboard::set_text(self.hwnd, &text);
+                    self.copy_text(&text);
                     pinfo!("clipboard: copied again");
                 }
             }
@@ -5734,7 +5760,12 @@ impl App {
         self.left = None;
         if p != self.st.page {
             self.st.page = p;
-            self.st.ui.clipboard.fold();
+            match p {
+                PageKind::Clipboard => self.st.ui.clipboard.start_over(),
+                // La que se va aún se ve mientras sale: su búsqueda se queda
+                // hasta que se vuelva a ella.
+                _ => self.st.ui.clipboard.fold(),
+            }
             // Viaja con el siguiente guardado o al salir: cambiar de página
             // no reescribe data.json (O16).
             self.st.store.last_page = p.key().to_string();

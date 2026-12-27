@@ -68,6 +68,8 @@ pub static TABLE: &[Entry] = &[
     ("Copiado", "Copied", "Kopiert"),
     ("Borrar todo", "Clear all", "Alle löschen"),
     ("¿Seguro?", "Sure?", "Sicher?"),
+    ("Buscar en lo copiado", "Search what you copied", "Im Kopierten suchen"),
+    ("Nada encontrado", "Nothing found", "Nichts gefunden"),
     // pages/devices.rs
     ("visto hace un momento", "seen just now", "gerade gesehen"),
     ("visto hace {} min", "seen {} min ago", "vor {} Min. gesehen"),

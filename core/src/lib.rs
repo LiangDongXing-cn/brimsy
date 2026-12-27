@@ -9,6 +9,7 @@ pub mod agent_yaml;
 pub mod alerts;
 pub mod changelog;
 pub mod chime;
+pub mod clip_search;
 pub mod cliphist;
 pub mod cover;
 pub mod crowd;
