@@ -582,7 +582,7 @@ fn detail(ui: &mut Ui, st: &mut AppState, au: &mut AgentsUi, area: Rect, one: &O
     }
 
     // A la altura de la flecha, al otro lado de la mascota.
-    let at = Rect::new(area.x + LEFT_W - 14.0, area.y + 3.0, 24.0, 24.0);
+    let at = Rect::new(area.x + LEFT_W - 10.0, area.y + 3.0, 24.0, 24.0);
     door(ui, st, one, at, 13.0);
 
     // A la derecha, lo que lleva gastado.

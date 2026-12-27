@@ -7,6 +7,9 @@ What changed for the people who use Brimsy. The newest version is on top.
 ### New
 - Six new mascots in *Settings → Mascot*: Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Each has its own colours, or the one you give it, and does everything the others do.
 - With several sessions of the same AI helper, ten of them now get a figure of their own.
+- Go straight to the window an AI helper works in: a button on its card on the Agents page, or a click on the mascot while it works in the closed notch. Before, only a notice could take you there.
+- A notice when an AI helper is nearly full: once when a conversation passes 85%, and once when a limit of your plan passes 90%, with the time it resets. For Claude Code and Codex; for Claude Code's limits, turn on *Read its limits*. *Nearly full* in *Settings → AI helpers* turns it off.
+- Mute the microphone from any program: give it a key in *Settings → Shortcuts*, or click the orange dot that shows while a program uses it. A muted microphone in use shows crossed out, also when Windows or another program muted it.
 
 ## 0.9.3
 

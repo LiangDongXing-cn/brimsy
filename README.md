@@ -78,6 +78,8 @@ Connect a coding tool and a mascot shows what it is doing: thinking, reading, wr
 </tr>
 </table>
 
+Before one runs out of room, or into a limit of your plan, you hear it in time. A click on a working mascot takes you to its window.
+
 Want to know how far along they are? Turn on the **Agents page** in Settings → AI helpers.
 
 <table>
@@ -103,11 +105,11 @@ brimsy.exe --helper my-tool --event done
 The events are `working`, `reading`, `writing`, `running`, `searching`, `waiting`, `done`, `failed` and `stopped`. `--session` and `--folder` tell jobs apart.
 </details>
 
-## Four characters
+## Ten characters
 
 <p align="center"><img src=".github/readme/mascots-en.webp" width="100%" alt="Bolitas humming along, Michi the cat after a drink, Pixel the robot writing and Boo the ghost reading"></p>
 
-They take the clock's place while you are away, sway to your music, get nervous when the battery runs low and doze off when nothing happens. Pick one, give it a name and one of eight colours, and choose how lively it is. Each AI helper can have its own. You can also turn them off.
+They take the clock's place while you are away, sway to your music, get nervous when the battery runs low and doze off when nothing happens. Besides these four there are Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Pick one, give it a name and one of eight colours, and choose how lively it is. Each AI helper can have its own. You can also turn them off.
 
 ## Your taskbar, if you like
 
@@ -140,7 +142,7 @@ Seeing things twice? The notch can show the notifications of your apps, so they 
 - **Look.** Five styles, from solid black to liquid glass, several battery icons, and any size from 80 to 160 %.
 - **Place.** Any display, your own pages in your own order, and a closed notch that can shrink to a thin line.
 - **Sound.** Five sets of alert sounds, or none.
-- **Keys.** Shortcuts for every page, the timer, a drink, a new task and Do not disturb.
+- **Keys.** Shortcuts for every page, the timer, a drink, a new task, the microphone and Do not disturb.
 - **Out of the way.** Hold **Shift** near it, or the mouse's forward button on it, and click what is underneath. Or lock it aside with the mouse's back button or a shortcut: it then moves away by itself whenever the pointer comes close. It hides during full-screen games, videos and presentations, and never takes the keyboard on its own.
 - **Language.** English, Spanish, Dutch, German and French. It follows Windows until you pick one.
 
@@ -184,9 +186,9 @@ No account and no telemetry. Your settings and data stay in `%APPDATA%\Brimsy`.
 
 - **Clipboard.** Texts stay in memory; images wait in `%LOCALAPPDATA%\Brimsy\clips`. Both are gone when Brimsy closes, unless you turn on *Save clipboard history*.
 - **Keyboard.** It never records what you type. To show Caps Lock and the keyboard language it looks at each key and lets it through; with those two displays off, it doesn't look at the keyboard at all.
-- **Microphone and camera.** The dot only knows which program uses them, from Windows' own list. Brimsy never listens or looks.
+- **Microphone and camera.** The dot only knows which program uses them, from Windows' own list. Brimsy never listens or looks. Clicking the dot, or its key, mutes the microphone in Windows.
 - **Taskbar panels** show your networks, Windows' notifications and the events of the calendars Rusty Files keeps on this PC. They are read while a panel is open and not sent anywhere. With the row on, or with app notifications in the notch, Brimsy also keeps count of Windows' notifications while the notch is closed. When you click one, it reads from Windows' own list what that click should open, and keeps none of it. A Wi-Fi password you type goes to Windows and nowhere else.
-- **AI helpers.** Connecting one adds hooks to its own settings, and turning it off removes them. From what a hook hands over, only the kind of step and the folder's name are used. Brimsy also notes which window the helper runs in, so a click can take you there. Nothing is stored or sent anywhere. The Agents page is off until you turn it on. While it is open, Brimsy reads the token counts, the model, the time and the folder's name from the conversations Claude Code and Codex keep on your PC; what was written is not used, and nothing is sent. When several sessions share a folder, Brimsy also looks up what they are called there, to tell them apart on the page and in notices (*Session names*); it never keeps those names. *Read its limits* is a second switch, also off: while the page is open, Brimsy then runs Claude Code's own `/usage` command every five minutes. Claude Code asks Anthropic with its own sign-in, and Brimsy only reads the percentages and when they start again.
+- **AI helpers.** Connecting one adds hooks to its own settings, and turning it off removes them. From what a hook hands over, only the kind of step and the folder's name are used. Brimsy also notes which window the helper runs in, so a click can take you there. Nothing is sent anywhere. With *Nearly full* on, Brimsy also reads the token counts at the end of a conversation each time Claude Code or Codex finishes an answer, and remembers only that it has warned you. The Agents page is off until you turn it on. While it is open, Brimsy reads the token counts, the model, the time and the folder's name from the conversations Claude Code and Codex keep on your PC; what was written is not used, and nothing is sent. When several sessions share a folder, Brimsy also looks up what they are called there, to tell them apart on the page and in notices (*Session names*); it never keeps those names. *Read its limits* is a second switch, also off: while the page is open, Brimsy then runs Claude Code's own `/usage` command every five minutes. Claude Code asks Anthropic with its own sign-in, and Brimsy only reads the percentages and when they start again.
 - **Administrator rights** are never needed, except to change the 80 % charge limit of some Acer laptops. Windows asks you each time.
 - **Starting with Windows.** It asks once, on the notch. Nothing is set until you say yes.
 </details>

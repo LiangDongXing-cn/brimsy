@@ -78,6 +78,8 @@ Conecte una herramienta de programación y una mascota enseña qué hace: pensar
 </tr>
 </table>
 
+Antes de que uno se quede sin sitio, o llegue a un límite de su plan, se le avisa a tiempo. Un clic en una mascota que trabaja lleva a su ventana.
+
 ¿Quiere saber cuánto llevan? Encienda la **página Agentes** en Configuración → Ayudantes de IA.
 
 <table>
@@ -103,11 +105,11 @@ brimsy.exe --helper mi-tarea --event done
 Los eventos son `working`, `reading`, `writing`, `running`, `searching`, `waiting`, `done`, `failed` y `stopped`. Con `--session` y `--folder` se distinguen varios trabajos.
 </details>
 
-## Cuatro personajes
+## Diez personajes
 
 <p align="center"><img src=".github/readme/mascots-es.webp" width="100%" alt="Bolitas tararea, Michi la gata acaba de beber, Pixel el robot escribe y Buh el fantasma lee"></p>
 
-Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen nerviosos cuando queda poca batería y se duermen si no pasa nada. Elija uno, póngale nombre y uno de ocho colores, y decida lo animado que es. Cada ayudante de IA puede tener el suyo. También puede quitarlos.
+Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen nerviosos cuando queda poca batería y se duermen si no pasa nada. Además de estos cuatro están Kero la rana, Ollie el búho, Nimbi la nube, Púas el erizo, Pinza el cangrejo y Bibi la abeja. Elija uno, póngale nombre y uno de ocho colores, y decida lo animado que es. Cada ayudante de IA puede tener el suyo. También puede quitarlos.
 
 ## Su barra de tareas, si quiere
 
@@ -140,7 +142,7 @@ Detrás de la flecha hay más: botones rápidos para el modo oscuro, la luz noct
 - **Aspecto.** Cinco estilos, del negro liso al cristal líquido, varios iconos de batería y cualquier tamaño del 80 al 160 %.
 - **Sitio.** Cualquier pantalla, sus páginas en su orden, y un notch cerrado que puede quedarse en una raya.
 - **Sonido.** Cinco juegos de sonidos de aviso, o ninguno.
-- **Teclas.** Atajos para cada página, el temporizador, un trago, una tarea nueva y No molestar.
+- **Teclas.** Atajos para cada página, el temporizador, un trago, una tarea nueva, el micrófono y No molestar.
 - **No estorba.** Mantenga **Mayús** cerca, o el botón adelante del ratón encima, y pulse lo de debajo. O fíjelo apartado con el botón atrás del ratón o con un atajo: desde entonces se aparta solo cada vez que el puntero se acerca. Se esconde con juegos, vídeos y presentaciones a pantalla completa, y nunca coge el teclado por su cuenta.
 - **Idioma.** Español, inglés, neerlandés, alemán y francés. Sigue a Windows hasta que elija uno.
 
@@ -184,9 +186,9 @@ Sin cuenta y sin telemetría. Sus ajustes y datos se quedan en `%APPDATA%\Brimsy
 
 - **Portapapeles.** Los textos se quedan en memoria; las imágenes esperan en `%LOCALAPPDATA%\Brimsy\clips`. Unos y otras desaparecen al cerrar Brimsy, salvo que encienda *Guardar el historial del portapapeles*.
 - **Teclado.** Nunca guarda lo que escribe. Para enseñar Bloq Mayús y el idioma del teclado mira cada tecla y la deja pasar; con esos dos avisos apagados, no mira el teclado.
-- **Micrófono y cámara.** El punto solo sabe qué programa los usa, por la lista del propio Windows. Brimsy nunca escucha ni mira.
+- **Micrófono y cámara.** El punto solo sabe qué programa los usa, por la lista del propio Windows. Brimsy nunca escucha ni mira. Pulsar el punto, o su tecla, silencia el micrófono en Windows.
 - **Los paneles de la barra de tareas** enseñan sus redes, las notificaciones de Windows y los eventos de los calendarios que Rusty Files guarda en este PC. Se leen mientras un panel está abierto y no se envían a ningún sitio. Con la fila encendida, o con los avisos de los programas en el notch, Brimsy también lleva la cuenta de las notificaciones de Windows con el notch cerrado. Al pulsar una, lee en la lista del propio Windows qué hay que abrir, y no guarda nada de ello. La contraseña de una Wi-Fi que escriba va a Windows y a nadie más.
-- **Ayudantes de IA.** Conectar uno añade hooks a sus propios ajustes, y apagarlo los quita. De lo que entrega un hook solo se usan la clase de paso y el nombre de la carpeta. Brimsy apunta también en qué ventana trabaja el ayudante, para llevarle allí con un clic. Nada se guarda ni se envía a ningún sitio. La página Agentes está apagada hasta que la encienda. Mientras está abierta, Brimsy lee las cuentas de tokens, el modelo, la hora y el nombre de la carpeta en las conversaciones que Claude Code y Codex guardan en su PC; lo que se escribió no se usa, y nada se envía. Si varias sesiones comparten carpeta, Brimsy mira también cómo se llaman ahí, para distinguirlas en la página y en los avisos (*Nombres de las sesiones*); esos nombres no los guarda nunca. *Leer sus límites* es otro interruptor, también apagado: con la página abierta, Brimsy lanza cada cinco minutos la orden `/usage` del propio Claude Code. Es él quien pregunta a Anthropic, con su propia sesión, y Brimsy solo lee los porcentajes y cuándo vuelven a cero.
+- **Ayudantes de IA.** Conectar uno añade hooks a sus propios ajustes, y apagarlo los quita. De lo que entrega un hook solo se usan la clase de paso y el nombre de la carpeta. Brimsy apunta también en qué ventana trabaja el ayudante, para llevarle allí con un clic. Nada se envía a ningún sitio. Con *Avisar si está casi lleno* encendido, Brimsy lee también las cuentas de tokens del final de una conversación cada vez que Claude Code o Codex acaba una respuesta, y solo recuerda que ya ha avisado. La página Agentes está apagada hasta que la encienda. Mientras está abierta, Brimsy lee las cuentas de tokens, el modelo, la hora y el nombre de la carpeta en las conversaciones que Claude Code y Codex guardan en su PC; lo que se escribió no se usa, y nada se envía. Si varias sesiones comparten carpeta, Brimsy mira también cómo se llaman ahí, para distinguirlas en la página y en los avisos (*Nombres de las sesiones*); esos nombres no los guarda nunca. *Leer sus límites* es otro interruptor, también apagado: con la página abierta, Brimsy lanza cada cinco minutos la orden `/usage` del propio Claude Code. Es él quien pregunta a Anthropic, con su propia sesión, y Brimsy solo lee los porcentajes y cuándo vuelven a cero.
 - **Permisos de administrador.** Nunca hacen falta, salvo para cambiar el límite de carga del 80 % de algunos portátiles Acer. Windows se lo pregunta cada vez.
 - **Arrancar con Windows.** Lo pregunta una vez, en el notch. No se pone nada hasta que diga que sí.
 </details>
