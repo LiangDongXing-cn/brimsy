@@ -50,6 +50,7 @@ mod tray;
 mod ui;
 mod window;
 mod winfmt;
+mod work_line;
 
 use windows::core::w;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};

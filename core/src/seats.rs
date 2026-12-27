@@ -275,6 +275,8 @@ mod tests {
             at: 0,
             asked: false,
             window: 0,
+            progress: None,
+            detail: None,
         }
     }
 

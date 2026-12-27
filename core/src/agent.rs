@@ -26,6 +26,8 @@ const LATE_MAX: usize = 4;
 /// antes de esto (s) no lo vuelve a dar: un bucle no llena la pantalla de
 /// avisos ni de sonidos.
 const REPEAT_S: f64 = 5.0;
+/// Lo que se lee de `--detail`.
+const DETAIL_MAX: usize = 60;
 /// Con varios a la vez se sigue al último con el que habló el usuario, y a ese
 /// mientras no calle tanto; si no, la mascota saltaría de lo de uno a lo de
 /// otro. Pensar o ejecutar algo un rato no es callarse.
@@ -75,6 +77,12 @@ pub struct Signal {
     /// La ventana en la que trabaja (su app, su terminal); 0 si no se sabe.
     #[serde(default)]
     pub window: i64,
+    /// Por dónde va (0 a 100) y con qué está: solo lo dicen las herramientas del
+    /// usuario. `None`, no lo dice: sigue valiendo lo de antes.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub progress: Option<u8>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// De lo que cuenta un ayudante, lo único que se lee. Cada uno lo llama a su
@@ -304,6 +312,8 @@ impl Signal {
                 _ => false,
             },
             window: 0,
+            progress: None,
+            detail: None,
         })
     }
 
@@ -334,7 +344,31 @@ impl Signal {
             at: 0,
             asked: false,
             window: 0,
+            progress: None,
+            detail: None,
         })
+    }
+
+    /// Con `--progress` y `--detail`, tal como se escribieron. Lo que no es un
+    /// número no cuenta, y lo que se sale se queda en el borde.
+    pub fn with_progress(self, progress: Option<&str>, detail: Option<&str>) -> Signal {
+        let number = |p: &str| p.trim().trim_end_matches('%').parse::<f64>().ok().filter(|n| n.is_finite());
+        Signal {
+            progress: progress.and_then(number).map(|n| n.clamp(0.0, 100.0).round() as u8),
+            detail: detail.map(str::to_string),
+            ..self
+        }
+        .tidy()
+    }
+
+    /// Los de serie no dicen por dónde van; lo de los demás, acortado y limpio.
+    fn tidy(self) -> Signal {
+        let own = matches!(Who::of(&self.who), Who::Own(_));
+        Signal {
+            progress: self.progress.filter(|_| own).map(|p| p.min(100)),
+            detail: self.detail.as_deref().filter(|_| own).map(|d| clean(d, DETAIL_MAX)),
+            ..self
+        }
     }
 
     /// Si vale la pena buscar en qué ventana trabaja, que cuesta unos
@@ -353,7 +387,7 @@ impl Signal {
         let s: Signal = serde_json::from_slice(bytes).ok()?;
         let who = clean(&s.who, WHO_MAX);
         let folder = clean(&s.folder, FOLDER_MAX);
-        (!who.is_empty()).then_some(Signal { who, folder, ..s })
+        (!who.is_empty()).then(|| Signal { who, folder, ..s }.tidy())
     }
 }
 
@@ -392,6 +426,8 @@ pub struct Notice {
     pub window: i64,
     /// De qué sesión, para su figura y su nombre; 0, de ninguna.
     pub session: u64,
+    /// Lo que contó la herramienta al acabar o al fallar, si algo.
+    pub detail: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -439,6 +475,8 @@ struct Work {
     /// Lo que hizo justo antes, si aún se tiene que ver, y hasta cuándo.
     tail: Option<(Act, f64)>,
     at: u64,
+    progress: Option<u8>,
+    detail: String,
 }
 
 /// En qué está un ayudante, para su página.
@@ -478,6 +516,17 @@ impl Work {
         self.began = now;
     }
 
+    /// Por dónde dice `s` que va. Uno que salió antes que el último ya no cuenta.
+    fn note(&mut self, s: &Signal) {
+        if (1..SWAPPED_MS).contains(&self.at.saturating_sub(s.at)) && s.at > 0 {
+            return;
+        }
+        self.progress = s.progress.or(self.progress);
+        if let Some(d) = &s.detail {
+            self.detail.clone_from(d);
+        }
+    }
+
     fn shown(&self, now: f64) -> Act {
         self.tail.filter(|(_, until)| now < *until).map_or(self.act, |(act, _)| act)
     }
@@ -495,9 +544,19 @@ pub struct Agents {
     said: Vec<(u64, Discriminant<NoticeKind>, f64)>,
     /// Cuándo acabó cada uno por última vez, y en qué carpeta.
     ended: Vec<(Who, String, f64)>,
+    /// Cuándo salió (ms) el último "acabé" de cada sesión de una herramienta.
+    closed: Vec<(u64, u64)>,
 }
 
 impl Agents {
+    /// Un paso de una herramienta que salió antes que su "acabé" y llega después:
+    /// PowerShell no espera a que acabe una orden para lanzar la siguiente. Sin
+    /// esto, el trabajo parecería seguir en marcha.
+    pub fn stale(&self, s: &Signal) -> bool {
+        let before = |at: u64| s.at > 0 && (1..SWAPPED_MS).contains(&at.saturating_sub(s.at));
+        self.closed.iter().any(|(session, at)| *session == s.session && before(*at))
+    }
+
     /// Un paso de un ayudante, y lo que hay que decir de él, si algo.
     pub fn on(&mut self, s: &Signal, now: f64, cfg: &AgentSettings) -> Option<Notice> {
         self.works.retain(|w| now - w.last < LOST_S);
@@ -528,6 +587,13 @@ impl Agents {
                 self.ended.retain(|(w, _, _)| *w != who);
                 self.ended.truncate(SESSIONS);
                 self.ended.push((who, s.folder.clone(), now));
+                if matches!(who, Who::Own(_)) && s.at > 0 {
+                    self.closed.retain(|(session, _)| *session != s.session);
+                    if self.closed.len() == SESSIONS {
+                        self.closed.remove(0);
+                    }
+                    self.closed.push((s.session, s.at));
+                }
                 let took = at.map(|i| (now - self.works.remove(i).since) as u32);
                 match s.act {
                     Act::Done if took.is_some_and(|t| t < cfg.done_after_s) => return None,
@@ -542,6 +608,7 @@ impl Agents {
                         let w = &mut self.works[i];
                         let was = w.act;
                         w.turn(act, now);
+                        w.note(s);
                         if !s.folder.is_empty() {
                             w.folder.clone_from(&s.folder);
                         }
@@ -566,6 +633,8 @@ impl Agents {
                             last: now,
                             tail: None,
                             at: s.at,
+                            progress: s.progress,
+                            detail: s.detail.clone().unwrap_or_default(),
                         });
                         None
                     }
@@ -587,6 +656,11 @@ impl Agents {
             from,
             window: s.window,
             session: s.session,
+            detail: s
+                .detail
+                .clone()
+                .filter(|_| matches!(kind, NoticeKind::Done(_) | NoticeKind::Fail))
+                .unwrap_or_default(),
         })
     }
 
@@ -649,6 +723,13 @@ impl Agents {
         let live = self.works.iter().filter(|w| now - w.last < LOST_S);
         let mut mine = live.filter(|w| w.session == session && Who::of(&w.who) == who);
         mine.next().map(|w| (w.shown(now), w.since))
+    }
+
+    /// Por dónde va una sesión y con qué está, si lo dijo y sigue en ello.
+    pub fn progress(&self, session: u64, now: f64) -> (Option<u8>, &str) {
+        let mut live = self.works.iter().filter(|w| now - w.last < LOST_S);
+        let mine = live.find(|w| w.session == session);
+        mine.map_or((None, ""), |w| (w.progress, w.detail.as_str()))
     }
 
     /// Ahora no se podía enseñar: se guarda, uno por sesión. Que está casi llena
@@ -731,7 +812,145 @@ mod tests {
             at: 0,
             asked: false,
             window: 0,
+            progress: None,
+            detail: None,
         }
+    }
+
+    /// Un paso de una herramienta del usuario.
+    fn own(event: &str, progress: Option<&str>, detail: Option<&str>) -> Signal {
+        let s = Signal::from_event("backup", event, None, "").unwrap();
+        s.with_progress(progress, detail)
+    }
+
+    #[test]
+    fn progress_is_a_number_from_0_to_100() {
+        let read = |p| own("working", Some(p), None).progress;
+        for (p, is) in [
+            ("45", 45),
+            (" 45% ", 45),
+            ("45.6", 46),
+            ("0", 0),
+            ("-3", 0),
+            ("900", 100),
+            ("1e9", 100),
+        ] {
+            assert_eq!(read(p), Some(is), "{p}");
+        }
+        for p in ["", "half", "NaN", "inf", "4 5", "45 of 80"] {
+            assert_eq!(read(p), None, "{p}");
+        }
+        assert_eq!(own("working", None, None).progress, None);
+    }
+
+    #[test]
+    fn a_detail_is_short_and_shows_what_it_says() {
+        let read = |d: &str| own("working", None, Some(d)).detail.unwrap();
+        assert_eq!(read("  Copying\n photos\u{202e}\u{200b} "), "Copying photos");
+        assert_eq!(read(&"é".repeat(200)).chars().count(), DETAIL_MAX);
+        assert_eq!(read(""), "", "vacío, lo quita");
+    }
+
+    #[test]
+    fn only_your_own_tools_tell_how_far_they_are() {
+        let s = Signal::from_event("claude", "working", None, "").unwrap();
+        let s = s.with_progress(Some("45"), Some("x"));
+        assert_eq!((s.progress, s.detail), (None, None));
+        let sent = r#"{"who":"Codex","session":1,"act":"Run","progress":45,"detail":"x"}"#;
+        let s = Signal::decode(sent.as_bytes()).unwrap();
+        assert_eq!((s.progress, s.detail), (None, None));
+    }
+
+    #[test]
+    fn progress_travels_and_old_messages_still_read() {
+        let s = own("running", Some("45"), Some("Copying \"photos\""));
+        assert_eq!(Signal::decode(s.encode().as_bytes()), Some(s));
+        // Sin nada que decir, el recado es el de siempre.
+        assert!(!own("running", None, None).encode().contains("progress"));
+        let old = r#"{"who":"Backup","session":1,"act":"Run"}"#;
+        let old = Signal::decode(old.as_bytes()).unwrap();
+        assert_eq!((old.progress, old.detail), (None, None));
+        // Lo que no se entiende no se lleva el recado por delante.
+        let odd = r#"{"who":"Backup","session":1,"act":"Run","progress":-4,"detail":7}"#;
+        let odd = Signal::decode(odd.as_bytes()).unwrap();
+        assert_eq!((odd.progress, odd.detail.unwrap_or_default()), (None, String::new()));
+        let much = format!(
+            r#"{{"who":"Backup","session":1,"act":"Run","progress":200,"detail":"{}"}}"#,
+            "a".repeat(300)
+        );
+        let much = Signal::decode(much.as_bytes()).unwrap();
+        assert_eq!((much.progress, much.detail.unwrap().len()), (Some(100), DETAIL_MAX));
+    }
+
+    #[test]
+    fn the_longest_message_fits() {
+        // Comillas, que en el recado ocupan dos, y letras de cuatro bytes.
+        for c in ["\"", "\\", "\u{1f600}"] {
+            let s = Signal::from_event(&c.repeat(99), "searching", Some("x"), &c.repeat(99)).unwrap_or_else(|| own("done", None, None));
+            let s = Signal {
+                session: u64::MAX,
+                at: u64::MAX,
+                window: i64::MIN,
+                asked: false,
+                folder: c.repeat(FOLDER_MAX),
+                ..s.with_progress(Some("100"), Some(&c.repeat(99)))
+            };
+            assert!(s.encode().len() <= 1024, "{}", s.encode().len());
+        }
+    }
+
+    #[test]
+    fn progress_stays_until_the_job_ends() {
+        let cfg = AgentSettings::default();
+        let mut a = Agents::default();
+        let id = own("working", None, None).session;
+        a.on(&own("working", Some("40"), Some("Copying")), 0.0, &cfg);
+        assert_eq!(a.progress(id, 1.0), (Some(40), "Copying"));
+        // Un paso que no lo dice no lo borra; un detalle vacío, sí.
+        a.on(&own("running", None, None), 2.0, &cfg);
+        assert_eq!(a.progress(id, 3.0), (Some(40), "Copying"));
+        a.on(&own("running", Some("60"), Some("")), 4.0, &cfg);
+        assert_eq!(a.progress(id, 5.0), (Some(60), ""));
+        assert_eq!(a.progress(id, 4.0 + LOST_S), (None, ""));
+        for end in ["done", "failed", "stopped"] {
+            a.on(&own("working", Some("70"), Some("x")), 6.0, &cfg);
+            a.on(&own(end, None, None), 7.0, &cfg);
+            assert_eq!(a.progress(id, 7.0), (None, ""), "{end}");
+            a.on(&own("working", None, None), 8.0, &cfg);
+            assert_eq!(a.progress(id, 8.0), (None, ""), "la siguiente empieza sin nada");
+            a.on(&own("stopped", None, None), 9.0, &cfg);
+        }
+    }
+
+    #[test]
+    fn progress_that_arrives_late_does_not_go_back() {
+        let cfg = AgentSettings::default();
+        let mut a = Agents::default();
+        let at = |s: Signal, at| Signal { at, ..s };
+        a.on(&at(own("working", Some("40"), None), 100_000), 0.0, &cfg);
+        a.on(&at(own("working", Some("60"), None), 100_300), 0.3, &cfg);
+        let late = at(own("working", Some("50"), None), 100_200);
+        a.on(&late, 0.31, &cfg);
+        assert_eq!(a.progress(late.session, 1.0).0, Some(60));
+        // Ni uno que llega tras el final vuelve a poner el trabajo en marcha.
+        a.on(&at(own("done", None, None), 101_000), 1.0, &cfg);
+        assert!(a.stale(&at(own("working", Some("99"), None), 100_990)));
+        assert!(!a.stale(&at(own("working", Some("0"), None), 101_500)), "este es otro");
+        assert!(!a.stale(&own("done", None, None)), "sin hora no se sabe");
+    }
+
+    #[test]
+    fn the_end_says_what_the_tool_told() {
+        let cfg = AgentSettings::default();
+        let mut a = Agents::default();
+        a.on(&own("working", Some("40"), Some("Copying")), 0.0, &cfg);
+        let done = a.on(&own("done", None, Some("812 photos")), 60.0, &cfg).unwrap();
+        assert_eq!(done.detail, "812 photos");
+        a.on(&own("working", Some("40"), Some("Copying")), 100.0, &cfg);
+        let failed = a.on(&own("failed", None, None), 160.0, &cfg).unwrap();
+        assert_eq!(failed.detail, "", "lo de a medias no es cómo acabó");
+        let waits = a.on(&own("waiting", None, Some("x")), 200.0, &cfg).unwrap();
+        assert_eq!(waits.detail, "");
     }
 
     #[test]

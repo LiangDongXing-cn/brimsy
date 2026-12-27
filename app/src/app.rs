@@ -2183,6 +2183,7 @@ impl App {
                         from: (*h).into(),
                         window: 0,
                         session: 0,
+                        detail: String::new(),
                     }));
                 }
                 self.refresh_settings_window();
@@ -5551,6 +5552,10 @@ impl App {
         if tool.is_some_and(|c| !c.on) {
             return;
         }
+        // Ni un paso que llega después de su "acabé".
+        if self.st.agents.stale(s) {
+            return;
+        }
         let name = tool.map(|c| c.shown_name().to_string());
         let notice = self.st.agents.on(s, now, &self.st.settings.agents);
         self.st.seats.on(s, now);
@@ -5652,6 +5657,7 @@ impl App {
                 from: who,
                 window: self.st.seats.window(session, who),
                 session,
+                detail: String::new(),
             };
             if self.must_wait(Caller::Helpers) {
                 self.st.agents.later(n, turn, self.st.now);
@@ -5673,20 +5679,12 @@ impl App {
     /// Con qué cara sale una sesión del ayudante que se llama así, si no es la
     /// mascota de todo.
     fn guise(&self, session: u64, who: &str) -> Option<Guise> {
-        let who = Who::of(who);
-        let slot = self.st.slot_of(session, who);
-        (slot > 0 || self.st.settings.own_mascot(who).is_some()).then_some(Guise { who, slot })
+        self.st.guise(session, Who::of(who))
     }
 
     /// El que va por delante de los demás, si el usuario eligió uno.
     fn followed_first(&self) -> Option<Who> {
-        use notchi_core::settings::{AgentShow, Several};
-        match self.st.settings.agents.several {
-            _ if self.st.settings.agents.show != AgentShow::Always => None,
-            Several::First(h) => Some(Who::Built(h)),
-            Several::FirstOwn(key) => Some(Who::Own(key)),
-            _ => None,
-        }
+        self.st.followed_first()
     }
 
     /// La sesión para la que trabaja la mascota que está en `p`, si se sabe en
@@ -6548,6 +6546,7 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
                     }
                 }
             }
+            crate::work_line::draw(ui, st, body);
         }
         Mode::Planner => pages::planner::draw(ui, st, body),
         Mode::Panel(k) => {
