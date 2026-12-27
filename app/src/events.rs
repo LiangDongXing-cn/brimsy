@@ -159,6 +159,12 @@ pub enum AppEvent {
     },
     /// Quién usa ahora el micrófono y la cámara.
     InUse(notchi_core::panels::InUse),
+    /// Cómo está el micrófono; `asked` si contesta a quien lo acaba de callar
+    /// (o lo contrario).
+    Microphone {
+        state: notchi_core::microphone::State,
+        asked: bool,
+    },
     /// Acabó el cambio del límite de carga; `ok` también si no se dio permiso.
     ChargeLimit {
         ok: bool,

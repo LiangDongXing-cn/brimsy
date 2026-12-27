@@ -89,6 +89,17 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if let Some(p) = v.get("in_use") {
         return serde_json::from_value(p.clone()).ok().map(AppEvent::InUse);
     }
+    // {"mic":"muted"}, "live" o "none": lo que diría Windows del micrófono.
+    if let Some(m) = v.get("mic") {
+        use notchi_core::microphone::State;
+        let state = match m.as_str()? {
+            "live" => State::Live,
+            "muted" => State::Muted,
+            "none" => State::Missing,
+            _ => return None,
+        };
+        return Some(AppEvent::Microphone { state, asked: false });
+    }
     if let Some(k) = v.get("show_panel") {
         return serde_json::from_value(k.clone()).ok().map(AppEvent::SimPanel);
     }
@@ -224,6 +235,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::AsideButton(_) => "aside",
         AppEvent::AsideLock => "aside_lock",
         AppEvent::Brightness(_) => "brightness",
+        AppEvent::Microphone { .. } => "mic",
         AppEvent::Resumed => "resume",
         AppEvent::SimMove => "move",
         AppEvent::SimSnip(_) => "snip",
@@ -361,6 +373,18 @@ mod tests {
         assert!(matches!(none, AppEvent::Media(None)));
         assert_eq!(kind(&none), "media");
         assert!(parse(r#"{"media":{"artist":"sin título"}}"#).is_none());
+    }
+
+    #[test]
+    fn sim_parses_the_microphone() {
+        use notchi_core::microphone::State;
+        for (word, is) in [("live", State::Live), ("muted", State::Muted), ("none", State::Missing)] {
+            match parse(&format!(r#"{{"mic":"{word}"}}"#)) {
+                Some(AppEvent::Microphone { state, asked: false }) => assert_eq!(state, is),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(parse(r#"{"mic":true}"#).is_none());
     }
 
     #[test]

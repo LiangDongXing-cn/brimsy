@@ -72,6 +72,12 @@ pub(super) fn shortcuts(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setti
                 t!("Minimalista", "Minimal"),
                 Some(t!("Lo activa y lo desactiva", "Turns it on and off")),
             ),
+            (
+                Action::Mic,
+                Icon::MicOff,
+                t!("Silenciar micrófono", "Mute microphone"),
+                Some(t!("Lo desactiva y lo activa", "Turns it off and on")),
+            ),
             (Action::Drink, Icon::Drop, t!("Apuntar un vaso", "Log a drink"), None),
             (
                 Action::NewTask,
