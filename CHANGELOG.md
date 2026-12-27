@@ -7,6 +7,8 @@ What changed for the people who use Brimsy. The newest version is on top.
 ### Better
 - The Shelf works like Explorer: one click selects a file, a double click opens it. Ctrl adds or removes one, Shift takes a whole stretch, and a click next to the files lets go. *Open* and *Remove* appear at the top.
 - Files on the Shelf are tiles with room for their name, and say what kind of file they are. The border of a selected file is no longer cut off.
+- Copied images work the same way, and what you select is copied at once: one click copies an image, Ctrl or Shift copies several together, a double click opens it. Their pictures are larger and sharp, and stay in place while you click.
+- Scroll down on a notice, with the wheel or two fingers, and it makes way: the notch opens right away.
 
 ## 0.9.2
 

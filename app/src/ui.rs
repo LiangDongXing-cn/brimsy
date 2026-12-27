@@ -452,7 +452,12 @@ impl<'a, 'g> Ui<'a, 'g> {
 
     /// A clickable surface: `face` draws on it, told how lit it is (0 to 1).
     pub fn tile(&mut self, id: WidgetId, r: Rect, radius: f32, rest: Color, face: impl FnOnce(&mut Self, f32)) -> Resp {
-        let resp = self.button(id, r);
+        self.tile_in(id, r, r, radius, rest, face)
+    }
+
+    /// [`Ui::tile`] of which only `seen` shows and takes the pointer.
+    pub fn tile_in(&mut self, id: WidgetId, seen: Rect, r: Rect, radius: f32, rest: Color, face: impl FnOnce(&mut Self, f32)) -> Resp {
+        let resp = self.button(id, seen);
         let f = self.feel(id, &resp);
         self.pressed_in(r, f, |ui| {
             ui.c.fill_rrect(r, radius, f.mix(rest, palette::SURFACE_HOVER, palette::SURFACE_PRESSED));

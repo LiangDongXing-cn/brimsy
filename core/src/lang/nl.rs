@@ -355,8 +355,6 @@ pub static TABLE: &[Entry] = &[
     ("Texto", "Text", "Tekst"),
     ("Imágenes", "Images", "Afbeeldingen"),
     ("Las capturas y las imágenes copiadas salen aquí", "Screenshots and copied images appear here", "Schermafbeeldingen en gekopieerde afbeeldingen komen hier"),
-    ("Elegir varias", "Select several", "Meerdere kiezen"),
-    ("Copiar", "Copy", "Kopiëren"),
     ("Imagen", "Image", "Afbeelding"),
     ("Imágenes en el portapapeles", "Images in the clipboard", "Afbeeldingen in het klembord"),
     ("Las capturas y las imágenes copiadas, junto a los textos", "Screenshots and copied images, next to the texts", "Schermafbeeldingen en gekopieerde afbeeldingen, naast de teksten"),

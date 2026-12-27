@@ -74,6 +74,17 @@ impl Pull {
         Some((self.acc > 0.0) == pad.natural)
     }
 
+    /// Sobre un aviso: si con esto el gesto ya fue hacia abajo, con los dedos o
+    /// con la rueda. Una muesca de rueda basta.
+    pub fn opens(&mut self, delta: f32, pad: Touchpad, now: f64) -> bool {
+        if self.fingers {
+            return self.step(delta, false, pad, now) == Some(true);
+        }
+        let down = delta <= -NOTCHES && !self.spent;
+        self.spent |= down;
+        down
+    }
+
     fn after_a_pause(&mut self, now: f64) {
         if now - self.last_t > GAP_S {
             *self = Self::default();
@@ -108,6 +119,25 @@ mod tests {
         assert_eq!(pull(&mut p, 0.2, 100, false, PAD, 10.0), [true], "hacia abajo");
         assert_eq!(pull(&mut p, -0.2, 100, false, PAD, 12.0), [false], "hacia arriba");
         assert!(pull(&mut p, 0.1, 5, false, PAD, 14.0).is_empty(), "un roce no");
+    }
+
+    #[test]
+    fn down_on_a_notice_opens_once() {
+        let run = |delta: f32, n: usize, pad: Touchpad| {
+            let mut p = Pull::default();
+            let opened = (0..n).filter(|i| {
+                let t = 10.0 + *i as f64 * 0.01;
+                p.feel(delta, pad, t);
+                p.opens(delta, pad, t)
+            });
+            opened.count()
+        };
+        let other = Touchpad { natural: false, ..PAD };
+        assert_eq!(run(0.2, 30, PAD), 1, "los dedos, hacia abajo");
+        assert_eq!(run(-0.2, 30, PAD), 0, "hacia arriba no");
+        assert_eq!(run(-0.2, 30, other), 1);
+        assert_eq!(run(-1.0, 4, PAD), 1, "la rueda, hacia abajo");
+        assert_eq!(run(1.0, 4, PAD), 0);
     }
 
     #[test]

@@ -518,6 +518,10 @@ pub struct App {
     /// Dónde fue el último clic: un doble clic cuenta si el segundo cae en lo
     /// mismo, no en lo que apareció debajo al abrirse el notch.
     last_click: Option<crate::ui::WidgetId>,
+    /// La imagen que se acaba de copiar desde la página: cuando Windows la
+    /// anuncia no sube arriba, o las tarjetas cambiarían de sitio bajo el
+    /// puntero mientras se eligen.
+    own_copy: Option<u64>,
     /// Una pulsación fuera de un campo quitó el cursor: el teclado vuelve a
     /// la otra ventana al terminar el clic, no al pulsar (D79).
     blur_on_release: bool,
@@ -741,6 +745,7 @@ impl App {
             pomodoro_due: None,
             dbl_press: false,
             last_click: None,
+            own_copy: None,
             blur_on_release: false,
             peek_held: false,
             peek_end_at: None,
@@ -1398,6 +1403,16 @@ impl App {
                 let delta = ((wp.0 >> 16) & 0xffff) as u16 as i16 as f32 / WHEEL_DELTA as f32;
                 let now = clock::mono();
                 self.pull.feel(delta, self.st.touchpad, now);
+                if !self.expanded && self.peek.is_some() {
+                    // Hacia abajo sobre un aviso: se va y el notch se abre como
+                    // siempre. Lo que quede del gesto no cambia de página.
+                    if self.pull.opens(delta, self.st.touchpad, now) {
+                        self.dismiss_peek();
+                        self.come_back();
+                        self.page_switch_t = now;
+                    }
+                    return Some(LRESULT(0));
+                }
                 if self.swipe.step_vertical(delta, now) {
                     self.input.wheel += delta;
                     self.request_frame();
@@ -2674,6 +2689,7 @@ impl App {
         self.st.ui.devices.back();
         self.st.ui.agents.back();
         self.st.ui.shelf.selection.exit();
+        self.st.ui.clipboard.selection.exit();
         self.unfold();
     }
 
@@ -4438,7 +4454,12 @@ impl App {
         if !self.clip_listening || !self.st.settings.clip_images {
             return clip_images::delete(vec![name.to_string()]);
         }
+        let own = self.own_copy.take();
         let clips = &mut self.st.clips;
+        // Copiada desde la página: ya está, y se queda en su sitio.
+        if own.and_then(|id| clips.image(id)).is_some_and(|c| c.hash == hash) {
+            return clip_images::delete(vec![name.to_string()]);
+        }
         let mut gone: Vec<String> = clips.images.iter().map(|c| c.name.clone()).chain([name.to_string()]).collect();
         clips.add_image(w, h, hash, name, clock::wall() as i64);
         gone.retain(|n| !clips.images.iter().any(|c| c.name == *n));
@@ -4462,6 +4483,16 @@ impl App {
             ClipCmd::CopyImages(ids) => {
                 // La copia es del notch; vuelve por WM_CLIPBOARDUPDATE.
                 clip_images::copy(self.clip_names(&ids), SendHwnd::new(self.hwnd));
+                self.own_copy = match ids[..] {
+                    [id] => Some(id),
+                    _ => None,
+                };
+            }
+            ClipCmd::OpenImage(id) => {
+                if let Some(c) = clips.image(id) {
+                    shell::open(&clip_images::path_of(&c.name).to_string_lossy());
+                }
+                return;
             }
             ClipCmd::PinImage(id, on) => {
                 if !clips.set_image_pinned(id, on) {
@@ -4478,7 +4509,7 @@ impl App {
                 pinfo!("clipboard: images cleared");
             }
             ClipCmd::WantThumbs(names) => {
-                let px = (notchi_core::shelf_layout::THUMB * self.gfx.scale()).ceil() as u32;
+                let px = (pages::clipboard::PIC_MAX * self.gfx.scale()).ceil() as u32;
                 for n in names {
                     let path = clip_images::path_of(&n).to_string_lossy().into_owned();
                     if let std::collections::hash_map::Entry::Vacant(e) = self.st.shelf_thumbs.entry(path) {

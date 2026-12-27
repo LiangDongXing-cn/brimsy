@@ -176,6 +176,8 @@ pub enum ClipCmd {
     /// Las imágenes: volver a copiarlas (varias, como archivos), fijar,
     /// quitar, vaciar, pedir miniaturas y sacarlas arrastrando.
     CopyImages(Vec<u64>),
+    /// Abrirla con su programa.
+    OpenImage(u64),
     PinImage(u64, bool),
     RemoveImages(Vec<u64>),
     ClearImages,

@@ -1,7 +1,7 @@
 //! Página Portapapeles (spec `2026-12-21-rustyfiles-portapapeles-design.md`,
 //! 3; D142): lo último que se copió, los textos en una lista y las imágenes en
 //! una tira de tarjetas, con dos botones arriba para ir de una a otra. Un clic
-//! lo vuelve a copiar; la chincheta lo fija (y lo pone primero); la ✕ lo quita;
+//! lo vuelve a copiar (y elige la imagen; dos la abren); la chincheta lo fija (y lo pone primero); la ✕ lo quita;
 //! Vaciar (armado 3 s, como en el Shelf) quita lo no fijado. Las imágenes
 //! además se eligen de varias en varias y se sacan arrastrando.
 
@@ -16,6 +16,7 @@ use notchi_core::geom::{lerp, palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
 use notchi_core::row_scroll::RowScroll;
 use notchi_core::shelf::Selection;
+use notchi_core::shelf_layout::{card_rect, max_scroll, pitch, STRIP};
 use notchi_core::shuffle::Shuffle;
 
 // Textos de la interfaz.
@@ -31,12 +32,10 @@ const NO_IMAGES: Text = Text::new(
     "Las capturas y las imágenes copiadas salen aquí",
     "Screenshots and copied images appear here",
 );
-const SELECT: Text = Text::new("Elegir varias", "Select several");
 const SELECTED: Text = Text::new("elegidos", "selected");
 const SELECTED_ONE: Text = Text::new("elegido", "selected");
-const COPY: Text = Text::new("Copiar", "Copy");
+const OPEN: Text = Text::new("Abrir", "Open");
 const REMOVE: Text = Text::new("Quitar", "Remove");
-const DONE: Text = Text::new("Hecho", "Done");
 
 /// La fila de arriba y la lista, relativas al cuerpo (las del Shelf).
 const TOP_ROW: Rect = Rect::new(40.0, 36.0, 340.0, 18.0);
@@ -49,6 +48,8 @@ const EMPTY_ICON: f32 = 18.0;
 const TEXT_SIZE: f32 = 11.5;
 const AGE_SIZE: f32 = 9.5;
 const PILL_H: f32 = 20.0;
+/// Lo que ocupa a la izquierda lo que dice la fila de arriba.
+const SAY_W: f32 = 104.0;
 /// Cuánto dura Vaciar armado y cuánto se ve "Copiado".
 const CLEAR_ARM_S: f64 = 3.0;
 const COPIED_S: f64 = 1.5;
@@ -60,11 +61,14 @@ const TAB_SIZE: f32 = 10.5;
 const TAB_S: f64 = 0.2;
 /// Lo que se corre el contenido al cambiar de uno a otro.
 const TAB_SHIFT: f32 = 14.0;
-/// Las tarjetas: apaisadas, como casi todas las capturas.
-const CARD_W: f32 = 68.0;
-const THUMB_W: f32 = 62.0;
-const THUMB_H: f32 = 46.0;
-const THUMB_R: f32 = 7.0;
+/// La imagen llena el ancho de su tarjeta (las del Shelf), menos este borde.
+const PIC_IN: f32 = 4.0;
+const PIC_H: f32 = 47.0;
+const CARD_R: f32 = 10.0;
+const PIC_R: f32 = 7.0;
+const SELECT_S: f64 = 0.14;
+/// Lo que ocupa una imagen en la tarjeta más ancha: su miniatura cubre tanto.
+pub const PIC_MAX: f32 = 74.0;
 const MARK: f32 = 14.0;
 /// Lo que hay que mover una tarjeta pulsada para sacarla (como en el Shelf).
 const DRAG_START: f32 = 4.0;
@@ -198,7 +202,7 @@ fn clear_button(ui: &mut Ui, armed_until: &mut f64, right: &mut f32, row: Rect) 
 
 /// La fila de arriba a la izquierda, hasta los botones del centro.
 fn say(ui: &mut Ui, row: Rect, text: &str, color: Color) {
-    ui.c.text(text, Rect::new(row.x, row.y, 104.0, row.h), &TextStyle::new(TEXT_SIZE).color(color));
+    ui.c.text(text, Rect::new(row.x, row.y, SAY_W, row.h), &TextStyle::new(TEXT_SIZE).color(color));
 }
 
 /// La medida y cuándo se copió: "1920 × 1080 · 5 min".
@@ -209,7 +213,7 @@ fn image_label(c: &ClipImage, wall: i64) -> String {
 fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let (now, wall) = (ui.now, st.wall as i64);
     let row = Rect::new(body.x + TOP_ROW.x, body.y + TOP_ROW.y, TOP_ROW.w, TOP_ROW.h);
-    let strip = Rect::new(body.x + LIST.x, body.y + LIST.y, LIST.w, LIST.h);
+    let strip = Rect::new(body.x + STRIP.x, body.y + STRIP.y, STRIP.w, STRIP.h);
     let cu = &mut st.ui.clipboard;
     let order: Vec<u64> = st.clips.ordered_images().map(|c| c.id).collect();
     cu.selection.retain(&order);
@@ -220,16 +224,25 @@ fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
     let mut cmds = Vec::new();
 
-    let edges = even(order.len(), CARD_W);
-    let max = (edges[order.len()] - strip.w).max(0.0);
+    // Un clic al lado de las tarjetas (o en lo que dice la fila) las suelta.
+    let label = Rect::new(row.x, row.y, SAY_W, row.h);
+    for (i, r) in [strip, label].into_iter().enumerate() {
+        if ui.interact(wid_n("clip.empty", i as u64), r, CursorKind::Arrow).clicked {
+            cu.selection.exit();
+        }
+    }
+
+    let pitch = pitch(order.len());
+    let edges = even(order.len(), pitch);
+    let max = max_scroll(order.len());
     if max > 0.0 {
         let w = ui.wheel_in(strip);
         if w != 0.0 {
-            cu.scroll.wheel(w, CARD_W, max, now);
+            cu.scroll.wheel(w, pitch, max, now);
         }
     }
     let calm = ui.input.calm;
-    let gliding = cu.scroll.step(max, now, calm, |x| ((x / CARD_W).round() * CARD_W).min(max));
+    let gliding = cu.scroll.step(max, now, calm, |x| ((x / pitch).round() * pitch).min(max));
     cu.shuffle.place(&order, &edges, now);
     if gliding || (!calm && cu.shuffle.moving(now)) {
         ui.request_anim();
@@ -239,72 +252,70 @@ fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     let mut over = None;
     let mut want = Vec::new();
-    // Las marcas asoman un poco por arriba.
-    ui.c.clip(Rect::new(strip.x, strip.y - 6.0, strip.w, strip.h + 6.0));
+    ui.c.clip(strip);
     for (i, c) in st.clips.ordered_images().enumerate() {
         let (dx, fresh) = if calm { (0.0, 1.0) } else { cu.shuffle.at(i, now) };
-        let card = Rect::new(strip.x + edges[i] - scroll + dx, strip.y, CARD_W, strip.h);
+        let card = card_rect(body, i, order.len(), scroll).offset(dx, 0.0);
         let left = card.x.max(strip.x);
         let seen = Rect::new(left, card.y, (card.right().min(strip.right()) - left).max(0.0), card.h);
         if seen.w < 0.5 {
             continue;
         }
         let id = c.id;
-        let resp = ui.interact(wid_n("clip.card", id), seen, CursorKind::Hand);
-        let pic = Rect::new(card.center().x - THUMB_W / 2.0, card.y + 1.0, THUMB_W, THUMB_H);
-        // Las marcas de las esquinas: elegida, o fijar y quitar. Asoman un poco
-        // de la tarjeta, y sobre ellas el puntero sigue estando en ella.
-        let mark = |x: f32| Rect::from_center(Point::new(x, pic.y + 2.0), MARK, MARK);
-        let (pin_r, close_r) = (mark(pic.x + 4.0), mark(pic.right() - 4.0));
-        let on_mark = !cu.selection.on && (ui.hovered(pin_r) || ui.hovered(close_r));
-        let hovered = resp.hovered || on_mark;
-        let lit = ui.ease(wid_n("clip.card.lit", id), 0.0, if hovered { 1.0 } else { 0.0 }, 0.12);
+        let pic = Rect::new(card.x + PIC_IN, card.y + PIC_IN, card.w - 2.0 * PIC_IN, PIC_H);
+        // Las marcas de las esquinas, fijar y quitar: sobre ellas el puntero
+        // sigue estando en la tarjeta.
+        let mark = |x: f32| Rect::from_center(Point::new(x, pic.y + 9.0), MARK, MARK);
+        let (pin_r, close_r) = (mark(pic.x + 9.0), mark(pic.right() - 9.0));
+        let on_mark = ui.hovered(pin_r) || ui.hovered(close_r);
+        let path = crate::services::clip_images::path_of(&c.name).to_string_lossy().into_owned();
+        let thumb = st.shelf_thumbs.get(&path);
+        if thumb.is_none() {
+            want.push(c.name.clone());
+        }
+        let chosen = cu.selection.contains(id);
+        let to = if chosen { 1.0 } else { 0.0 };
+        let chosen_t = ui.ease(wid_n("clip.card.mark", id), 0.0, to, SELECT_S);
         let alpha = ui.c.alpha();
         ui.c.set_alpha(alpha * fresh);
-        ui.c.fill_rrect(card.inset(0.5, -1.0), 9.0, Color::white(0.07 * lit));
-        ui.c.fill_rrect(pic, THUMB_R, Color::white(0.10));
-        let path = crate::services::clip_images::path_of(&c.name).to_string_lossy().into_owned();
-        match st.shelf_thumbs.get(&path) {
-            Some(Some(img)) => ui.c.image(img, pic, THUMB_R),
-            Some(None) => {}
-            None => want.push(c.name.clone()),
-        }
-        // Una captura negra no se pierde en el notch.
-        ui.c.stroke_rrect(pic, THUMB_R, Color::white(0.12), 1.0);
-        let chosen = cu.selection.contains(id);
-        if chosen {
-            ui.c.stroke_rrect(pic.inset(-1.0, -1.0), THUMB_R + 1.0, ACCENT, 2.0);
-        }
-        let age = Rect::new(card.x, pic.bottom() + 3.0, card.w, 13.0);
-        ui.c.text(
-            &age_label(wall, c.at),
-            age,
-            &TextStyle::new(AGE_SIZE).color(palette::TEXT_FAINT).center(),
-        );
+        let card_id = wid_n("clip.card", id);
+        let resp = ui.tile_in(card_id, seen, card, CARD_R, palette::SURFACE, |ui, _| {
+            if chosen_t > 0.0 {
+                ui.c.fill_rrect(card, CARD_R, ACCENT.with_alpha(0.28 * chosen_t));
+            }
+            ui.c.fill_rrect(pic, PIC_R, Color::white(0.06));
+            if let Some(Some(img)) = thumb {
+                ui.c.image(img, pic, PIC_R);
+            }
+            // Una captura negra no se pierde en el notch.
+            ui.c.stroke_rrect(pic, PIC_R, Color::white(0.12), 1.0);
+            if chosen_t > 0.0 {
+                let edge = card.inset(0.75, 0.75);
+                ui.c.stroke_rrect(edge, CARD_R - 0.75, ACCENT.with_alpha(chosen_t), 1.5);
+            }
+            let age = Rect::new(card.x, pic.bottom() + 1.0, card.w, 13.0);
+            let style = TextStyle::new(AGE_SIZE).color(palette::TEXT_DIM).center();
+            ui.c.text(&age_label(wall, c.at), age, &style);
+        });
+        let hovered = resp.hovered || on_mark && seen.contains(ui.input.mouse.unwrap_or(Point::new(-1.0, -1.0)));
 
-        if cu.selection.on {
-            if chosen {
-                disc(ui, close_r, ACCENT, Icon::Check, palette::ON_ACCENT);
+        if c.pinned || hovered {
+            let b = ui.button(wid_n("clip.card.pin", id), pin_r);
+            let (icon, fill) = if c.pinned {
+                (Icon::PinFill, ACCENT)
+            } else {
+                (Icon::Pin, disc_fill(b.hovered))
+            };
+            disc(ui, pin_r, fill, icon, palette::TEXT);
+            if b.clicked {
+                cmds.push(ClipCmd::PinImage(id, !c.pinned));
             }
-        } else {
-            if c.pinned || hovered {
-                let b = ui.button(wid_n("clip.card.pin", id), pin_r);
-                let (icon, fill) = if c.pinned {
-                    (Icon::PinFill, ACCENT)
-                } else {
-                    (Icon::Pin, disc_fill(b.hovered))
-                };
-                disc(ui, pin_r, fill, icon, palette::TEXT);
-                if b.clicked {
-                    cmds.push(ClipCmd::PinImage(id, !c.pinned));
-                }
-            }
-            if hovered {
-                let b = ui.button(wid_n("clip.card.close", id), close_r);
-                disc(ui, close_r, disc_fill(b.hovered), Icon::Close, palette::TEXT);
-                if b.clicked {
-                    cmds.push(ClipCmd::RemoveImages(vec![id]));
-                }
+        }
+        if hovered {
+            let b = ui.button(wid_n("clip.card.close", id), close_r);
+            disc(ui, close_r, disc_fill(b.hovered), Icon::Close, palette::TEXT);
+            if b.clicked {
+                cmds.push(ClipCmd::RemoveImages(vec![id]));
             }
         }
         ui.c.set_alpha(alpha);
@@ -317,14 +328,19 @@ fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
                 false => vec![id],
             };
             cmds.push(ClipCmd::DragImages(ids));
-        } else if resp.clicked && !on_mark {
-            if ui.input.shift {
-                cu.selection.extend_to(id, &order);
-            } else if cu.selection.on || ui.input.ctrl {
-                cu.selection.toggle(id);
-            } else {
-                cmds.push(ClipCmd::CopyImages(vec![id]));
-                cu.copied_until = now + COPIED_S;
+        } else {
+            let (ctrl, shift) = (ui.input.ctrl, ui.input.shift);
+            if resp.clicked {
+                // Lo elegido se copia ya: es a lo que se viene aquí.
+                cu.selection.click(id, ctrl, shift, &order);
+                let ids = chosen_in(&cu.selection, &order);
+                if !ids.is_empty() {
+                    cmds.push(ClipCmd::CopyImages(ids));
+                    cu.copied_until = now + COPIED_S;
+                }
+            }
+            if ui.input.doubled == Some(card_id) && !ctrl && !shift {
+                cmds.push(ClipCmd::OpenImage(id));
             }
         }
     }
@@ -335,40 +351,31 @@ fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     // La fila de arriba.
     let mut right = row.right();
-    if cu.selection.on {
-        let w = ui.pill_width(&DONE, false, true);
-        let r = Rect::new(right - w, row.center().y - PILL_H / 2.0, w, PILL_H);
-        right = r.x - 2.0;
-        let done = ui.pill(wid("clip.done"), r, &DONE, None, PillStyle::Primary(ACCENT)).clicked;
-        let ids: Vec<u64> = order.iter().copied().filter(|i| cu.selection.contains(*i)).collect();
-        if !ids.is_empty() {
-            if tool(ui, "clip.sel.remove", &mut right, row, Icon::Trash, &REMOVE) {
-                cmds.push(ClipCmd::RemoveImages(ids.clone()));
-                cu.selection.exit();
-            }
-            if tool(ui, "clip.sel.copy", &mut right, row, Icon::Copy, &COPY) {
-                cmds.push(ClipCmd::CopyImages(ids));
-                cu.copied_until = now + COPIED_S;
-                cu.selection.exit();
-            }
-        }
-        if done {
+    let ids = chosen_in(&cu.selection, &order);
+    if !ids.is_empty() {
+        if tool(ui, "clip.sel.remove", &mut right, row, Icon::Trash, &REMOVE) {
+            cmds.push(ClipCmd::RemoveImages(ids.clone()));
             cu.selection.exit();
         }
-    } else {
-        if st.clips.images.iter().any(|c| !c.pinned) && clear_button(ui, &mut cu.clear_armed_until, &mut right, row) {
-            cu.scroll.back_up();
-            cmds.push(ClipCmd::ClearImages);
+        if let [id] = ids[..] {
+            if tool(ui, "clip.sel.open", &mut right, row, Icon::Open, &OPEN) {
+                cmds.push(ClipCmd::OpenImage(id));
+            }
         }
-        if tool(ui, "clip.select", &mut right, row, Icon::ListChecks, &SELECT) {
-            cu.selection.on = true;
-        }
+    } else if st.clips.images.iter().any(|c| !c.pinned) && clear_button(ui, &mut cu.clear_armed_until, &mut right, row) {
+        cu.scroll.back_up();
+        cmds.push(ClipCmd::ClearImages);
     }
+    // Con una elegida la fila habla de ella: es lo que se abre y se quita.
+    let sole = match ids[..] {
+        [id] => st.clips.image(id).map(|c| image_label(c, wall)),
+        _ => None,
+    };
     if now < cu.copied_until {
         say(ui, row, &COPIED, ACCENT);
-    } else if cu.selection.on {
-        say(ui, row, &selected_label(cu.selection.ids().len()), ACCENT);
-    } else if let Some(line) = over {
+    } else if ids.len() > 1 {
+        say(ui, row, &selected_label(ids.len()), ACCENT);
+    } else if let Some(line) = sole.or(over) {
         say(ui, row, &line, palette::TEXT);
     } else {
         say(ui, row, &count_label(order.len()), palette::TEXT_DIM);
@@ -385,6 +392,11 @@ fn disc(ui: &mut Ui, r: Rect, fill: Color, icon: Icon, ink: Color) {
 /// Opaco: debajo hay una imagen cualquiera.
 fn disc_fill(hovered: bool) -> Color {
     Color::hex(if hovered { 0x7A7A7E } else { 0x545458 })
+}
+
+/// Las elegidas, en el orden en que se ven.
+fn chosen_in(s: &Selection, order: &[u64]) -> Vec<u64> {
+    order.iter().copied().filter(|i| s.contains(*i)).collect()
 }
 
 fn selected_label(n: usize) -> String {
