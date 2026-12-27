@@ -41,6 +41,7 @@ fn told(n: &Notice, name: &str) -> (String, String) {
         from: n.from,
         window: n.window,
         session: n.session,
+        detail: n.detail.clone(),
     }))
 }
 
@@ -84,6 +85,7 @@ mod tests {
             from: Who::Built(Helper::Claude),
             window: 0,
             session: 0,
+            detail: String::new(),
         }
     }
 
@@ -103,6 +105,18 @@ mod tests {
             (title.as_str(), sub.as_str()),
             ("Claude is near its limit", "5 hours · resets 14:30")
         );
+    }
+
+    #[test]
+    fn what_the_tool_told_is_the_second_line() {
+        let with = |kind| Notice {
+            detail: "812 photos".into(),
+            ..notice("notes", kind)
+        };
+        for name in ["", "Clem"] {
+            assert_eq!(told(&with(NoticeKind::Done(Some(65))), name).1, "812 photos");
+            assert_eq!(told(&with(NoticeKind::Fail), name).1, "812 photos");
+        }
     }
 
     #[test]

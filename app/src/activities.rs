@@ -198,6 +198,9 @@ fn agent_text(n: &notchi_core::agent::Notice) -> (String, String) {
     use notchi_core::{t, tf};
     let who = &n.who;
     match n.kind {
+        // Lo que contó una herramienta del usuario dice más que dónde y cuánto.
+        NoticeKind::Done(_) if !n.detail.is_empty() => (tf!("{} ha terminado", "{} is done", who), n.detail.clone()),
+        NoticeKind::Fail if !n.detail.is_empty() => (tf!("{} se paró por un error", "{} stopped on an error", who), n.detail.clone()),
         NoticeKind::Done(took) => {
             let parts = [n.folder.clone(), took.map(took_text).unwrap_or_default()];
             let sub: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();

@@ -201,9 +201,10 @@ impl Crowd {
         self.more
     }
 
-    /// Las que se ven, y a cuánto del centro está cada una.
-    pub fn seats(&self, now: f64) -> impl Iterator<Item = (f32, Visit)> + '_ {
-        self.members.iter().filter_map(move |m| Some((m.x(now), m.visits.showing()?)))
+    /// Las que se ven: de qué sesión es cada una y a cuánto del centro está.
+    pub fn seats(&self, now: f64) -> impl Iterator<Item = (u64, f32, Visit)> + '_ {
+        let one = move |m: &Member| Some((m.session, m.x(now), m.visits.showing()?));
+        self.members.iter().filter_map(one)
     }
 
     /// Si alguna se está corriendo.
@@ -236,7 +237,7 @@ mod tests {
     const D: Doing = (4, None, Act::Web);
 
     fn seen(c: &Crowd, now: f64) -> Vec<(f32, Moment)> {
-        c.seats(now).map(|(x, v)| (x, v.moment)).collect()
+        c.seats(now).map(|(_, x, v)| (x, v.moment)).collect()
     }
 
     #[test]
@@ -246,6 +247,18 @@ mod tests {
         assert_eq!((c.width(), seen(&c, 1.0)), (ALONE_W, vec![(0.0, Moment::Work(Act::Read))]));
         assert!(!c.follow(&[A], true, false, 1.0));
         assert_eq!(c.next_change(), None);
+    }
+
+    #[test]
+    fn a_progress_line_fits_under_each() {
+        use crate::work_line::LINE_W;
+        let mut c = Crowd::default();
+        c.follow(&[A, B, C, D], true, false, 0.0);
+        let at: Vec<f32> = c.seats(9.0).map(|(_, x, _)| x).collect();
+        assert!(at.windows(2).all(|p| p[1] - p[0] >= LINE_W + 10.0));
+        // Sin llegar a las esquinas redondas.
+        assert!(at[0] - LINE_W / 2.0 >= 14.0 - c.width() / 2.0, "{at:?}");
+        assert!(at[2] + LINE_W / 2.0 <= c.width() / 2.0 - 10.0 - MORE_W);
     }
 
     #[test]

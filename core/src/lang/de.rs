@@ -780,7 +780,7 @@ pub static TABLE: &[Entry] = &[
     ("Con su respuesta lista para leer", "Its answer is ready to read", "Seine Antwort liegt bereit"),
     ("Lo que acaba antes no avisa", "Anything quicker stays silent", "Was schneller fertig ist, bleibt still"),
     ("Si espera un permiso o una respuesta", "When it waits for a permission or an answer", "Wenn er auf eine Erlaubnis oder Antwort wartet"),
-    ("En vez de done vale working, reading, writing, running, searching, waiting, failed o stopped. Con --session y --folder se distinguen varios trabajos. En cmd, sin el & del principio.", "Instead of done you can send working, reading, writing, running, searching, waiting, failed or stopped. Use --session and --folder to tell jobs apart. In cmd, drop the leading &.", "Statt done gehen auch working, reading, writing, running, searching, waiting, failed oder stopped. Mit --session und --folder unterscheiden Sie mehrere Aufgaben. In cmd ohne das & am Anfang."),
+    ("En vez de done vale working, reading, writing, running, searching, waiting, failed o stopped. Con --session y --folder se distinguen varios trabajos. Con --progress 45 y --detail \"Copiando\" se ve por dónde va. En cmd, sin el & del principio.", "Instead of done you can send working, reading, writing, running, searching, waiting, failed or stopped. Use --session and --folder to tell jobs apart. Add --progress 45 and --detail \"Copying\" to show how far it is. In cmd, drop the leading &.", "Statt done gehen auch working, reading, writing, running, searching, waiting, failed oder stopped. Mit --session und --folder unterscheiden Sie mehrere Aufgaben. Mit --progress 45 und --detail \"Kopieren\" sehen Sie, wie weit es ist. In cmd ohne das & am Anfang."),
     ("Póngale un nombre y Brimsy le da una orden. Láncela al final de su script, y el notch avisa de que ha acabado, con su propia mascota si quiere.", "Give it a name and Brimsy gives you a command. Run it at the end of your script, and the notch tells you it is done, with a mascot of its own if you like.", "Geben Sie einen Namen ein, und Brimsy gibt Ihnen einen Befehl. Führen Sie ihn am Ende Ihres Skripts aus, dann meldet der Notch, dass es fertig ist, auf Wunsch mit eigenem Maskottchen."),
     ("Un script o programa suyo", "A script or program of yours", "Ein eigenes Skript oder Programm"),
     ("Vuelve desde Configuración", "Bring it back in Settings", "Zurück in den Einstellungen"),
@@ -942,4 +942,5 @@ pub static TABLE: &[Entry] = &[
     ("Púas", "Spike", "Piks"),
     ("Pinza", "Pinchy", "Zwicki"),
     ("Bibi", "Bibi", "Bibi"),
+    ("Pasar a {}", "Switch to {}", "Zu {} wechseln"),
 ];

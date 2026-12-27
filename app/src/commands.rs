@@ -13,6 +13,8 @@ pub enum MediaCmd {
     Prev,
     /// Saltar a esta posición, en segundos.
     Seek(f64),
+    /// Que el notch enseñe el reproductor siguiente; a ellos no se les dice nada.
+    NextPlayer,
 }
 
 /// Órdenes al Pomodoro.

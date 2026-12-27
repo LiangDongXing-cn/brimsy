@@ -337,6 +337,8 @@ pub struct AppState {
     pub autostart: Option<bool>,
     /// La sesión multimedia activa, si hay.
     pub media: Option<MediaSession>,
+    /// Los reproductores que hay, si hay varios para elegir.
+    pub players: notchi_core::players::Players,
     pub lyrics: LyricsState,
     pub volume: VolumeState,
     /// Lo que cuenta el dock de Rusty Files para la fila de arriba.
@@ -395,6 +397,8 @@ pub struct AppState {
     pub snip: crate::snip_peek::Snip,
     /// Las de los ayudantes de IA que trabajan ahora, cuando salen todas.
     pub crowd: notchi_core::crowd::Crowd,
+    /// Por dónde van las herramientas del usuario, bajo sus mascotas.
+    pub work_lines: notchi_core::work_line::Lines,
     pub mascot_look: (f32, f32),
     /// La batería de los dispositivos, unidas sus fuentes.
     pub devices: notchi_core::devices::DeviceBook,
@@ -419,6 +423,24 @@ impl AppState {
     /// Lo mismo en el notch cerrado, que tiene su ajuste.
     pub fn closed_mic_dot(&self) -> Option<notchi_core::microphone::Dot> {
         self.mic_dot().filter(|_| self.settings.in_use_dot)
+    }
+
+    /// Con qué cara sale una sesión de `who`, si no es la mascota de todo.
+    pub fn guise(&self, session: u64, who: notchi_core::agent::Who) -> Option<notchi_core::seats::Guise> {
+        let slot = self.slot_of(session, who);
+        (slot > 0 || self.settings.own_mascot(who).is_some()).then_some(notchi_core::seats::Guise { who, slot })
+    }
+
+    /// El que va por delante de los demás, si el usuario eligió uno.
+    pub fn followed_first(&self) -> Option<notchi_core::agent::Who> {
+        use notchi_core::agent::Who;
+        use notchi_core::settings::{AgentShow, Several};
+        match self.settings.agents.several {
+            _ if self.settings.agents.show != AgentShow::Always => None,
+            Several::First(h) => Some(Who::Built(h)),
+            Several::FirstOwn(key) => Some(Who::Own(key)),
+            _ => None,
+        }
     }
 
     /// Qué figura le toca a una sesión, si cada una tiene la suya.
@@ -473,6 +495,7 @@ impl AppState {
             clocks: Default::default(),
             autostart: None,
             media: None,
+            players: Default::default(),
             lyrics: LyricsState::default(),
             volume: VolumeState::default(),
             dock_row: None,
@@ -500,6 +523,7 @@ impl AppState {
             light: Default::default(),
             snip: Default::default(),
             crowd: Default::default(),
+            work_lines: Default::default(),
             mascot_look: (0.0, 0.0),
             devices: Default::default(),
             low_battery: Default::default(),

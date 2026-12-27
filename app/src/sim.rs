@@ -49,6 +49,12 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if let Some(m) = v.get("media") {
         return if m.is_null() { Some(AppEvent::Media(None)) } else { media(m) };
     }
+    // {"players":{"names":["Spotify","Edge"],"shown":0}}: los que hay y cuál se ve.
+    if let Some(p) = v.get("players") {
+        let names = serde_json::from_value(p.get("names")?.clone()).ok()?;
+        let shown = p.get("shown").and_then(Value::as_u64).unwrap_or(0) as usize;
+        return Some(AppEvent::MediaPlayers(notchi_core::players::Players { names, shown }));
+    }
     if let Some(d) = v.get("device_gone") {
         return Some(AppEvent::DeviceGone {
             id: DeviceId(d.get("id")?.as_str()?.to_string()),
@@ -287,6 +293,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimSettings(_) => "settings",
         AppEvent::Device(_) => "device",
         AppEvent::Media(_) => "media",
+        AppEvent::MediaPlayers(_) => "players",
         AppEvent::AgentTurn(..) => "agent_full",
         AppEvent::DeviceGone { .. } => "device_gone",
         _ => "other",
@@ -416,6 +423,15 @@ mod tests {
         assert!(matches!(none, AppEvent::Media(None)));
         assert_eq!(kind(&none), "media");
         assert!(parse(r#"{"media":{"artist":"sin título"}}"#).is_none());
+    }
+
+    #[test]
+    fn sim_parses_the_players() {
+        match parse(r#"{"players":{"names":["Spotify","Edge"],"shown":1}}"#) {
+            Some(AppEvent::MediaPlayers(p)) => assert_eq!((p.names.len(), p.next()), (2, Some("Spotify"))),
+            other => panic!("{other:?}"),
+        }
+        assert!(parse(r#"{"players":{"names":"Spotify"}}"#).is_none());
     }
 
     #[test]

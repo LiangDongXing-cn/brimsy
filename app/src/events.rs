@@ -88,6 +88,8 @@ pub enum AppEvent {
     /// La sesión multimedia cambió (None: nada suena). Cada informe trae los
     /// metadatos completos; la carátula llega aparte.
     Media(Option<MediaSession>),
+    /// Los reproductores que hay y cuál se enseña.
+    MediaPlayers(notchi_core::players::Players),
     /// Solo cambió la posición o el estado de reproducción.
     MediaTimeline {
         track_key: String,

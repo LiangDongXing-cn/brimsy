@@ -1714,8 +1714,10 @@ impl App {
                 match std::str::from_utf8(bytes).ok().and_then(sim::parse) {
                     Some(ev) => {
                         pinfo!("sim: {}", sim::kind(&ev));
-                        if let (AppEvent::Media(_), Some(s)) = (&ev, self.services.as_mut()) {
-                            s.simulate_media();
+                        if let (AppEvent::Media(_) | AppEvent::MediaPlayers(_), Some(s)) = (&ev, self.services.as_mut()) {
+                            if s.simulate_media() {
+                                self.st.players = Default::default();
+                            }
                         }
                         self.on_event(ev);
                         self.request_frame();
@@ -2185,6 +2187,7 @@ impl App {
                         from: (*h).into(),
                         window: 0,
                         session: 0,
+                        detail: String::new(),
                     }));
                 }
                 self.refresh_settings_window();
@@ -2201,6 +2204,7 @@ impl App {
                     }
                 }
             }
+            AppEvent::MediaPlayers(p) => self.st.players = p,
             AppEvent::MediaTimeline { track_key, timeline } => {
                 let mut duration_arrived = false;
                 if let Some(m) = self.st.media.as_mut().filter(|m| m.track_key == track_key) {
@@ -5140,6 +5144,7 @@ impl App {
         // la sesión (si no, "sonando" impediría el reposo para siempre).
         if e.media_off {
             state::apply_media(&mut self.st, None);
+            self.st.players = Default::default();
         }
         self.set_pace();
         self.watch_row();
@@ -5580,6 +5585,10 @@ impl App {
         if tool.is_some_and(|c| !c.on) {
             return;
         }
+        // Ni un paso que llega después de su "acabé".
+        if self.st.agents.stale(s) {
+            return;
+        }
         let name = tool.map(|c| c.shown_name().to_string());
         let notice = self.st.agents.on(s, now, &self.st.settings.agents);
         self.st.seats.on(s, now);
@@ -5681,6 +5690,7 @@ impl App {
                 from: who,
                 window: self.st.seats.window(session, who),
                 session,
+                detail: String::new(),
             };
             if self.must_wait(Caller::Helpers) {
                 self.st.agents.later(n, turn, self.st.now);
@@ -5702,20 +5712,12 @@ impl App {
     /// Con qué cara sale una sesión del ayudante que se llama así, si no es la
     /// mascota de todo.
     fn guise(&self, session: u64, who: &str) -> Option<Guise> {
-        let who = Who::of(who);
-        let slot = self.st.slot_of(session, who);
-        (slot > 0 || self.st.settings.own_mascot(who).is_some()).then_some(Guise { who, slot })
+        self.st.guise(session, Who::of(who))
     }
 
     /// El que va por delante de los demás, si el usuario eligió uno.
     fn followed_first(&self) -> Option<Who> {
-        use notchi_core::settings::{AgentShow, Several};
-        match self.st.settings.agents.several {
-            _ if self.st.settings.agents.show != AgentShow::Always => None,
-            Several::First(h) => Some(Who::Built(h)),
-            Several::FirstOwn(key) => Some(Who::Own(key)),
-            _ => None,
-        }
+        self.st.followed_first()
     }
 
     /// La sesión para la que trabaja la mascota que está en `p`, si se sabe en
@@ -6629,6 +6631,7 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
                     }
                 }
             }
+            crate::work_line::draw(ui, st, body);
         }
         Mode::Planner => pages::planner::draw(ui, st, body),
         Mode::Panel(k) => {
