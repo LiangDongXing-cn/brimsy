@@ -9,6 +9,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Files on the Shelf are tiles with room for their name, and say what kind of file they are. The border of a selected file is no longer cut off.
 - Copied images work the same way, and what you select is copied at once: one click copies an image, Ctrl or Shift copies several together, a double click opens it. Their pictures are larger and sharp, and stay in place while you click.
 - Scroll down on a notice, with the wheel or two fingers, and it makes way: the notch opens right away.
+- Rest the pointer on a copied text that does not fit its line and the whole text appears below the list. Scroll a long one with the pointer on it; a click there copies it too.
 
 ## 0.9.2
 

@@ -76,6 +76,75 @@ const DRAG_START: f32 = 4.0;
 /// El azul de la página (el de su interruptor en Ajustes).
 pub const ACCENT: Color = Color::hex(0x0A84FF);
 
+/// El texto entero de una fila cortada, debajo de la lista: el notch se alarga
+/// lo que haga falta y las filas no se mueven de debajo del puntero.
+const FULL_GAP: f32 = 5.0;
+const FULL_PAD: (f32, f32) = (10.0, 7.0);
+const FULL_SIZE: f32 = 11.0;
+const FULL_SPACING: f32 = 1.35;
+/// Como mucho estas líneas a la vez; el resto, con la rueda sobre el texto.
+const FULL_LINES: f32 = 10.0;
+/// Lo que espera el puntero quieto en una fila para enseñarlo, y lo que tarda
+/// en cambiar de una a otra o en recogerse: por el camino se pasa por otras.
+const FULL_AFTER_S: f64 = 0.45;
+const FULL_NEXT_S: f64 = 0.3;
+const FULL_FADE_S: f64 = 0.16;
+
+/// Dónde está el puntero, para el texto entero.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum At {
+    /// Sobre una fila cortada.
+    Cut(u64),
+    /// Sobre el propio texto entero: se queda.
+    Full,
+    Away,
+}
+
+/// El texto entero a la vista.
+#[derive(Debug, Default)]
+struct Reader {
+    /// El de esta entrada.
+    open: Option<u64>,
+    /// El último que se vio: se funde mientras se recoge.
+    last: Option<u64>,
+    /// Hacia dónde va, y desde cuándo.
+    next: Option<(Option<u64>, f64)>,
+    /// Lo que alarga el notch.
+    tall: f32,
+    scroll: RowScroll,
+}
+
+impl Reader {
+    /// El puntero está en `at` en `now`. Devuelve si espera a que pase el rato.
+    fn step(&mut self, at: At, now: f64) -> bool {
+        let to = match at {
+            At::Cut(id) => Some(id),
+            At::Full => self.open,
+            At::Away => None,
+        };
+        if to == self.open {
+            self.next = None;
+            return false;
+        }
+        let since = match self.next {
+            Some((n, since)) if n == to => since,
+            _ => now,
+        };
+        let wait = if self.open.is_some() { FULL_NEXT_S } else { FULL_AFTER_S };
+        if now - since < wait {
+            self.next = Some((to, since));
+            return true;
+        }
+        self.next = None;
+        self.open = to;
+        self.last = to.or(self.last);
+        if to.is_some() {
+            self.scroll = RowScroll::default();
+        }
+        false
+    }
+}
+
 /// Estado transitorio de la página.
 #[derive(Debug, Default)]
 pub struct ClipUi {
@@ -89,6 +158,22 @@ pub struct ClipUi {
     pub clear_armed_until: f64,
     /// Hasta cuándo la fila de arriba dice "Copiado".
     pub copied_until: f64,
+    reader: Reader,
+}
+
+impl ClipUi {
+    /// Lo que la página pide de más a lo alto.
+    pub fn extra(&self) -> f32 {
+        match self.reader.open {
+            Some(_) if !self.images => self.reader.tall,
+            _ => 0.0,
+        }
+    }
+
+    /// Recoge el texto entero (al abrir el notch o cambiar de página).
+    pub fn fold(&mut self) {
+        self.reader = Reader::default();
+    }
 }
 
 /// Lo que dice la fila de arriba sin nada más que contar.
@@ -144,6 +229,7 @@ fn tabs(ui: &mut Ui, cu: &mut ClipUi, row: Rect) -> f32 {
             cu.images = i == 1;
             cu.clear_armed_until = 0.0;
             cu.selection.exit();
+            cu.fold();
         }
     }
     // El resalte va de uno a otro.
@@ -417,11 +503,13 @@ fn draw_texts(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let list = at(LIST);
     if n == 0 {
         cu.rows.reset();
+        cu.fold();
         return empty(ui, body, &EMPTY);
     }
 
     let edges = even(n, ROW_H);
     let view = cu.rows.begin(ui, list, ROW_H, &edges, |_| true);
+    let mut pointer = At::Away;
     for (i, clip) in st.clips.ordered().enumerate() {
         let Some(look) = view.row(i) else { continue };
         let (r, shown) = (look.r, look.shown);
@@ -450,6 +538,9 @@ fn draw_texts(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let text_r = Rect::new(text_x, r.y, (age_r.x - 6.0 - text_x).max(0.0), r.h);
         let style = TextStyle::new(TEXT_SIZE).color(palette::TEXT.mul_alpha(look.alpha));
         look.text(ui, text_r, |ui, r| ui.c.text(&clip.line, r, &style));
+        if ui.hovered(look.seen(r)) && ui.c.measure(&clip.line, &style, 10_000.0).0 > text_r.w + 0.5 {
+            pointer = At::Cut(id);
+        }
         ui.c.text(
             &age_label(wall, clip.at),
             age_r,
@@ -467,6 +558,10 @@ fn draw_texts(ui: &mut Ui, st: &mut AppState, body: Rect) {
         }
     }
     view.end(ui);
+    if let Some(id) = draw_full(ui, st, list, pointer) {
+        cmds.push(Command::Clip(ClipCmd::Copy(id)));
+        st.ui.clipboard.copied_until = now + COPIED_S;
+    }
 
     // La fila de arriba: el contador (o "Copiado") y Vaciar si hay sin fijar.
     let cu = &mut st.ui.clipboard;
@@ -485,9 +580,114 @@ fn draw_texts(ui: &mut Ui, st: &mut AppState, body: Rect) {
     st.cmds.extend(cmds);
 }
 
+/// El texto entero de la fila cortada en la que se para el puntero. Un clic en
+/// él también lo copia: devuelve cuál.
+fn draw_full(ui: &mut Ui, st: &mut AppState, list: Rect, pointer: At) -> Option<u64> {
+    let now = ui.now;
+    let reader = &mut st.ui.clipboard.reader;
+    // Lo que se quitó de la lista ya no se enseña.
+    reader.open = reader.open.filter(|id| st.clips.get(*id).is_some());
+    let box_h = (reader.tall - FULL_GAP).max(0.0);
+    let r = Rect::new(list.x, list.bottom() + FULL_GAP, list.w, box_h);
+    // Con el hueco que lo separa de la lista: por ahí se llega.
+    let zone = Rect::new(r.x, list.bottom(), r.w, box_h + FULL_GAP);
+    let at = if reader.open.is_some() && ui.hovered(zone) {
+        At::Full
+    } else {
+        pointer
+    };
+    let was = reader.open;
+    if reader.step(at, now) {
+        ui.request_live_fps(30.0);
+    }
+    if reader.open != was {
+        // El notch cambia de alto en el fotograma siguiente.
+        ui.request_anim();
+    }
+
+    let to = if reader.open.is_some() { 1.0 } else { 0.0 };
+    let on = ui.ease(wid("clip.full"), 0.0, to, FULL_FADE_S);
+    let clip = reader.last.filter(|_| on > 0.0 || to > 0.0).and_then(|id| st.clips.get(id))?;
+    let style = TextStyle::new(FULL_SIZE)
+        .line_spacing(FULL_SPACING)
+        .wrap()
+        .top()
+        .color(palette::TEXT);
+    let text = clip.text.trim_end();
+    let w = r.w - 2.0 * FULL_PAD.0;
+    let line = FULL_SIZE * FULL_SPACING;
+    let whole = ui.c.measure(text, &style, w).1;
+    let seen = whole.min(line * FULL_LINES);
+    if reader.open.is_some() {
+        reader.tall = (seen + 2.0 * FULL_PAD.1 + FULL_GAP).ceil();
+    }
+    let r = Rect::new(r.x, r.y, r.w, reader.tall - FULL_GAP);
+
+    let resp = ui.button(wid("clip.full.copy"), r);
+    let max = whole - seen;
+    if max > 0.5 {
+        let notches = ui.wheel_in(r);
+        if notches != 0.0 {
+            reader.scroll.wheel(notches, 3.0 * line, max, now);
+        }
+    }
+    if reader.scroll.step(max, now, ui.input.calm, |y| y) {
+        ui.request_anim();
+    }
+    let alpha = ui.c.alpha();
+    ui.c.set_alpha(alpha * on);
+    let lit = ui.ease(wid("clip.full.lit"), 0.0, if resp.hovered { 1.0 } else { 0.0 }, 0.12);
+    ui.c.fill_rrect(r, CARD_R, Color::white(0.08 + 0.03 * lit));
+    let inner = r.inset(FULL_PAD.0, FULL_PAD.1);
+    ui.c.clip(inner);
+    let scroll = reader.scroll.at();
+    ui.c.text(text, Rect::new(inner.x, inner.y - scroll, w, whole + line), &style);
+    ui.c.unclip();
+    if max > 0.5 {
+        // Por dónde va, en el borde.
+        let bar = (seen / whole * seen).max(12.0);
+        let y = inner.y + (seen - bar) * (scroll / max).clamp(0.0, 1.0);
+        ui.c.fill_rrect(Rect::new(r.right() - 5.0, y, 2.0, bar), 1.0, Color::white(0.28));
+    }
+    ui.c.set_alpha(alpha);
+    resp.clicked.then_some(clip.id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_whole_text_waits_for_the_pointer_to_rest() {
+        let mut r = Reader::default();
+        assert!(r.step(At::Cut(1), 10.0) && r.step(At::Cut(1), 10.4));
+        assert!(!r.step(At::Cut(1), 10.5));
+        assert_eq!(r.open, Some(1));
+        // De camino al texto se pasa por otra fila: no cambia.
+        r.step(At::Cut(2), 11.0);
+        r.step(At::Full, 11.1);
+        r.step(At::Cut(2), 11.35);
+        assert_eq!(r.open, Some(1));
+        r.step(At::Cut(2), 11.7);
+        assert_eq!(r.open, Some(2));
+        r.step(At::Away, 12.0);
+        r.step(At::Away, 12.4);
+        assert_eq!((r.open, r.last), (None, Some(2)), "se funde mientras se recoge");
+    }
+
+    #[test]
+    fn only_the_texts_make_the_notch_taller() {
+        let mut cu = ClipUi::default();
+        cu.reader.tall = 60.0;
+        assert_eq!(cu.extra(), 0.0);
+        cu.reader.open = Some(1);
+        assert_eq!(cu.extra(), 60.0);
+        cu.images = true;
+        assert_eq!(cu.extra(), 0.0);
+        cu.images = false;
+        cu.fold();
+        assert_eq!(cu.extra(), 0.0);
+    }
 
     #[test]
     fn the_count_is_singular_for_one() {

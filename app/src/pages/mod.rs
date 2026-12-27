@@ -137,6 +137,14 @@ pub const LYRICS_W: f32 = 520.0;
 pub const PLANNER_W: f32 = 760.0;
 pub const PLANNER_H: f32 = 460.0;
 
+/// Lo que la página `p` alarga el notch ahora mismo.
+pub fn extra(p: PageKind, st: &AppState) -> f32 {
+    match p {
+        PageKind::Clipboard => st.ui.clipboard.extra(),
+        _ => 0.0,
+    }
+}
+
 /// Alto del contenido bajo la cabecera.
 #[allow(dead_code)] // usado por planes posteriores
 pub fn height(_kind: PageKind, _st: &AppState) -> f32 {

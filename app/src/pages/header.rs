@@ -21,6 +21,8 @@ const TOP_Y: f32 = 18.0;
 /// Fila de puntos: centro vertical y centro horizontal (en dp desde el cuerpo).
 const DOTS_Y: f32 = 133.0;
 const DOTS_X: f32 = 210.0;
+/// Lo que tardan los puntos en bajar con el borde.
+const LOW_S: f64 = 0.24;
 /// Punto inactivo, activo y hueco entre puntos.
 const DOT: f32 = 3.6;
 const DOT_ACTIVE: f32 = 15.0;
@@ -398,7 +400,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
     // Dan la vuelta, como el deslizamiento: tras la última va la primera.
     let calm = ui.input.calm;
     if pages.len() > 1 {
-        let [left, right] = arrow_rects(body);
+        // Donde siempre, también en una página que se alarga.
+        let [left, right] = arrow_rects(Rect::new(body.x, body.y, body.w, body.h - super::extra(page, st)));
         let waves = &mut st.ui.header.arrows;
         if arrow(ui, "hdr.prev", left, left.center(), Icon::ChevronLeft, &mut waves[0]) {
             st.cmd(Command::SetPage(page.prev_on(&toggles)));
@@ -408,6 +411,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
     }
 
     // --- puntos y barra de iconos
+    // En una página más alta de lo normal, siguen al borde de abajo.
+    let low = ui.ease(wid("hdr.low"), 0.0, super::extra(page, st), LOW_S);
+    let body = body.offset(0.0, low);
     let h = &mut st.ui.header;
     let hover_zone = dots_hover_zone(body, pages.len());
     let hovered = ui.hovered(hover_zone);

@@ -2709,6 +2709,7 @@ impl App {
         // mostrado).
         self.dismiss_peek();
         self.dismiss_hud();
+        self.st.ui.clipboard.fold();
         if !self.simulate {
             self.st.power.limited = services::power::limit() == Some(true);
         }
@@ -3126,6 +3127,10 @@ impl App {
         self.st.wall = clock::wall();
     }
 
+    fn taller_page(&self) -> bool {
+        self.expanded && pages::extra(self.st.page, &self.st) > 0.0
+    }
+
     /// Dibuja y muestra un frame. `tick` es el vblank que lo disparó.
     fn frame(&mut self, tick: Option<FrameTick>) {
         let rendered_at = clock::mono();
@@ -3135,6 +3140,9 @@ impl App {
             self.refresh_shelf();
         }
         self.shelf_visible = shelf_visible;
+        // Una página que pide más alto necesita la ventana grande.
+        let taller = self.taller_page();
+        self.big_surface |= taller;
         // La ventana crece o encoge justo antes de un frame entero, nunca
         // entre dos (D62).
         self.layout_surface();
@@ -3585,7 +3593,12 @@ impl App {
         }
         // Cerrado el planificador y asentado el contorno, la ventana vuelve a
         // su tamaño de siempre en el frame siguiente (D62).
-        if self.big_surface && !keep_big_surface(self.planner_open || self.st.panel.is_some(), self.island.settled()) {
+        if self.big_surface
+            && !keep_big_surface(
+                self.planner_open || self.st.panel.is_some() || self.taller_page(),
+                self.island.settled(),
+            )
+        {
             self.big_surface = false;
             self.st.panels.forget_texts();
             self.request_frame();
@@ -5531,6 +5544,7 @@ impl App {
         self.left = None;
         if p != self.st.page {
             self.st.page = p;
+            self.st.ui.clipboard.fold();
             // Viaja con el siguiente guardado o al salir: cambiar de página
             // no reescribe data.json (O16).
             self.st.store.last_page = p.key().to_string();
@@ -5848,7 +5862,11 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
                 Geom::new(w, 30.0, 14.0)
             }
         }
-        Mode::Open(_) => Geom::new(st.settings.notch_width.dp(), pages::PAGE_H, 32.0),
+        Mode::Open(p) => Geom::new(
+            st.settings.notch_width.dp(),
+            (pages::PAGE_H + pages::extra(*p, st)).min(st.planner_size.1.max(pages::PAGE_H)),
+            32.0,
+        ),
         Mode::Lyrics => Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0),
         Mode::Peek(_) => Geom::new(310.0, 60.0, 19.0),
         Mode::Hud(_) => Geom::new(220.0, 36.0, 16.0),
