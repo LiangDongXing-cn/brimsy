@@ -1,11 +1,13 @@
-//! El aviso de un recorte de pantalla, sobre el cuerpo de 310×60: la mascota
+//! El aviso de un recorte de pantalla, sobre un cuerpo de `W`×60: la mascota
 //! le hace la foto (`notchi_core::snapshot`) y al lado quedan su tamaño y qué
-//! hacer con ella. Un clic fuera de los botones abre las imágenes copiadas.
+//! hacer con ella, también copiar el texto que se lea en ella. Un clic fuera
+//! de los botones abre las imágenes copiadas.
 
 use crate::clock;
 use crate::commands::{Command, SnipCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
+use crate::image_text::{self, Reading};
 use crate::state::AppState;
 use crate::ui::{wid, Ui};
 use notchi_core::cliphist::ClipImage;
@@ -14,6 +16,8 @@ use notchi_core::snapshot::{photo_width, scene, Scene};
 use notchi_core::t;
 use windows::Foundation::Numerics::Matrix3x2;
 
+/// Un botón más ancho que los demás avisos: caben cuatro y lo que dicen.
+pub const W: f32 = 342.0;
 /// La foto en su sitio: dónde empieza y su alto.
 const PHOTO_X: f32 = 14.0;
 const PHOTO_H: f32 = 42.0;
@@ -54,6 +58,10 @@ pub struct Snip {
     pub ready: Option<f64>,
     pub saved: Kept,
     pub shelved: Kept,
+    /// En qué quedó copiar su texto.
+    pub read: Option<Reading>,
+    /// Fue lo último que se pidió: el título habla de ello.
+    pub read_last: bool,
 }
 
 impl Snip {
@@ -184,7 +192,7 @@ fn draw_words(ui: &mut Ui, st: &mut AppState, body: Rect, clip: &ClipImage) {
         _ => (icon, palette::TEXT),
     };
     // Guardado, dice en qué carpeta.
-    let mut say = (snip.saved == Kept::Done).then(|| t!("Capturas", "Screenshots"));
+    let mut say = (snip.saved == Kept::Done && !snip.read_last).then(|| t!("Capturas", "Screenshots"));
     let mut i = 0;
     if st.settings.pages.shelf {
         let (icon, color) = done(snip.shelved, Icon::Tray);
@@ -205,7 +213,8 @@ fn draw_words(ui: &mut Ui, st: &mut AppState, body: Rect, clip: &ClipImage) {
     if b.clicked && matches!(snip.saved, Kept::No | Kept::Failed) {
         st.cmd(Command::Snip(SnipCmd::Save));
     }
-    let edit = slot(i + 1);
+    i += 1;
+    let edit = slot(i);
     let b = ui.icon_button(wid("snip.edit"), edit, Icon::Pencil, palette::TEXT, 16.0);
     if b.hovered {
         say = Some(t!("Editar", "Edit"));
@@ -213,14 +222,34 @@ fn draw_words(ui: &mut Ui, st: &mut AppState, body: Rect, clip: &ClipImage) {
     if b.clicked {
         st.cmd(Command::Snip(SnipCmd::Edit));
     }
+    // El último, a la izquierda: los demás se quedan donde estaban.
+    let read = slot(i + 1);
+    let (icon, color) = image_text::face(snip.read, palette::TEXT);
+    let b = ui.icon_button(wid("snip.read"), read, icon, color, 16.0);
+    if snip.read == Some(Reading::Busy) {
+        say = Some(Reading::Busy.words());
+    } else {
+        if b.hovered && snip.read.is_none() {
+            say = Some(image_text::label());
+        }
+        if b.clicked {
+            st.cmd(Command::Snip(SnipCmd::Read));
+        }
+    }
+    let told = snip.read.filter(|r| snip.read_last && *r != Reading::Busy);
     let title = match (snip.saved, snip.shelved) {
+        _ if told == Some(Reading::Done) => Reading::Done.words(),
         (Kept::Failed, _) | (_, Kept::Failed) => t!("No se guardó", "Not saved"),
         (_, Kept::Done) => t!("En el estante", "On the shelf"),
         (Kept::Done, _) => t!("Guardado", "Saved"),
         _ => t!("Copiado", "Copied"),
     };
     let x = body.x + PHOTO_X + photo_width(clip.w, clip.h, PHOTO_H) + 12.0;
-    let line = |y: f32, h: f32| Rect::new(x, body.y + y, edit.x - 4.0 - x, h);
+    let line = |y: f32, h: f32| Rect::new(x, body.y + y, read.x - 4.0 - x, h);
+    if let Some(why) = told.filter(|r| *r != Reading::Done) {
+        // Una frase entera: ocupa el sitio de las dos líneas.
+        return ui.c.text(why.words(), line(6.0, 48.0), &TextStyle::new(11.0).wrap());
+    }
     ui.c.text(title, line(14.0, 18.0), &TextStyle::new(13.0).weight(Weight::Semibold));
     let size = format!("{} × {}", clip.w, clip.h);
     let small = TextStyle::new(11.5).color(palette::TEXT_DIM).tabular();

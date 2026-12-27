@@ -68,6 +68,12 @@ pub static TABLE: &[Entry] = &[
     ("¿Seguro?", "Sure?", "Zeker weten?"),
     ("Buscar en lo copiado", "Search what you copied", "Zoek in wat je kopieerde"),
     ("Nada encontrado", "Nothing found", "Niets gevonden"),
+    // image_text.rs
+    ("Texto copiado", "Text copied", "Tekst gekopieerd"),
+    ("No hay texto", "No text found", "Geen tekst gevonden"),
+    ("Windows no reconoce texto en su idioma", "Windows has no text recognition for your language", "Windows heeft geen tekstherkenning voor je taal"),
+    ("No se copió el texto", "The text was not copied", "De tekst is niet gekopieerd"),
+    ("Copiar el texto", "Copy text", "Tekst kopiëren"),
     // pages/devices.rs
     ("visto hace un momento", "seen just now", "zojuist gezien"),
     ("visto hace {} min", "seen {} min ago", "{} min geleden gezien"),

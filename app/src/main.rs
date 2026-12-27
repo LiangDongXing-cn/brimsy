@@ -26,6 +26,7 @@ mod glass;
 #[cfg(test)]
 mod i18n_guard;
 mod icons;
+mod image_text;
 mod island;
 mod language;
 mod mascot;

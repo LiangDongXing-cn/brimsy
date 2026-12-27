@@ -41,6 +41,7 @@ pub mod moves;
 pub mod music_layout;
 pub mod night_light;
 pub mod nowplaying;
+pub mod ocr;
 pub mod pageslide;
 pub mod panels;
 pub mod planner_layout;

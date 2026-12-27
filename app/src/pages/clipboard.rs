@@ -3,11 +3,13 @@
 //! una tira de tarjetas, con dos botones arriba para ir de una a otra. Un clic
 //! lo vuelve a copiar (y elige la imagen; dos la abren); la chincheta lo fija (y lo pone primero); la ✕ lo quita;
 //! Vaciar (armado 3 s, como en el Shelf) quita lo no fijado. Las imágenes
-//! además se eligen de varias en varias y se sacan arrastrando. Los textos se buscan (`Finder`).
+//! además se eligen de varias en varias y se sacan arrastrando, y de una se
+//! puede copiar el texto que se lee en ella. Los textos se buscan (`Finder`).
 
 use crate::commands::{ClipCmd, Command};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
+use crate::image_text::{self, Reading};
 use crate::rows::{even, SoftRows};
 use crate::state::AppState;
 use crate::ui::{wid, wid_n, CursorKind, FieldLook, KeyInput, PillStyle, Ui, WidgetId};
@@ -103,6 +105,8 @@ const FIND_CLOSE_S: f64 = 0.15;
 /// Dónde empieza lo escrito, tras la lupa, y lo que dice a la derecha.
 const FIND_TEXT_X: f32 = 14.0;
 const FIND_SAY_W: f32 = 64.0;
+/// Cuánto se ve en qué quedó copiar el texto de una imagen.
+const READ_S: f64 = 3.0;
 
 /// Dónde está el puntero, para el texto entero.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,6 +219,14 @@ fn typed(keys: &[KeyInput]) -> Option<String> {
     Some(edit.text()).filter(|t| !t.trim().is_empty())
 }
 
+/// Copiar el texto de una imagen: de cuál, en qué quedó y hasta cuándo se dice.
+#[derive(Clone, Copy, Debug)]
+struct Read {
+    id: u64,
+    state: Reading,
+    until: f64,
+}
+
 /// Estado transitorio de la página.
 #[derive(Debug, Default)]
 pub struct ClipUi {
@@ -230,6 +242,7 @@ pub struct ClipUi {
     pub copied_until: f64,
     reader: Reader,
     find: Finder,
+    read: Option<Read>,
 }
 
 impl ClipUi {
@@ -254,6 +267,21 @@ impl ClipUi {
         }
         self.find = Finder::default();
     }
+
+    pub fn read_started(&mut self, id: u64) {
+        self.read = Some(Read {
+            id,
+            state: Reading::Busy,
+            until: f64::MAX,
+        });
+    }
+
+    /// Lo que se leyó en la imagen `id`. Si entretanto se pidió otra, no se dice.
+    pub fn read_done(&mut self, id: u64, state: Reading, now: f64) {
+        if let Some(r) = self.read.as_mut().filter(|r| r.id == id) {
+            (r.state, r.until) = (state, now + READ_S);
+        }
+    }
 }
 
 /// Lo que dice la fila de arriba sin nada más que contar.
@@ -274,6 +302,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let cu = &mut st.ui.clipboard;
     if cu.clear_armed_until != 0.0 && now > cu.clear_armed_until {
         cu.clear_armed_until = 0.0;
+    }
+    if cu.read.is_some_and(|r| now > r.until) {
+        cu.read = None;
     }
     let (goal, secs) = if cu.find.open { (1.0, FIND_OPEN_S) } else { (0.0, FIND_CLOSE_S) };
     let (wide, growing) = cu.find.grow.toward(goal, secs, now);
@@ -360,6 +391,27 @@ fn tool(ui: &mut Ui, id: &str, right: &mut f32, row: Rect, icon: Icon, label: &T
     *right = r.x - 2.0;
     let clicked = ui.icon_button(wid(id), r, icon, palette::TEXT_DIM, 13.0).clicked;
     crate::tips::tip(ui, wid(id), r, || label.to_string());
+    clicked
+}
+
+/// El botón de copiar el texto de una imagen. En qué quedó lo dice él mismo, sin
+/// esperar a que el puntero se pare. `true` si se pulsó.
+fn read_tool(ui: &mut Ui, right: &mut f32, row: Rect, read: Option<Read>) -> bool {
+    let r = Rect::new(*right - PILL_H, row.center().y - PILL_H / 2.0, PILL_H, PILL_H);
+    *right = r.x - 2.0;
+    let id = wid("clip.sel.read");
+    let (icon, color) = image_text::face(read.map(|r| r.state), palette::TEXT_DIM);
+    let clicked = ui.icon_button(id, r, icon, color, 13.0).clicked;
+    let Some(read) = read else {
+        crate::tips::tip(ui, id, r, || image_text::label().to_string());
+        return clicked;
+    };
+    crate::tips::say(ui, r, read.state.words());
+    if read.state == Reading::Busy {
+        return false;
+    }
+    // Se quita a su hora sin que nada más se mueva.
+    ui.request_live_fps(4.0);
     clicked
 }
 
@@ -543,6 +595,9 @@ fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
         if let [id] = ids[..] {
             if tool(ui, "clip.sel.open", &mut right, row, Icon::Open, &OPEN) {
                 cmds.push(ClipCmd::OpenImage(id));
+            }
+            if read_tool(ui, &mut right, row, cu.read.filter(|r| r.id == id)) {
+                cmds.push(ClipCmd::ReadImage(id));
             }
         }
     } else if st.clips.images.iter().any(|c| !c.pinned) && clear_button(ui, &mut cu.clear_armed_until, &mut right, row) {
@@ -959,6 +1014,19 @@ mod tests {
         cu.start_over();
         assert!(!cu.find.open && !cu.find.asks());
         assert_eq!(cu.find.grow.toward(0.0, FIND_CLOSE_S, 5.0), (0.0, false), "sin encoger");
+    }
+
+    #[test]
+    fn a_result_is_told_for_the_image_that_asked() {
+        let mut cu = ClipUi::default();
+        cu.read_done(3, Reading::Done, 1.0);
+        assert!(cu.read.is_none(), "nadie lo pidió aquí");
+        cu.read_started(3);
+        cu.read_done(4, Reading::Done, 1.0);
+        assert_eq!(cu.read.unwrap().state, Reading::Busy);
+        cu.read_done(3, Reading::Nothing, 1.0);
+        let r = cu.read.unwrap();
+        assert_eq!((r.state, r.until), (Reading::Nothing, 1.0 + READ_S));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::events::{
     AppEvent, EventSink, SendHwnd, WM_APP_APPBAR, WM_APP_EVENT, WM_APP_FRAME, WM_APP_GPU_READY, WM_APP_REMOTE, WM_APP_TRAY,
 };
 use crate::gfx::{px_rect, px_union, scale_about, union_rect, Canvas, Gfx, HitMask, Renderer};
+use crate::image_text::Reading;
 use crate::island::{shoulder_for, Geom, Island, HIT_MARGIN, MAX_SHOULDER};
 use crate::pages::{self, PageKind};
 use crate::saver::Saver;
@@ -2178,6 +2179,7 @@ impl App {
                     self.end_peek();
                 }
             }
+            AppEvent::ImageRead { id, got } => self.image_read(id, got),
             AppEvent::SnipKept { path, shelf } => self.snip_kept(path, shelf),
             AppEvent::Volume { level, muted, user } => {
                 // Al log solo los saltos de 5 % (o de silencio) desde lo último anotado.
@@ -4611,21 +4613,47 @@ impl App {
                     &mut self.st.snip.saved
                 };
                 *kept = Kept::Waiting;
+                self.st.snip.read_last = false;
                 clip_images::keep(name, shelf, self.sink.clone());
             }
+            SnipCmd::Read => {
+                if let Some(id) = self.st.snip.clip {
+                    self.st.snip.read = Some(Reading::Busy);
+                    self.st.snip.read_last = true;
+                    clip_images::read_text(id, name, self.sink.clone());
+                }
+            }
         }
+        self.request_frame();
+    }
+
+    /// Lo que se leyó en una imagen: al portapapeles, y a decirlo donde se
+    /// pidió. El log solo dice cómo fue.
+    fn image_read(&mut self, id: u64, got: services::ocr::Got) {
+        use services::ocr::Got;
+        let state = match got {
+            Got::Text(text) if self.copy_text(&text) => Reading::Done,
+            Got::Text(_) | Got::Failed => Reading::Failed,
+            Got::Nothing => Reading::Nothing,
+            Got::NoEngine => Reading::NoEngine,
+        };
+        pinfo!("clipboard: the text of an image: {state:?}");
+        let snip = &mut self.st.snip;
+        if snip.clip == Some(id) && snip.read == Some(Reading::Busy) {
+            snip.read = Some(state);
+        }
+        self.st.ui.clipboard.read_done(id, state, clock::mono());
         self.request_frame();
     }
 
     /// Copia un texto; vuelve por WM_CLIPBOARDUPDATE y sube arriba en el
     /// historial. Una copia de prueba no toca el portapapeles del usuario: solo
     /// lo apunta.
-    fn copy_text(&mut self, text: &str) {
+    fn copy_text(&mut self, text: &str) -> bool {
         if self.simulate {
-            self.st.clips.add(text, clock::wall() as i64);
-        } else {
-            services::clipboard::set_text(self.hwnd, text);
+            return self.st.clips.add(text, clock::wall() as i64).is_some();
         }
+        services::clipboard::set_text(self.hwnd, text)
     }
 
     /// Un recorte quedó en Capturas; al Estante va ese archivo, que se queda.
@@ -4679,6 +4707,7 @@ impl App {
     fn clip_cmd(&mut self, c: ClipCmd) {
         let clips = &mut self.st.clips;
         match c {
+            ClipCmd::CopyImages(_) if self.simulate => pinfo!("clipboard: images copied (simulated)"),
             ClipCmd::CopyImages(ids) => {
                 // La copia es del notch; vuelve por WM_CLIPBOARDUPDATE.
                 clip_images::copy(self.clip_names(&ids), SendHwnd::new(self.hwnd));
@@ -4692,6 +4721,12 @@ impl App {
                     shell::open(&clip_images::path_of(&c.name).to_string_lossy());
                 }
                 return;
+            }
+            ClipCmd::ReadImage(id) => {
+                if let Some(c) = clips.image(id) {
+                    clip_images::read_text(id, c.name.clone(), self.sink.clone());
+                    self.st.ui.clipboard.read_started(id);
+                }
             }
             ClipCmd::PinImage(id, on) => {
                 if !clips.set_image_pinned(id, on) {
@@ -6092,6 +6127,7 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
             32.0,
         ),
         Mode::Lyrics => Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0),
+        Mode::Peek(PeekKind::Snip) => Geom::new(crate::snip_peek::W, 60.0, 19.0),
         Mode::Peek(_) => Geom::new(310.0, 60.0, 19.0),
         Mode::Hud(_) => Geom::new(220.0, 36.0, 16.0),
         Mode::Planner => Geom::new(st.planner_size.0, st.planner_size.1, 32.0),
