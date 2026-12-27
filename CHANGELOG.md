@@ -19,7 +19,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Your own tools can show how far they are: add `--progress 45` and `--detail "Copying photos"` to the command. A thin line under the mascot and a bar on the Agents page follow along, and the notice at the end can say what came out of it.
 - Do more with files on the Shelf: select them and show them in their folder, copy their path, or make a zip of them. The zip lands next to the first one and on the Shelf; nothing is overwritten.
 - Type a sum in Start's search, like 12*7.5 or 80*15%, and the answer is there. Enter copies it.
-- Save your settings to a file and load them again, on this PC or another, at the bottom of *Settings → General*. Nothing personal is in the file, and a copy of your present settings is kept first.
+- Save your settings to a file and load them again, on this PC or another, in *Settings → General → Behavior*. Nothing personal is in the file, and a copy of your present settings is kept first.
 
 ### Fixed
 - A step of your own tool that arrives just after its `done` no longer makes it look busy again.
