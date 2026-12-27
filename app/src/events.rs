@@ -129,6 +129,11 @@ pub enum AppEvent {
     },
     /// Se copió una imagen que no se pudo guardar.
     ClipImageLost,
+    /// Lo que se leyó en esa imagen copiada.
+    ImageRead {
+        id: u64,
+        got: crate::services::ocr::Got,
+    },
     /// Un recorte guardado en Capturas (su ruta), y si era para el Estante.
     SnipKept {
         path: Option<String>,

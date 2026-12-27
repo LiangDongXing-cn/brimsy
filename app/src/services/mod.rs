@@ -30,6 +30,7 @@ pub mod microphone;
 pub mod network;
 pub mod note_open;
 mod note_store;
+pub mod ocr;
 pub mod panels;
 pub mod power;
 pub mod quick;

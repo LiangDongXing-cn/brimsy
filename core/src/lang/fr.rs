@@ -72,6 +72,14 @@ pub static TABLE: &[Entry] = &[
     ("Copiado", "Copied", "Copié"),
     ("Borrar todo", "Clear all", "Tout effacer"),
     ("¿Seguro?", "Sure?", "Sûr\u{a0}?"),
+    ("Buscar en lo copiado", "Search what you copied", "Rechercher dans les copies"),
+    ("Nada encontrado", "Nothing found", "Rien trouvé"),
+    // image_text.rs
+    ("Texto copiado", "Text copied", "Texte copié"),
+    ("No hay texto", "No text found", "Aucun texte trouvé"),
+    ("Windows no reconoce texto en su idioma", "Windows has no text recognition for your language", "Windows ne reconnaît pas le texte dans votre langue"),
+    ("No se copió el texto", "The text was not copied", "Le texte n’a pas été copié"),
+    ("Copiar el texto", "Copy text", "Copier le texte"),
     // pages/devices.rs
     ("visto hace un momento", "seen just now", "vu à l’instant"),
     ("visto hace {} min", "seen {} min ago", "vu il y a {} min"),

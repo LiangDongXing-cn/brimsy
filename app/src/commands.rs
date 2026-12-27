@@ -174,6 +174,8 @@ pub enum SnipCmd {
     Edit,
     Save,
     Shelve,
+    /// Copiar el texto que se lee en él.
+    Read,
 }
 
 /// Lo que pide la página Portapapeles (D142).
@@ -191,6 +193,8 @@ pub enum ClipCmd {
     CopyImages(Vec<u64>),
     /// Abrirla con su programa.
     OpenImage(u64),
+    /// Copiar el texto que se lee en ella.
+    ReadImage(u64),
     PinImage(u64, bool),
     RemoveImages(Vec<u64>),
     ClearImages,
