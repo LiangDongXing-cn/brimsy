@@ -2,6 +2,12 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
+## Unreleased
+
+### Better
+- The Shelf works like Explorer: one click selects a file, a double click opens it. Ctrl adds or removes one, Shift takes a whole stretch, and a click next to the files lets go. *Open* and *Remove* appear at the top.
+- Files on the Shelf are tiles with room for their name, and say what kind of file they are. The border of a selected file is no longer cut off.
+
 ## 0.9.2
 
 ### New

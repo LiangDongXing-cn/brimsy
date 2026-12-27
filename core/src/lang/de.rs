@@ -123,7 +123,6 @@ pub static TABLE: &[Entry] = &[
     // pages/shelf.rs
     ("1 elemento", "1 item", "1 Element"),
     ("elementos", "items", "Elemente"),
-    ("Elegir", "Select", "Auswählen"),
     ("Quitar todo", "Remove all", "Alle entfernen"),
     ("elegidos", "selected", "ausgewählt"),
     ("elegido", "selected", "ausgewählt"),

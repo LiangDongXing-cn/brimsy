@@ -139,6 +139,9 @@ pub struct Input {
     pub press_pos: Option<Point>,
     /// Click resolved on mouse-up (valid for exactly one frame).
     pub clicked: Option<(WidgetId, MouseButton)>,
+    /// El widget en que acabó un doble clic: las dos pulsaciones fueron sobre
+    /// él (solo dura un frame). El primer clic ya llegó en `clicked`.
+    pub doubled: Option<WidgetId>,
     /// Widget that was held when the left button came up, and where it came
     /// up, even off the widget (a slider drag; valid for exactly one frame).
     pub released: Option<(WidgetId, Point)>,
@@ -185,6 +188,7 @@ impl Input {
     /// Called after each frame: one-shot inputs are consumed.
     pub fn end_frame(&mut self) {
         self.clicked = None;
+        self.doubled = None;
         self.released = None;
         self.just_pressed = false;
         self.wheel = 0.0;

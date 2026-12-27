@@ -270,10 +270,22 @@ pub fn drag_payload(items: &[&ShelfItem], missing: impl Fn(&str) -> bool) -> Vec
     items.iter().map(|i| i.path.clone()).filter(|p| !missing(p)).collect()
 }
 
+/// El nombre de un archivo sin su extensión, y la extensión en mayúsculas.
+/// Lo que no parece una extensión (larga, con espacios) se queda en el nombre.
+pub fn title_and_kind(name: &str) -> (&str, Option<String>) {
+    match name.rsplit_once('.') {
+        Some((title, kind)) if !title.is_empty() && (1..=5).contains(&kind.len()) && kind.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+            (title, Some(kind.to_ascii_uppercase()))
+        }
+        _ => (name, None),
+    }
+}
+
 /// La selección de varias tarjetas (spec 6.4).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
-    /// En modo selección (un clic marca en vez de abrir).
+    /// En modo selección: en las imágenes del portapapeles, un clic marca en
+    /// vez de copiar.
     pub on: bool,
     ids: Vec<u64>,
     /// La última marcada, desde donde Mayús+clic marca el tramo.
@@ -281,6 +293,19 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// Un clic en una tarjeta del Shelf, como en el Explorador: solo ella; con
+    /// Ctrl se añade o se quita, y con Mayús se marca el tramo.
+    pub fn click(&mut self, id: u64, ctrl: bool, shift: bool, order: &[u64]) {
+        if shift {
+            self.extend_to(id, order);
+        } else if ctrl {
+            self.toggle(id);
+        } else {
+            self.exit();
+            self.toggle(id);
+        }
+    }
+
     pub fn toggle(&mut self, id: u64) {
         self.on = true;
         match self.ids.iter().position(|&i| i == id) {
@@ -442,6 +467,35 @@ mod tests {
         let missing = |p: &str| p == "b";
         assert_eq!(drag_payload(&items, missing), paths(&["a", "c"]));
         assert!(drag_payload(&items[1..2], missing).is_empty());
+    }
+
+    #[test]
+    fn a_click_selects_only_that_card() {
+        let order = [1, 2, 3, 4];
+        let mut s = Selection::default();
+        s.click(2, false, false, &order);
+        assert_eq!(s.ids(), [2]);
+        s.click(2, false, false, &order);
+        assert_eq!(s.ids(), [2], "otro clic no la suelta");
+        s.click(4, true, false, &order);
+        assert_eq!(s.ids(), [2, 4]);
+        s.click(2, true, false, &order);
+        assert_eq!(s.ids(), [4]);
+        s.click(1, false, false, &order);
+        s.click(3, false, true, &order);
+        assert_eq!(s.ids(), [1, 2, 3]);
+        s.click(3, false, false, &order);
+        assert_eq!(s.ids(), [3]);
+    }
+
+    #[test]
+    fn a_file_name_splits_into_title_and_kind() {
+        assert_eq!(title_and_kind("Trip plan.docx"), ("Trip plan", Some("DOCX".into())));
+        assert_eq!(title_and_kind("backup.tar.gz"), ("backup.tar", Some("GZ".into())));
+        assert_eq!(title_and_kind(".gitignore"), (".gitignore", None));
+        assert_eq!(title_and_kind("README"), ("README", None));
+        assert_eq!(title_and_kind("Offer v1. final"), ("Offer v1. final", None));
+        assert_eq!(title_and_kind("a.verylongkind"), ("a.verylongkind", None));
     }
 
     #[test]

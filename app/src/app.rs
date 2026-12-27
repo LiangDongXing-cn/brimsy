@@ -515,6 +515,9 @@ pub struct App {
     pomodoro_due: Option<f64>,
     /// La pulsación actual empezó como doble clic (su clic se ignora).
     dbl_press: bool,
+    /// Dónde fue el último clic: un doble clic cuenta si el segundo cae en lo
+    /// mismo, no en lo que apareció debajo al abrirse el notch.
+    last_click: Option<crate::ui::WidgetId>,
     /// Una pulsación fuera de un campo quitó el cursor: el teclado vuelve a
     /// la otra ventana al terminar el clic, no al pulsar (D79).
     blur_on_release: bool,
@@ -737,6 +740,7 @@ impl App {
             big_store_logged: false,
             pomodoro_due: None,
             dbl_press: false,
+            last_click: None,
             blur_on_release: false,
             peek_held: false,
             peek_end_at: None,
@@ -1336,11 +1340,16 @@ impl App {
                 let p = self.mouse_dip(lp);
                 self.input.mouse = Some(p);
                 let hit = self.hit_at(p).map(|h| h.id);
-                if let (Some(pid), Some(h)) = (self.input.pressed_id, hit) {
-                    if pid == h && press_clicks(self.dbl_press, h) {
+                let on = hit.filter(|h| self.input.pressed_id == Some(*h));
+                if let Some(h) = on {
+                    if press_clicks(self.dbl_press, h) {
                         self.input.clicked = Some((h, MouseButton::Left));
                     }
+                    if self.dbl_press && self.last_click == on {
+                        self.input.doubled = on;
+                    }
                 }
+                self.last_click = on;
                 if self.input.down {
                     self.input.released = self.input.pressed_id.map(|id| (id, p));
                 }
@@ -2664,6 +2673,7 @@ impl App {
         self.left = None;
         self.st.ui.devices.back();
         self.st.ui.agents.back();
+        self.st.ui.shelf.selection.exit();
         self.unfold();
     }
 
