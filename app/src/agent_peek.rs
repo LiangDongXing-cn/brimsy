@@ -6,6 +6,7 @@ use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::state::{AppState, PeekKind};
 use crate::ui::Ui;
+use notchi_core::acting::Play;
 use notchi_core::agent::{Notice, NoticeKind};
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::mascot::Pose;
@@ -54,7 +55,7 @@ pub fn draw(ui: &mut Ui, st: &AppState, body: Rect, n: &Notice) -> bool {
         NoticeKind::Done(_) => (Pose::happy(), Icon::CheckCircle, palette::GREEN),
         NoticeKind::Wait => (Pose { wide: 0.6, ..awake }, Icon::Bell, palette::ORANGE),
         NoticeKind::Full(_) => (Pose { brow: 0.6, ..awake }, Icon::Info, palette::ORANGE),
-        _ => (Pose { brow: 1.0, ..awake }, Icon::Info, palette::RED),
+        _ => (crate::acting::pose(ui, st, Play::Oops), Icon::Info, palette::RED),
     };
     let cy = body.y + 30.0;
     let face = Rect::from_center(Point::new(body.x + 42.0, cy), 60.0, 30.0);

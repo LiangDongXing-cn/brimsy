@@ -15,6 +15,7 @@ mod ollie;
 mod pinza;
 mod pixel;
 mod puas;
+mod wear;
 
 use std::cell::Cell;
 
@@ -96,6 +97,19 @@ fn draw_brow(ui: &mut Ui, pose: &Pose, at: Point, side: f32, ink: Color, k: f32)
     let (out, inside) = (at.x + side * 3.5 * k, at.x - side * 3.5 * k);
     let (up, down) = if pose.brow > 0.0 { (-1.5, 0.8) } else { (0.9, -1.9) };
     ui.c.line(Point::new(inside, at.y + up * k), Point::new(out, at.y + down * k), ink, 1.4);
+}
+
+/// La boca cerrada: un arco de radio `r` con centro en `c`, que sonríe; cuanto
+/// más se preocupa, más se le da la vuelta.
+fn draw_smile(ui: &mut Ui, pose: &Pose, c: Point, r: f32, ink: Color, width: f32) {
+    let bend = 1.0 - 1.7 * pose.brow.max(0.0);
+    // Medio ancho, y lo que sube y baja desde su altura media.
+    let (half, sag, mid) = (0.77 * r, 0.18 * r * bend, c.y + 0.82 * r);
+    let line = [
+        Seg::MoveTo(c.x - half, mid - sag),
+        Seg::QuadTo(c.x, mid + 3.0 * sag, c.x + half, mid - sag),
+    ];
+    ui.c.path(&line, None, Some((ink, width)));
 }
 
 /// El color elegido o, si es el suyo, `own`.
@@ -205,6 +219,12 @@ fn blush(tint: MascotTint) -> Color {
     }
 }
 
+/// Lo alto que llega su cabeza y dónde tiene la boca, desde el centro (dp).
+pub fn crown_and_mouth() -> (f32, f32) {
+    let f = wear::frame_of(CHOSEN.get().0);
+    (f.top, f.mouth)
+}
+
 /// Dibuja a la mascota ladeada y estirada como diga `pose`. Se estira desde
 /// la barbilla: lo que pesa se queda abajo.
 pub fn draw_mascot(ui: &mut Ui, body: Rect, pose: Pose) {
@@ -253,6 +273,11 @@ fn draw_turned(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: Masc
 
 fn draw_face(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: MascotTint) {
     let c = Point::new(body.center().x + pose.sway, body.center().y + pose.bob);
+    if let Some((wear, k)) = pose.wear {
+        let before = ui.c.swap_look(look::CLASSIC);
+        wear::draw_behind(ui, c, kind, wear, k);
+        ui.c.swap_look(before);
+    }
     match kind {
         MascotKind::Bolitas => bolitas::draw(ui, c, pose, tint),
         MascotKind::Michi => michi::draw(ui, c, pose, tint),
@@ -272,6 +297,12 @@ fn draw_face(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: Mascot
             }
             ui.c.swap_look(before);
         }
+    }
+    if let Some(worn) = pose.wear {
+        // De los mismos colores en un notch claro que en uno oscuro.
+        let before = ui.c.swap_look(look::CLASSIC);
+        wear::draw(ui, c, &pose, kind, worn, before.light);
+        ui.c.swap_look(before);
     }
     if pose.asleep > 0.99 {
         let st = TextStyle::new(8.0).color(Color::white(0.6));

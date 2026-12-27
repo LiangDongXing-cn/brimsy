@@ -109,6 +109,18 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if v.get("move").is_some() {
         return Some(AppEvent::SimMove);
     }
+    if let Some(on) = v.get("caps") {
+        return on.as_bool().map(AppEvent::CapsLock);
+    }
+    if v.get("water").is_some() {
+        return Some(AppEvent::SimWater);
+    }
+    if let Some(d) = v.get("download") {
+        return Some(AppEvent::SimDownload {
+            name: d.get("name")?.as_str()?.to_string(),
+            kept: d.get("kept").and_then(Value::as_bool).unwrap_or(true),
+        });
+    }
     if let Some(p) = v.get("snip").and_then(Value::as_str) {
         return Some(AppEvent::SimSnip(p.into()));
     }
@@ -265,6 +277,9 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::Microphone { .. } => "mic",
         AppEvent::Resumed => "resume",
         AppEvent::SimMove => "move",
+        AppEvent::CapsLock(_) => "caps",
+        AppEvent::SimWater => "water",
+        AppEvent::SimDownload { .. } => "download",
         AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",
         AppEvent::NotchiLinks(_) => "notchi_links",

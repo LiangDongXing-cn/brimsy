@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod plog;
+mod acting;
 mod activities;
 mod addon;
 mod agent_doors;

@@ -25,6 +25,6 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         let tongue = Rect::from_center(Point::new(x, cy + 2.7 + 0.9 * pose.mouth), w * 0.62, (1.6 * pose.mouth).max(0.8));
         ui.c.fill_rrect(tongue, tongue.h / 2.0, palette::FOCUS);
     } else {
-        ui.c.arc(Point::new(x, cy - 2.4), 6.8, 0.36, 0.28, dark, 1.4);
+        draw_smile(ui, &pose, Point::new(x, cy - 2.4), 6.8, dark, 1.4);
     }
 }

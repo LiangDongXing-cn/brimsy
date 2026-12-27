@@ -382,6 +382,10 @@ pub struct AppState {
     pub visits: notchi_core::visit::Visits,
     /// La mascota que bebe dentro del HUD de un trago (el atajo).
     pub sip: Option<notchi_core::visit::Visit>,
+    /// La escena del último aviso o HUD, y cuándo empezó.
+    pub scene: Option<(notchi_core::acting::Play, f64)>,
+    /// Las gafas de sol y los ojos muy abiertos de la que mira el brillo.
+    pub light: [notchi_core::fade::Glide; 2],
     /// El recorte de pantalla del aviso.
     pub snip: crate::snip_peek::Snip,
     /// Las de los ayudantes de IA que trabajan ahora, cuando salen todas.
@@ -475,6 +479,8 @@ impl AppState {
             mascot: None,
             visits: Default::default(),
             sip: None,
+            scene: None,
+            light: Default::default(),
             snip: Default::default(),
             crowd: Default::default(),
             mascot_look: (0.0, 0.0),

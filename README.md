@@ -109,7 +109,7 @@ The events are `working`, `reading`, `writing`, `running`, `searching`, `waiting
 
 <p align="center"><img src=".github/readme/mascots-en.webp" width="100%" alt="Bolitas humming along, Michi the cat after a drink, Pixel the robot writing and Boo the ghost reading"></p>
 
-They take the clock's place while you are away, sway to your music, get nervous when the battery runs low and doze off when nothing happens. Besides these four there are Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Pick one, give it a name and one of eight colours, and choose how lively it is. Each AI helper can have its own. You can also turn them off.
+They take the clock's place while you are away, sway to your music, get nervous when the battery runs low and doze off when nothing happens. They eat your downloads, put on headphones when yours connect and wear sunglasses when the screen is bright. Besides these four there are Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Pick one, give it a name and one of eight colours, and choose how lively it is. Each AI helper can have its own. You can also turn them off.
 
 ## Your taskbar, if you like
 

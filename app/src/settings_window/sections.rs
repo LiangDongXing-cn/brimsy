@@ -1574,11 +1574,11 @@ fn mascot_visits(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         t!("Carácter", "Character"),
         Some(match s.mascot_mood {
             MascotMood::Quiet => t!("Solo sale cuando no usa el PC", "Only appears when you're away"),
-            MascotMood::Normal => t!(
-                "Viene al beber, al acabar o con poca batería",
-                "Drops by for water, focus and battery"
+            MascotMood::Normal => t!("Viene al beber, al acabar y en los avisos", "Drops by for water, focus and notices"),
+            MascotMood::Playful => t!(
+                "También con música, brillo y Bloq Mayús",
+                "Also for music, brightness and Caps Lock"
             ),
-            MascotMood::Playful => t!("Viene también con la música", "Also drops by when music starts"),
         }),
         SEGMENTED_W,
         ctl.c(),

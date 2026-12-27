@@ -1,5 +1,6 @@
 //! Lógica pura del notch, sin llamadas al sistema.
 
+pub mod acting;
 pub mod activity;
 pub mod addon;
 pub mod agent;

@@ -2324,6 +2324,13 @@ impl App {
                 }
             }
             AppEvent::SimMove => self.offer_move(),
+            AppEvent::SimDownload { name, kept } => self.offer_system(PeekKind::Download { name, more: 0, kept }),
+            AppEvent::SimWater => {
+                if arrive(self.covered(), self.showing(), Incoming::System) == Verdict::Show {
+                    self.dismiss_peek();
+                    self.show_peek(PeekKind::Water, false);
+                }
+            }
             AppEvent::SimSnip(path) => {
                 self.offer_snip(None);
                 clip_images::grab_file(path, self.sink.clone());
@@ -4056,6 +4063,8 @@ impl App {
                     (HudKind::Did(Did::Drank(..)), Some(v)) => (v.until() - clock::mono() + 0.3).max(HUD_S),
                     _ => HUD_S,
                 };
+                // El brillo no es una escena: sigue a la barra.
+                self.st.scene = crate::acting::starting(crate::acting::of_hud(&k), self.input.calm);
                 self.hud = Some(k);
                 unsafe {
                     SetTimer(self.hwnd, TIMER_HUD, (secs * 1000.0) as u32, None);
@@ -5948,6 +5957,7 @@ impl App {
             // El rato que se pidió es para verlo, no para la foto.
             secs += notchi_core::snapshot::SCENE_S;
         }
+        self.st.scene = crate::acting::starting(crate::acting::of_peek(&kind), self.input.calm);
         self.peek = Some(kind);
         self.peek_held = false;
         self.peek_until = clock::mono() + secs;
@@ -6452,8 +6462,8 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
         ),
         Mode::Lyrics => Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0),
         Mode::Peek(PeekKind::Snip) => Geom::new(crate::snip_peek::W, 60.0, 19.0),
-        Mode::Peek(_) => Geom::new(310.0, 60.0, 19.0),
-        Mode::Hud(_) => Geom::new(220.0, 36.0, 16.0),
+        Mode::Peek(k) => Geom::new(crate::acting::peek_width(k, &st.settings), 60.0, 19.0),
+        Mode::Hud(k) => Geom::new(crate::acting::hud_width(k, &st.settings), 36.0, 16.0),
         Mode::Planner => Geom::new(st.planner_size.0, st.planner_size.1, 32.0),
         Mode::Panel(k) => Geom::new(
             st.settings.notch_width.dp(),
@@ -6504,7 +6514,7 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
             };
             let k = named.as_ref().unwrap_or(k);
             let told = matches!(k, PeekKind::Agent(n) if crate::agent_peek::draw(ui, st, body, n));
-            if !told {
+            if !told && !crate::acting::draw_peek(ui, st, body, k) {
                 activities::draw_system_peek(ui, st, body, k);
             }
         }

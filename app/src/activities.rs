@@ -71,10 +71,16 @@ const TODAY: Text = Text::new("hoy", "today");
 /// for some water", lo bebido hoy frente al objetivo y Drink.
 pub fn draw_water_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
-    ui.c.icon(Icon::Drop, at(21.0, 19.0, 22.0, 22.0), palette::WATER);
+    // Con la mascota, el aviso es más ancho: el texto le deja sitio.
+    let x = if crate::acting::draw_actor(ui, st, body, &PeekKind::Water) {
+        crate::acting::TEXT_X
+    } else {
+        ui.c.icon(Icon::Drop, at(21.0, 19.0, 22.0, 22.0), palette::WATER);
+        56.0
+    };
     ui.c.text(
         &WATER_TITLE,
-        at(56.0, 14.0, 160.0, 18.0),
+        at(x, 14.0, 160.0, 18.0),
         &TextStyle::new(13.0).weight(Weight::Semibold),
     );
     let goal = st.settings.water.goal_ml;
@@ -83,10 +89,10 @@ pub fn draw_water_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
         fmt_liters(today_ml(&st.store.water, &st.local)),
         fmt_liters(goal)
     );
-    ui.c.text(&today, at(56.0, 32.0, 160.0, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
+    ui.c.text(&today, at(x, 32.0, 160.0, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
     let drink = ui.pill(
         wid("peek.drink"),
-        at(222.0, 19.0, 72.0, 22.0),
+        at(body.w - 88.0, 19.0, 72.0, 22.0),
         &DRINK,
         None,
         PillStyle::Primary(palette::WATER),
@@ -221,7 +227,7 @@ fn agent_text(n: &notchi_core::agent::Notice) -> (String, String) {
 }
 
 /// La batería de la que habla un aviso, si habla de una y se sabe.
-fn peek_battery(kind: &PeekKind, pc: &PowerState) -> Option<PowerState> {
+pub fn peek_battery(kind: &PeekKind, pc: &PowerState) -> Option<PowerState> {
     let of = |percent: u8| PowerState {
         has_battery: true,
         percent: Some(percent),
@@ -387,6 +393,8 @@ pub fn hud_value(k: &HudKind) -> String {
 /// Un HUD compacto (spec de avisos y HUDs, 5.2) sobre el cuerpo de 220×36:
 /// icono, barra y número; Bloq Mayús e idioma, centrados.
 pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
+    // La mascota va al final; lo demás se queda donde estaba.
+    let body = crate::acting::watch_light(ui, st, body, k);
     if matches!(k, HudKind::Did(Did::Mic(_))) {
         mic_button(ui, st, body);
     }
@@ -431,6 +439,7 @@ pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
             }
             ui.c.text(&value, Rect::new(x0 + SIP_W + SIP_GAP, body.y, tw + 2.0, body.h), &style);
         }
+        HudKind::CapsLock(_) if crate::acting::draw_keys(ui, st, body, k, &value) => {}
         HudKind::CapsLock(_) | HudKind::Did(_) => {
             let (icon, lit) = match k {
                 HudKind::Did(Did::Dnd(on)) => (if *on { Icon::MoonFill } else { Icon::Moon }, on.then_some(palette::PURPLE)),

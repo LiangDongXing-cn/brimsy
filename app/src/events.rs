@@ -231,6 +231,13 @@ pub enum AppEvent {
     SimUpdate(notchi_core::update::Version, Option<u8>),
     /// Solo pruebas: el aviso de moverse.
     SimMove,
+    /// Una descarga que llegó al Estante, o que no cupo (solo su aviso).
+    SimDownload {
+        name: String,
+        kept: bool,
+    },
+    /// El aviso de beber agua.
+    SimWater,
     /// Solo pruebas: un recorte de pantalla, de este archivo.
     SimSnip(std::path::PathBuf),
     /// Solo en pruebas (`STABAR_SIMULATE`): la pregunta de arranque con

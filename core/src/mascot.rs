@@ -102,6 +102,14 @@ impl Extra {
     }
 }
 
+/// Lo que lleva puesto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wear {
+    /// Gafas de sol.
+    Shades,
+    Headphones,
+}
+
 /// Cómo está la mascota en un instante.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -144,6 +152,8 @@ pub struct Pose {
     /// Cuánto se ve lo que la acompaña: entre dos cosas, una se va y luego
     /// llega la otra.
     pub extra_on: f32,
+    /// Lo que lleva puesto, y cuánto: de encima de la cabeza (0) a su sitio (1).
+    pub wear: Option<(Wear, f32)>,
 }
 
 impl Pose {
@@ -168,6 +178,7 @@ impl Pose {
             spin: None,
             extra: None,
             extra_on: 1.0,
+            wear: None,
         }
     }
 
@@ -214,6 +225,7 @@ impl Pose {
             spin: to.spin,
             extra,
             extra_on,
+            wear: to.wear,
         }
     }
 

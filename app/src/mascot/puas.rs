@@ -48,6 +48,6 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         let (w, h) = (2.8 + 1.8 * pose.mouth, 1.4 + 2.6 * pose.mouth);
         ui.c.fill_rrect(Rect::from_center(Point::new(nose.x, nose.y + 3.2), w, h), w.min(h) / 2.0, dark);
     } else {
-        ui.c.arc(Point::new(nose.x, nose.y + 0.8), 2.6, 0.35, 0.3, dark, 1.15);
+        draw_smile(ui, &pose, Point::new(nose.x, nose.y + 0.8), 2.7, dark, 1.15);
     }
 }

@@ -109,7 +109,7 @@ Los eventos son `working`, `reading`, `writing`, `running`, `searching`, `waitin
 
 <p align="center"><img src=".github/readme/mascots-es.webp" width="100%" alt="Bolitas tararea, Michi la gata acaba de beber, Pixel el robot escribe y Buh el fantasma lee"></p>
 
-Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen nerviosos cuando queda poca batería y se duermen si no pasa nada. Además de estos cuatro están Kero la rana, Ollie el búho, Nimbi la nube, Púas el erizo, Pinza el cangrejo y Bibi la abeja. Elija uno, póngale nombre y uno de ocho colores, y decida lo animado que es. Cada ayudante de IA puede tener el suyo. También puede quitarlos.
+Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen nerviosos cuando queda poca batería y se duermen si no pasa nada. Se comen sus descargas, se ponen auriculares cuando se conectan los suyos y gafas de sol cuando la pantalla brilla mucho. Además de estos cuatro están Kero la rana, Ollie el búho, Nimbi la nube, Púas el erizo, Pinza el cangrejo y Bibi la abeja. Elija uno, póngale nombre y uno de ocho colores, y decida lo animado que es. Cada ayudante de IA puede tener el suyo. También puede quitarlos.
 
 ## Su barra de tareas, si quiere
 
