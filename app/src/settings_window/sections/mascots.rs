@@ -26,6 +26,7 @@ const KINDS: [(MascotKind, Text); MascotKind::ALL.len()] = [
     (MascotKind::Nimbi, Text::new("Nimbi", "Nimbi")),
     (MascotKind::Puas, Text::new("Púas", "Spike")),
     (MascotKind::Pinza, Text::new("Pinza", "Pinchy")),
+    (MascotKind::Bibi, Text::new("Bibi", "Bibi")),
 ];
 
 const TINTS: [(MascotTint, Text); 8] = [

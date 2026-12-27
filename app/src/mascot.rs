@@ -4,6 +4,7 @@
 //! demás ponen otra cara a la misma `Pose`, así que todas saben hacer lo
 //! mismo.
 
+mod bibi;
 mod bolitas;
 mod buh;
 mod extras;
@@ -266,7 +267,8 @@ fn draw_face(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: Mascot
                 MascotKind::Ollie => ollie::draw(ui, c, pose, tint),
                 MascotKind::Nimbi => nimbi::draw(ui, c, pose, tint, before.light),
                 MascotKind::Puas => puas::draw(ui, c, pose, tint),
-                _ => pinza::draw(ui, c, pose, tint),
+                MascotKind::Pinza => pinza::draw(ui, c, pose, tint),
+                _ => bibi::draw(ui, c, pose, tint, before.light),
             }
             ui.c.swap_look(before);
         }

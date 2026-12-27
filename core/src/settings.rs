@@ -119,6 +119,8 @@ pub enum MascotKind {
     Puas,
     /// Un cangrejo.
     Pinza,
+    /// Una abeja.
+    Bibi,
 }
 
 /// De qué color es.
@@ -137,7 +139,7 @@ pub enum MascotTint {
 }
 
 impl MascotKind {
-    pub const ALL: [MascotKind; 9] = [
+    pub const ALL: [MascotKind; 10] = [
         MascotKind::Bolitas,
         MascotKind::Michi,
         MascotKind::Pixel,
@@ -147,6 +149,7 @@ impl MascotKind {
         MascotKind::Nimbi,
         MascotKind::Puas,
         MascotKind::Pinza,
+        MascotKind::Bibi,
     ];
 }
 

@@ -286,7 +286,7 @@ mod tests {
         let kinds: Vec<MascotKind> = slots.iter().map(|n| figure(base.clone(), *n).kind).collect();
         use MascotKind::*;
         assert_eq!(kinds, [Pixel, Buh, Kero, Ollie, Nimbi]);
-        assert_eq!(figure(base.clone(), 9).kind, Pixel, "la décima repite figura");
+        assert_eq!(figure(base.clone(), 10).kind, Pixel, "la undécima repite figura");
         assert!(slots.iter().all(|n| figure(base.clone(), *n).tint == base.tint), "nunca color");
     }
 

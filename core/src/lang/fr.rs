@@ -914,4 +914,5 @@ pub static TABLE: &[Entry] = &[
     ("Nimbi", "Nimbi", "Nimbi"),
     ("Púas", "Spike", "Pic"),
     ("Pinza", "Pinchy", "Pince"),
+    ("Bibi", "Bibi", "Bibi"),
 ];
