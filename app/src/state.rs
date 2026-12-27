@@ -332,6 +332,8 @@ pub struct AppState {
     pub autostart: Option<bool>,
     /// La sesión multimedia activa, si hay.
     pub media: Option<MediaSession>,
+    /// Los reproductores que hay, si hay varios para elegir.
+    pub players: notchi_core::players::Players,
     pub lyrics: LyricsState,
     pub volume: VolumeState,
     /// Lo que cuenta el dock de Rusty Files para la fila de arriba.
@@ -456,6 +458,7 @@ impl AppState {
             pomodoro,
             autostart: None,
             media: None,
+            players: Default::default(),
             lyrics: LyricsState::default(),
             volume: VolumeState::default(),
             dock_row: None,

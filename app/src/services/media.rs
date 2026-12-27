@@ -21,6 +21,7 @@ use crate::commands::MediaCmd;
 use crate::events::{AppEvent, EventSink};
 use crate::state::MediaSession;
 use notchi_core::nowplaying::{self, Controls as Caps, NothingGrace, UntitledGrace};
+use notchi_core::players::{Choice, Player, Players};
 use notchi_core::timeline::{PendingSeek, Timeline};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -467,6 +468,13 @@ struct Worker {
     mgr: Option<ManagerSub>,
     next_sid: u64,
     chosen: Option<u64>,
+    /// The player the user asked for, while it counts.
+    choice: Choice,
+    /// Just asked for: it is shown even while it has no title to give, or
+    /// there would be no button to go on to the next.
+    just_picked: bool,
+    /// The players last told to the UI (session ids) and the one shown.
+    told: (Vec<u64>, Option<u64>),
 
     // Chosen-session cache.
     meta: Option<Meta>,
@@ -515,6 +523,9 @@ impl Worker {
             mgr: None,
             next_sid: 1,
             chosen: None,
+            choice: Choice::default(),
+            just_picked: false,
+            told: Default::default(),
             meta: None,
             thumb: None,
             start_ticks: 0,
@@ -641,6 +652,7 @@ impl Worker {
         if self.refresh_at.is_some_and(|t| t <= Instant::now()) {
             self.refresh_at = None;
             self.refresh();
+            self.tell_players();
         }
     }
 
@@ -800,8 +812,54 @@ impl Worker {
             .iter()
             .map(|t| !t.dead && playback_status(&t.session) == PlaybackStatus::Playing)
             .collect();
+        let held = self.choice.hold(&self.players(&playing), crate::clock::mono());
+        if let Some(i) = held.and_then(|sid| self.index_of(sid)) {
+            return Some(i);
+        }
+        self.just_picked = false;
         let prev = self.chosen.and_then(|sid| self.index_of(sid));
         pick_session(cur, prev, &playing, &alive)
+    }
+
+    /// The sessions as [`Choice`] looks at them.
+    fn players(&self, playing: &[bool]) -> Vec<Player> {
+        let one = |(i, t): (usize, &Tracked)| Player {
+            id: t.sid,
+            app: t.aumid.clone(),
+            playing: playing.get(i).copied().unwrap_or(false),
+            alive: !t.dead,
+        };
+        self.sessions.iter().enumerate().map(one).collect()
+    }
+
+    /// The user's click: the next player, from now on.
+    fn next_player(&mut self) {
+        let players = self.players(&[]);
+        self.choice.next(self.chosen, &players);
+        self.just_picked = true;
+        self.dirty.any = true;
+        self.schedule(Duration::ZERO);
+    }
+
+    /// Tell the UI how many players there are, their names and which one is
+    /// shown, when that changed. In the order they came, as a click goes.
+    fn tell_players(&mut self) {
+        let mut sids: Vec<u64> = self.sessions.iter().filter(|t| !t.dead).map(|t| t.sid).collect();
+        sids.sort_unstable();
+        if self.told.1 == self.chosen && self.told.0 == sids {
+            return;
+        }
+        let aumids: Vec<String> = sids
+            .iter()
+            .filter_map(|sid| self.index_of(*sid))
+            .map(|i| self.sessions[i].aumid.clone())
+            .collect();
+        let players = Players {
+            names: aumids.iter().map(|a| self.app_name(a)).collect(),
+            shown: self.chosen.and_then(|c| sids.iter().position(|s| *s == c)).unwrap_or(0),
+        };
+        self.told = (sids, self.chosen);
+        self.sink.send(AppEvent::MediaPlayers(players));
     }
 
     /// Make `idx` the followed session. Returns true when it changed.
@@ -1016,6 +1074,10 @@ impl Worker {
             self.schedule(delay);
         } else {
             crate::pwarn!("media: player keeps timing out; waiting for its next change");
+            // With nothing of it to show, it is no use holding on to it.
+            if self.meta.is_none() && self.choice.let_go() {
+                self.poke();
+            }
         }
     }
 
@@ -1026,7 +1088,7 @@ impl Worker {
             // Skipping a track, most players report an empty title first; what
             // keeps playing without one is shown with the app's name.
             let now = crate::clock::mono();
-            let shown = self.shown.as_ref().is_some_and(|s| s.meta.untitled && s.meta.app_id == meta.app_id);
+            let shown = self.just_picked || self.shown.as_ref().is_some_and(|s| s.meta.untitled && s.meta.app_id == meta.app_id);
             if !self.untitled.untitled(now, timeline.playing, shown) {
                 if self.shown.as_ref().is_some_and(|s| s.meta.app_id != meta.app_id) {
                     // The buttons already go to this app: the card can't be
@@ -1044,6 +1106,7 @@ impl Worker {
         } else {
             self.untitled.titled();
         }
+        self.just_picked = false;
         self.nothing.something();
         self.nothing_at = None;
         let key = MediaSession::make_track_key(&meta.title, &meta.artist, &meta.album);
@@ -1197,6 +1260,9 @@ impl Worker {
     // -------------------------------------------------------------- commands
 
     fn command(&mut self, cmd: MediaCmd) {
+        if cmd == MediaCmd::NextPlayer {
+            return self.next_player();
+        }
         let Some(i) = self.chosen.and_then(|sid| self.index_of(sid)) else {
             return;
         };
@@ -1219,6 +1285,8 @@ impl Worker {
                 self.pending_seek = matches!(result, Ok(true)).then(|| PendingSeek::new(secs, crate::clock::mono()));
                 result
             }
+            // Attended above: it is no order to a player.
+            MediaCmd::NextPlayer => return,
         };
         match result {
             Ok(true) => {}

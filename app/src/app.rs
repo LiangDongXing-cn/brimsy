@@ -1710,8 +1710,10 @@ impl App {
                 match std::str::from_utf8(bytes).ok().and_then(sim::parse) {
                     Some(ev) => {
                         pinfo!("sim: {}", sim::kind(&ev));
-                        if let (AppEvent::Media(_), Some(s)) = (&ev, self.services.as_mut()) {
-                            s.simulate_media();
+                        if let (AppEvent::Media(_) | AppEvent::MediaPlayers(_), Some(s)) = (&ev, self.services.as_mut()) {
+                            if s.simulate_media() {
+                                self.st.players = Default::default();
+                            }
                         }
                         self.on_event(ev);
                         self.request_frame();
@@ -2197,6 +2199,7 @@ impl App {
                     }
                 }
             }
+            AppEvent::MediaPlayers(p) => self.st.players = p,
             AppEvent::MediaTimeline { track_key, timeline } => {
                 let mut duration_arrived = false;
                 if let Some(m) = self.st.media.as_mut().filter(|m| m.track_key == track_key) {
@@ -5107,6 +5110,7 @@ impl App {
         // la sesión (si no, "sonando" impediría el reposo para siempre).
         if e.media_off {
             state::apply_media(&mut self.st, None);
+            self.st.players = Default::default();
         }
         self.set_pace();
         self.watch_row();

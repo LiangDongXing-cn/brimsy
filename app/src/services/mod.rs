@@ -226,10 +226,10 @@ impl Services {
     }
 
     /// Para el servicio de medios hasta que se cierre la app: lo que suena lo
-    /// dicen los eventos de prueba.
-    pub fn simulate_media(&mut self) {
+    /// dicen los eventos de prueba. `true` si estaba en marcha.
+    pub fn simulate_media(&mut self) -> bool {
         self.simulated_media = true;
-        self.media = None;
+        self.media.take().is_some()
     }
 
     /// Una orden al reproductor activo.

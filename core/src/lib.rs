@@ -48,6 +48,7 @@ pub mod ocr;
 pub mod pageslide;
 pub mod panels;
 pub mod planner_layout;
+pub mod players;
 pub mod pomodoro;
 pub mod pull;
 pub mod quiet;

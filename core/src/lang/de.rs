@@ -936,4 +936,5 @@ pub static TABLE: &[Entry] = &[
     ("Púas", "Spike", "Piks"),
     ("Pinza", "Pinchy", "Zwicki"),
     ("Bibi", "Bibi", "Bibi"),
+    ("Pasar a {}", "Switch to {}", "Zu {} wechseln"),
 ];
