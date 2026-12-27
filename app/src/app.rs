@@ -890,6 +890,7 @@ impl App {
         // el usuario no ha contestado, se le pregunta en el notch.
         autostart::report(self.sink.clone(), None);
         services::update::init(self.sink.clone());
+        services::settings_file::init(self.sink.clone());
         if !self.simulate {
             services::update::tell_if_updated();
         }
@@ -2215,6 +2216,7 @@ impl App {
             AppEvent::Lyrics { track_key, result } => state::apply_lyrics(&mut self.st, &track_key, result),
             AppEvent::Downloaded(paths) => self.add_downloads(paths),
             AppEvent::Zipped(path) => self.zipped(path),
+            AppEvent::SettingsFile(news) => self.settings_file(news),
             AppEvent::ShelfStat(found) => self.apply_shelf_stat(found),
             AppEvent::ShelfThumb { path, image } => {
                 // Solo si aún se espera (un reposo del GPU pudo vaciarlas).
@@ -4998,6 +5000,27 @@ impl App {
         }
     }
 
+    /// Un paso de los ajustes en un archivo. Cargar guarda antes una copia de
+    /// los de ahora; sin ella no cambia nada.
+    fn settings_file(&mut self, news: services::settings_file::News) {
+        use services::settings_file::{keep, set_step, News, Step};
+        match news {
+            News::Step => {}
+            News::Read(incoming) => match serde_json::to_vec_pretty(&self.st.settings) {
+                Ok(now) => keep(now, incoming),
+                Err(e) => {
+                    pwarn!("settings file: no copy of the present ones ({e})");
+                    set_step(Step::NoCopy);
+                }
+            },
+            News::Kept(incoming) => {
+                self.apply_settings(incoming.onto(&self.st.settings));
+                set_step(Step::Loaded);
+            }
+        }
+        self.refresh_settings_window();
+    }
+
     /// Abre la ventana de ajustes, o la trae al frente si ya está (D106).
     fn open_settings(&mut self) {
         if let Some(w) = &self.settings_win {
@@ -5008,6 +5031,7 @@ impl App {
             Ok(w) => {
                 pinfo!("settings: open");
                 self.settings_win = Some(w);
+                services::settings_file::forget();
                 // Por si se instaló otro ayudante de IA desde el arranque.
                 crate::agent_link::report(self.sink.clone(), None);
             }

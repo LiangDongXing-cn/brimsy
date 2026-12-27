@@ -59,6 +59,7 @@ pub mod rusty_look;
 pub mod rusty_skin;
 pub mod seats;
 pub mod settings;
+pub mod settings_file;
 pub mod settings_layout;
 pub mod settings_page;
 pub mod settings_search;

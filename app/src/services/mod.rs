@@ -36,6 +36,7 @@ pub mod power;
 pub mod quick;
 pub mod rusty_dock;
 pub mod session_names;
+pub mod settings_file;
 pub mod shelf_worker;
 pub mod shelf_zip;
 pub mod side_button;

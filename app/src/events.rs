@@ -178,6 +178,8 @@ pub enum AppEvent {
     },
     /// El brillo de la pantalla (0..=100).
     Brightness(u8),
+    /// Los ajustes en un archivo: cómo va, o lo que trae el elegido.
+    SettingsFile(crate::services::settings_file::News),
     /// Se pulsó o se soltó una tecla que aparta el notch.
     /// Los avisos que guarda Windows cambiaron.
     Notes(notchi_core::panels::Notes),
