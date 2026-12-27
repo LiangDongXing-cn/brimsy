@@ -106,6 +106,8 @@ pub enum Did {
     Timer(bool),
     /// Fijado apartado, o suelto.
     Aside(bool),
+    /// El micrófono, como ha quedado.
+    Mic(notchi_core::microphone::State),
     /// Un trago: lo que va hoy y el objetivo (ml).
     Drank(u32, u32),
 }
@@ -347,6 +349,8 @@ pub struct AppState {
     pub online: Option<(bool, bool)>,
     /// Quién usa ahora el micrófono y la cámara.
     pub in_use: notchi_core::panels::InUse,
+    /// Cómo está el micrófono, mientras importa.
+    pub mic: notchi_core::microphone::State,
     /// El PC no se duerme solo: lo pidió el usuario.
     pub awake: bool,
     pub limit_ask: LimitAsk,
@@ -396,6 +400,16 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Lo que se enseña del micrófono, si un programa lo usa.
+    pub fn mic_dot(&self) -> Option<notchi_core::microphone::Dot> {
+        notchi_core::microphone::dot(!self.in_use.microphone.is_empty(), self.mic)
+    }
+
+    /// Lo mismo en el notch cerrado, que tiene su ajuste.
+    pub fn closed_mic_dot(&self) -> Option<notchi_core::microphone::Dot> {
+        self.mic_dot().filter(|_| self.settings.in_use_dot)
+    }
+
     /// Qué figura le toca a una sesión, si cada una tiene la suya.
     pub fn slot_of(&self, session: u64, who: notchi_core::agent::Who) -> usize {
         if self.settings.agent_sessions.figures {
@@ -447,6 +461,7 @@ impl AppState {
             online: None,
             wifi_name: None,
             in_use: Default::default(),
+            mic: Default::default(),
             awake: false,
             limit_ask: LimitAsk::No,
             app_icons: Default::default(),

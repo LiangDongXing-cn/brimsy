@@ -12,6 +12,7 @@ use crate::winfmt;
 use notchi_core::equalizer;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
+use notchi_core::microphone;
 use notchi_core::todo::{fmt_time, Task};
 use notchi_core::water::{fmt_liters, today_ml};
 use notchi_core::{t, tf};
@@ -343,6 +344,9 @@ const DND_ON: Text = Text::new("No molestar activado", "Do not disturb on");
 const DND_OFF: Text = Text::new("No molestar desactivado", "Do not disturb off");
 const TIMER_ON: Text = Text::new("Temporizador en marcha", "Timer running");
 const TIMER_OFF: Text = Text::new("Temporizador en pausa", "Timer paused");
+const MIC_ON: Text = Text::new("Micrófono activado", "Microphone on");
+const MIC_OFF: Text = Text::new("Micrófono desactivado", "Microphone off");
+const MIC_NONE: Text = Text::new("No hay micrófono", "No microphone");
 const ASIDE_ON: Text = Text::new("Se aparta solo", "Moves aside by itself");
 const ASIDE_OFF: Text = Text::new("Se queda en su sitio", "Stays in place");
 
@@ -358,13 +362,23 @@ pub fn hud_value(k: &HudKind) -> String {
         HudKind::Did(Did::Dnd(on)) => (if *on { DND_ON } else { DND_OFF }).to_string(),
         HudKind::Did(Did::Timer(on)) => (if *on { TIMER_ON } else { TIMER_OFF }).to_string(),
         HudKind::Did(Did::Aside(on)) => (if *on { ASIDE_ON } else { ASIDE_OFF }).to_string(),
+        HudKind::Did(Did::Mic(state)) => (match state.muted() {
+            Some(true) => MIC_OFF,
+            Some(false) => MIC_ON,
+            None => MIC_NONE,
+        })
+        .to_string(),
         HudKind::Did(Did::Drank(ml, goal)) => notchi_core::tf!("{} de {}", "{} of {}", fmt_liters(*ml), fmt_liters(*goal)),
     }
 }
 
 /// Un HUD compacto (spec de avisos y HUDs, 5.2) sobre el cuerpo de 220×36:
 /// icono, barra y número; Bloq Mayús e idioma, centrados.
-pub fn draw_hud(ui: &mut Ui, st: &AppState, body: Rect, k: &HudKind) {
+pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
+    if matches!(k, HudKind::Did(Did::Mic(_))) {
+        mic_button(ui, st, body);
+    }
+    let st = &*st;
     let cy = body.y + body.h / 2.0;
     let value = hud_value(k);
     match k {
@@ -410,6 +424,11 @@ pub fn draw_hud(ui: &mut Ui, st: &AppState, body: Rect, k: &HudKind) {
                 HudKind::Did(Did::Dnd(on)) => (if *on { Icon::MoonFill } else { Icon::Moon }, on.then_some(palette::PURPLE)),
                 HudKind::Did(Did::Timer(on)) => (Icon::Timer, on.then_some(palette::FOCUS)),
                 HudKind::Did(Did::Aside(on)) => (Icon::Lock, on.then_some(palette::GREEN)),
+                // Callado, tachado y rojo como en el notch.
+                HudKind::Did(Did::Mic(state)) => match state.muted() {
+                    Some(false) => (Icon::Mic, None),
+                    muted => (Icon::MicOff, muted.map(|_| palette::RED)),
+                },
                 HudKind::Did(Did::Drank(..)) => (Icon::Drop, Some(palette::WATER)),
                 k => (Icon::CapsLock, (*k == HudKind::CapsLock(true)).then_some(palette::GREEN)),
             };
@@ -528,7 +547,7 @@ fn draw_question(ui: &mut Ui, body: Rect, icon: Icon, ask: &str, sub: &str) -> O
 /// negrita en el centro y, a la derecha, el ecualizador mientras hay una
 /// sesión de música, y la luna de "No molestar" si está puesto. Con un vídeo, su miniatura va en el sitio de la
 /// batería (D158). En modo minimal (6 dp) no cabe nada.
-pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
+pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // En minimalista es una raya: al encoger hacia ella, tampoco sale nada.
     if st.settings.minimal || body.h < 16.0 {
         return;
@@ -564,7 +583,7 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
     let bars = closed_bars(st);
     let up = if dots && (bars.is_some() || st.settings.dnd) { 3.0 } else { 0.0 };
     if let Some(m) = bars {
-        draw_equalizer(ui, Point::new(body.right() - 19.0, cy - up), m.is_playing(), st.now);
+        draw_equalizer(ui, Point::new(body.right() - DOTS_X, cy - up), m.is_playing(), st.now);
     }
     if st.settings.dnd {
         let x = if bars.is_some() { 19.0 + CLOSED_MOON } else { 19.0 };
@@ -572,25 +591,74 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
         ui.c.icon(Icon::MoonFill, r, palette::TEXT_DIM);
     }
     if dots {
-        let y = if up > 0.0 { cy + 8.5 } else { cy };
-        in_use_dots(ui, st, Point::new(body.right() - 19.0, y));
+        let y = if up > 0.0 { cy + 8.7 } else { cy };
+        let side = if up > 0.0 { MIC_OFF_LOW } else { MIC_OFF_SIDE };
+        in_use_dots(ui, st, body, y, side);
+        mic_button(ui, st, body);
+    }
+}
+
+/// Dónde se pulsa el del micrófono en un notch de cuerpo `body`. Sale de la
+/// forma del cerrado en reposo y no de `body`: ni crecer bajo el puntero ni el
+/// HUD que contesta lo mueven, y otro clic en el mismo punto lo deshace. Por
+/// arriba deja el borde de la pantalla, por donde se abre el notch.
+fn mic_zone(st: &AppState, body: Rect) -> Option<Rect> {
+    st.closed_mic_dot().filter(|_| !st.settings.minimal)?;
+    let half = closed_width(st.closed_text_w, closed_side(st)) / 2.0;
+    let lift = if st.settings.lift_on_hover {
+        crate::app::HOVER_LIFT.0 / 2.0
+    } else {
+        0.0
+    };
+    let (from, to) = microphone::hit(!st.in_use.camera.is_empty(), lift);
+    let at = body.center().x + half - DOTS_X;
+    Some(Rect::new(at + from, body.y + 6.0, to - from, 28.0))
+}
+
+/// El botón del micrófono del notch cerrado.
+pub fn mic_id() -> crate::ui::WidgetId {
+    wid("closed.mic")
+}
+
+/// Atiende al del micrófono, dibujado aparte: también debajo del HUD que dice
+/// cómo ha quedado.
+fn mic_button(ui: &mut Ui, st: &mut AppState, body: Rect) {
+    if let Some(r) = mic_zone(st, body) {
+        if ui.button(mic_id(), r).clicked {
+            st.cmd(Command::PressMic);
+        }
     }
 }
 
 /// Los puntos de que algo usa el micrófono (naranja) y la cámara (verde), los
-/// colores que ya les dan los teléfonos. Uno va en `c`; los dos, a cada lado.
-pub fn in_use_dots(ui: &mut Ui, st: &AppState, c: Point) {
-    const R: f32 = 1.9;
-    let lit = [
-        (!st.in_use.microphone.is_empty(), palette::ORANGE),
-        (!st.in_use.camera.is_empty(), palette::GREEN),
-    ];
-    let n = lit.iter().filter(|l| l.0).count();
-    for (i, (_, color)) in lit.iter().filter(|l| l.0).enumerate() {
-        let x = c.x + (i as f32 - (n - 1) as f32 / 2.0) * 6.5;
-        ui.c.fill_circle(Point::new(x, c.y), R, *color);
+/// colores que ya les dan los teléfonos. Con el micrófono callado, él tachado:
+/// que nadie hable sin que le oigan.
+fn in_use_dots(ui: &mut Ui, st: &AppState, body: Rect, y: f32, side: f32) {
+    let c = Point::new(body.right() - DOTS_X, y);
+    let (mic, camera) = microphone::dots(st.mic_dot().is_some(), !st.in_use.camera.is_empty());
+    if let Some(x) = camera {
+        ui.c.fill_circle(Point::new(c.x + x, c.y), microphone::DOT_R, palette::GREEN);
+    }
+    let Some((x, dot)) = mic.zip(st.mic_dot()) else { return };
+    // Bajo el puntero crece un poco: se pulsa.
+    let secs = if ui.input.calm { 0.0 } else { 0.12 };
+    let over = mic_zone(st, body).is_some_and(|r| ui.hovered(r));
+    let hot = ui.ease(wid("closed.mic.hot"), 0.0, if over { 1.0 } else { 0.0 }, secs);
+    let c = Point::new(c.x + x, c.y);
+    match dot {
+        microphone::Dot::Live => ui.c.fill_circle(c, microphone::DOT_R + hot, palette::ORANGE),
+        microphone::Dot::Muted => {
+            let side = side + hot;
+            ui.c.icon(Icon::MicOff, Rect::from_center(c, side, side), palette::RED);
+        }
     }
 }
+
+/// Del borde derecho al centro del ecualizador y de los puntos.
+const DOTS_X: f32 = 19.0;
+/// El micrófono tachado: solo, y bajo el ecualizador o la luna.
+const MIC_OFF_SIDE: f32 = 13.0;
+const MIC_OFF_LOW: f32 = 11.0;
 
 /// El sitio de la mascota que bebe en el HUD de un trago.
 const SIP_W: f32 = 60.0;
@@ -676,6 +744,24 @@ fn hud_value_layout(value_w: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_microphones_button_stays_under_the_pointer() {
+        let mut st = AppState::new(Default::default(), Default::default());
+        st.closed_text_w = 38.0;
+        let at = |w: f32, h: f32| Rect::new(500.0 - w / 2.0, 0.0, w, h);
+        let rest = at(CLOSED_W, 30.0);
+        assert_eq!(mic_zone(&st, rest), None, "nadie lo usa");
+        st.in_use.microphone = vec!["Call".into()];
+        let zone = mic_zone(&st, rest).unwrap();
+        assert!(zone.w >= 24.0 && rest.bottom() - zone.y >= 24.0);
+        // Ni crecer bajo el puntero ni el HUD que contesta lo mueven.
+        let (w, h, _) = crate::app::HOVER_LIFT;
+        assert_eq!(mic_zone(&st, at(CLOSED_W + w, 30.0 + h)), Some(zone));
+        assert_eq!(mic_zone(&st, at(220.0, 36.0)), Some(zone));
+        st.settings.in_use_dot = false;
+        assert_eq!(mic_zone(&st, rest), None, "sin punto no hay botón");
+    }
 
     #[test]
     fn the_closed_notch_makes_room_for_the_thumbnail() {

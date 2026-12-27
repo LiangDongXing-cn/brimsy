@@ -25,6 +25,7 @@ pub mod keys;
 pub mod look_watch;
 pub mod lyrics;
 pub mod media;
+pub mod microphone;
 pub mod network;
 pub mod note_open;
 mod note_store;

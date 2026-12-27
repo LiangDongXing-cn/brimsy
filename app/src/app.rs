@@ -34,6 +34,7 @@ use notchi_core::glass_prefs::GlassPrefs;
 use notchi_core::hover::{HoverEvent, HoverFsm};
 use notchi_core::hush::Caller;
 use notchi_core::mascot::{can_rest, rest_wait, Mascot, RestBlockers, SLEEP_AFTER_S};
+use notchi_core::microphone::{Dot, State};
 use notchi_core::pageslide::{is_forward, PageSlide};
 use notchi_core::pull::Pull;
 use notchi_core::seats::Guise;
@@ -171,7 +172,7 @@ const REOPEN_S: f64 = 0.3;
 /// acariciar a la mascota: no se la espera.
 const EDGE_DP: f32 = 4.0;
 /// Crecimiento del notch cerrado (ancho, alto, radio) mientras el puntero está encima.
-const HOVER_LIFT: (f32, f32, f32) = (12.0, 4.0, 2.0);
+pub const HOVER_LIFT: (f32, f32, f32) = (12.0, 4.0, 2.0);
 /// El contenido entrante empieza a esta escala y estos dp más arriba, y se
 /// asienta desde el borde mientras aparece.
 const CONTENT_SCALE_FROM: f32 = 0.94;
@@ -628,6 +629,12 @@ pub struct App {
     dock_awaited: Option<u32>,
     /// El hilo del panel abierto.
     panel_service: Option<services::panels::PanelService>,
+    /// Arranca la primera vez que hace falta; en una prueba, nunca.
+    microphone: Option<services::microphone::Microphone>,
+    /// Se le ha pedido que avise de los cambios.
+    mic_heard: bool,
+    /// El puntero está sobre el punto del micrófono, que se pulsa: ahí no abre.
+    on_mic: bool,
     /// Arranca con el primer icono que se pide.
     app_icons: Option<services::app_icons::AppIcons>,
     /// Lo último que se le dijo al dock de sus islas, y a cuál.
@@ -799,6 +806,9 @@ impl App {
             row_watched: false,
             dock_awaited: None,
             panel_service: None,
+            microphone: None,
+            mic_heard: false,
+            on_mic: false,
             app_icons: None,
             sides_told: None,
             start_told: None,
@@ -1265,6 +1275,9 @@ impl App {
                     } else if !self.expanded && now - self.left_at < REOPEN_S {
                         // De vuelta al notch mientras aún se cierra.
                         self.come_back();
+                    } else if self.over_mic(p) {
+                        // No se abre: taparía lo que se va a pulsar.
+                        self.on_mic = true;
                     } else {
                         self.hover.pointer_inside(now);
                         self.sync_hover_timer();
@@ -1272,6 +1285,15 @@ impl App {
                 } else if p.y < EDGE_DP && !self.expanded && self.peek.is_none() && self.pettable() {
                     // De la mascota al borde: se abre sin esperar a que se vaya.
                     self.hover.pointer_inside(clock::mono());
+                    self.sync_hover_timer();
+                } else if self.over_mic(p) != self.on_mic {
+                    self.on_mic = !self.on_mic;
+                    if self.on_mic {
+                        self.hover.pointer_outside(clock::mono());
+                    } else if !self.expanded && self.peek.is_none() && !self.pettable_at(p) {
+                        // Del punto al resto del notch: como si acabara de entrar.
+                        self.hover.pointer_inside(clock::mono());
+                    }
                     self.sync_hover_timer();
                 }
                 self.request_frame();
@@ -1314,6 +1336,8 @@ impl App {
                         self.st.visits.pet(clock::mono());
                     }
                     self.arm_visit();
+                } else if self.over_mic(p) {
+                    // Lo atiende la interfaz al soltar, y el notch no se abre.
                 } else if !self.expanded && !self.dbl_press {
                     // Un clic sobre el notch cerrado lo abre sin esperar al
                     // retardo; sobre un aviso, en su página (Agua, To-do). La
@@ -2052,6 +2076,7 @@ impl App {
                         self.st.count_notes(notes);
                     }
                     self.st.panels.take(news);
+                    self.mic_in_panel();
                     self.request_frame();
                 }
             }
@@ -2378,7 +2403,18 @@ impl App {
             }
             AppEvent::InUse(who) => {
                 self.st.in_use = who;
+                self.sync_mic();
+                self.check_rest();
                 self.request_frame();
+            }
+            AppEvent::Microphone { state, asked } => {
+                // Uno que se cruzó con el fin de la llamada ya no cuenta.
+                if self.simulate || self.mic_heard {
+                    self.mic_is(state);
+                }
+                if asked {
+                    self.offer_hud(HudKind::Did(Did::Mic(state)));
+                }
             }
             AppEvent::ChargeLimit { ok } => {
                 use crate::state::LimitAsk;
@@ -2615,12 +2651,14 @@ impl App {
         if !self.simulate {
             self.panel_service = services::panels::PanelService::start(kind, self.sink.clone());
         }
+        self.sync_mic();
         self.request_frame();
     }
 
     fn close_panel(&mut self) {
         if self.st.panel.take().is_some() {
             self.panel_service = None;
+            self.sync_mic();
             self.st.ui.panels.forget_secret();
             self.blur_text();
             self.request_frame();
@@ -2665,6 +2703,7 @@ impl App {
     /// El puntero ha dejado la parte de la ventana que coge el ratón.
     fn pointer_left(&mut self) {
         self.hovering = false;
+        self.on_mic = false;
         let below = self.left_below();
         self.input.mouse = None;
         self.want_side_button(false);
@@ -2747,6 +2786,7 @@ impl App {
         }
         if !self.expanded {
             self.expanded = true;
+            self.on_mic = false;
         }
         // Rusty Files pudo cambiar de tema o de énfasis con el notch cerrado (D157).
         self.refresh_skin();
@@ -3078,6 +3118,11 @@ impl App {
 
     fn hit_at(&self, p: Point) -> Option<Hit> {
         self.hits.iter().rev().find(|h| h.rect.contains(p)).copied()
+    }
+
+    /// Si `p` está sobre el punto del micrófono del notch cerrado.
+    fn over_mic(&self, p: Point) -> bool {
+        !self.expanded && self.peek.is_none() && self.hit_at(p).is_some_and(|h| h.id == activities::mic_id())
     }
 
     /// Si `p` está sobre una parte de la ventana que coge el ratón: todo el
@@ -4210,6 +4255,7 @@ impl App {
                 self.show_sip(m);
             }
             Action::Aside => self.toggle_aside_lock(),
+            Action::Mic => self.press_mic(),
             Action::Minimal => self.set_minimal(!self.st.settings.minimal, "hotkey"),
             Action::Settings => self.open_settings(),
             Action::Close => self.collapse(),
@@ -4242,6 +4288,72 @@ impl App {
             _ => {}
         }
         self.request_frame();
+    }
+
+    /// El micrófono importa: un programa lo usa y se ve, o está abierto el
+    /// panel de sonido. Solo entonces se pide a Windows que avise.
+    fn sync_mic(&mut self) {
+        let s = &self.st.settings;
+        let shown = self.st.mic_dot().is_some() && (s.in_use_dot || s.taskbar_row);
+        let want = shown || self.st.panel == Some(notchi_core::panels::Kind::Volume);
+        if self.simulate || want == self.mic_heard {
+            return;
+        }
+        self.mic_heard = want;
+        if !want {
+            self.st.mic = Default::default();
+        }
+        if let Some(m) = self.microphone() {
+            m.listen(want);
+        }
+    }
+
+    /// Su hilo, que arranca la primera vez.
+    fn microphone(&mut self) -> Option<&services::microphone::Microphone> {
+        if self.microphone.is_none() {
+            self.microphone = services::microphone::Microphone::start(self.sink.clone());
+        }
+        self.microphone.as_ref()
+    }
+
+    /// Calla el micrófono, o deja de hacerlo. Contesta un HUD, cuando Windows
+    /// lo ha hecho de verdad.
+    fn press_mic(&mut self) {
+        if self.simulate {
+            // El de este PC no se toca.
+            let state = State::of(self.st.mic.pressed().as_slice());
+            self.on_event(AppEvent::Microphone { state, asked: true });
+        } else if let Some(m) = self.microphone() {
+            m.press();
+        }
+    }
+
+    /// Lo mismo desde el panel de sonido, que ya lo enseña.
+    fn set_mic(&mut self, muted: bool) {
+        self.mic_is(State::of(&[muted]));
+        if !self.simulate {
+            if let Some(m) = self.microphone() {
+                m.set(muted);
+            }
+        }
+    }
+
+    fn mic_is(&mut self, state: State) {
+        if self.st.mic != state {
+            pinfo!("microphone: {state:?}");
+        }
+        self.st.mic = state;
+        self.mic_in_panel();
+        self.check_rest();
+        self.request_frame();
+    }
+
+    /// El panel de sonido lee cada poco; esto llega en el momento, y manda.
+    fn mic_in_panel(&mut self) {
+        let mic = self.st.panels.sound.as_mut().and_then(|s| s.mic.as_mut());
+        if let (Some(m), Some(muted)) = (mic, self.st.mic.muted()) {
+            m.muted = muted;
+        }
     }
 
     /// Abre el notch en `p`; si ya está en ella, lo cierra.
@@ -4921,6 +5033,7 @@ impl App {
         if let Some(s) = self.services.as_mut() {
             s.reconcile(&needs(&new), &self.sink);
         }
+        self.sync_mic();
         self.sync_clip_listener();
         self.sync_downloads();
         if old.keep_clipboard != new.keep_clipboard {
@@ -5029,7 +5142,13 @@ impl App {
         RestBlockers {
             mascot_on: self.st.settings.mascot,
             minimal: self.st.settings.minimal,
-            busy: self.expanded || self.peek.is_some() || self.hud.is_some() || self.st.drop_zone.is_some(),
+            // El micrófono tachado no se tapa con una siesta: en una llamada se
+            // está un buen rato sin tocar nada.
+            busy: self.expanded
+                || self.peek.is_some()
+                || self.hud.is_some()
+                || self.st.drop_zone.is_some()
+                || self.st.closed_mic_dot() == Some(Dot::Muted),
             music_playing: self.st.media.as_ref().is_some_and(|m| m.is_playing()),
             fullscreen: self.fullscreen,
             dnd: self.st.settings.hushes(Caller::Mascot),
@@ -5909,6 +6028,8 @@ impl App {
                         i.ask(key);
                     }
                 }
+                Command::PressMic => self.press_mic(),
+                Command::Panel(notchi_core::panels::Do::MicMute(on)) => self.set_mic(on),
                 Command::Panel(what) => {
                     if matches!(what, notchi_core::panels::Do::Tray(..)) {
                         self.menu_until = clock::mono() + 1.0;

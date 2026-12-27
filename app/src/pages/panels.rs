@@ -1014,6 +1014,14 @@ fn mute_text(muted: bool) -> &'static str {
     }
 }
 
+/// Lo que hace pulsar el micrófono.
+pub fn mic_text(muted: bool) -> &'static str {
+    match muted {
+        true => t!("Activar el micrófono", "Turn the microphone on"),
+        false => t!("Silenciar el micrófono", "Mute the microphone"),
+    }
+}
+
 /// El micrófono en uso: callarlo y su nivel.
 fn mic_row(ui: &mut Ui, st: &mut AppState, m: Mic, r: Rect) {
     let b = Rect::from_center(Point::new(r.x + 13.0, r.center().y), 28.0, 28.0);
@@ -1025,10 +1033,7 @@ fn mic_row(ui: &mut Ui, st: &mut AppState, m: Mic, r: Rect) {
     if ui.icon_button(id, b, icon, ink, 17.0).clicked {
         st.cmd(Command::Panel(Do::MicMute(!m.muted)));
     }
-    crate::tips::tip(ui, id, b, || match m.muted {
-        true => t!("Activar el micrófono", "Turn the microphone on").into(),
-        false => t!("Silenciar el micrófono", "Mute the microphone").into(),
-    });
+    crate::tips::tip(ui, id, b, || mic_text(m.muted).into());
     let bar = Rect::new(r.x + 40.0, r.y, r.w - 40.0, ROW);
     let color = if m.muted { palette::TEXT_FAINT } else { palette::TASK_CORAL };
     if let Some(l) = slider(ui, wid("panel.mic.level"), bar, m.level, color) {
