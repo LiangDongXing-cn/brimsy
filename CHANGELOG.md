@@ -10,6 +10,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 ### Better
 - Frosted and Liquid stay glass when the notch shows in screenshots. The picture behind them then stands still, and is renewed when you open the notch or change window. Before, they turned into Smoked.
 - *Do not disturb* in the More panel works while app notifications come out in the notch. It showed the state of Windows, which Brimsy keeps on then, so a click did nothing.
+- Buttons that open a page of Windows Settings bring it to the front. If Settings was already open behind other windows, it changed page there and the button seemed dead.
 
 ## 0.9.1
 

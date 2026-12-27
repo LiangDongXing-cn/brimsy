@@ -12,6 +12,7 @@
 use notchi_core::nowplaying::{pick_window, WindowInfo};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 use windows::core::{w, GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, BOOL, FILETIME, HWND, LPARAM, TRUE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -26,9 +27,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GetAncestor, GetClassNameW, GetLastActivePopup, GetWindow, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow,
-    ShowWindowAsync, ASFW_ANY, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, SW_SHOWNORMAL, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    AllowSetForegroundWindow, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetWindow,
+    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetForegroundWindow, SetWindowPos, ShowWindowAsync, ASFW_ANY, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOWNORMAL, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 /// Llamadas al Shell a la vez. Las que se quedan colgadas en un recurso de
@@ -158,9 +160,58 @@ pub fn open_uri(page: Uri) {
         if com {
             CoUninitialize();
         }
+        if (r.0 as isize) > 32 && uri.to_string().is_ok_and(|u| u.starts_with("ms-settings:")) {
+            settings_to_front();
+        }
     };
     if let Err(e) = std::thread::Builder::new().name("notchi-shell".into()).spawn(open) {
         crate::pwarn!("shell: no thread: {e}");
+    }
+}
+
+/// La app Configuración de Windows.
+const WINDOWS_SETTINGS: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+/// Lo que se espera a que salga: con el disco ocupado tarda varios segundos.
+const SETTINGS_WAIT: Duration = Duration::from_secs(8);
+const SETTINGS_LOOK: Duration = Duration::from_millis(150);
+
+/// Configuración, si ya estaba abierta, cambia de página donde esté: detrás de
+/// otras ventanas parece que el botón no hizo nada. Se espera a que salga y se
+/// pone delante. Si mientras tanto alguien pasa a otra ventana, se deja ahí.
+fn settings_to_front() {
+    let before = unsafe { GetForegroundWindow() };
+    let since = Instant::now();
+    while since.elapsed() < SETTINGS_WAIT {
+        std::thread::sleep(SETTINGS_LOOK);
+        let windows = desktop_windows();
+        let shown = windows
+            .iter()
+            .find(|w| !w.aside && w.info.app_id.eq_ignore_ascii_case(WINDOWS_SETTINGS))
+            .map(|w| w.hwnd);
+        let front = unsafe { GetForegroundWindow() };
+        if shown == Some(front) {
+            return;
+        }
+        if front != before && !front.is_invalid() {
+            return;
+        }
+        if let Some(hwnd) = shown {
+            if !bring(hwnd) {
+                raise(hwnd);
+            }
+            return;
+        }
+    }
+    crate::pwarn!("shell: Windows Settings did not show up");
+}
+
+/// Encima de las demás sin darle el teclado, para cuando Windows no deja
+/// cambiar la ventana de delante.
+fn raise(hwnd: HWND) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    unsafe {
+        let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
     }
 }
 
@@ -251,7 +302,8 @@ fn show_window(app_id: &str, title: &str) -> bool {
     true
 }
 
-fn bring(root: HWND) {
+/// Si Windows la puso delante.
+fn bring(root: HWND) -> bool {
     let shown = unsafe {
         if IsIconic(root).as_bool() {
             // Sin esperar: la ventana de otro programa puede estar colgada.
@@ -267,6 +319,7 @@ fn bring(root: HWND) {
     } else {
         crate::pwarn!("shell: Windows did not let the window come to the front");
     }
+    shown
 }
 
 /// Trae al frente la ventana en la que trabaja un ayudante: la que dijo él
@@ -502,5 +555,22 @@ mod tests {
         assert!(!openable(r"\\srv"));
         assert!(!openable(""));
         assert!(!openable(&format!("C:\\{}", "a".repeat(40_000))));
+    }
+
+    /// Con Configuración ya abierta detrás de otra ventana, el botón la trae.
+    #[test]
+    #[ignore = "opens Windows Settings on this PC"]
+    fn a_settings_page_comes_out_from_behind() {
+        let place = || {
+            desktop_windows()
+                .iter()
+                .filter(|w| !w.aside)
+                .position(|w| w.info.app_id.eq_ignore_ascii_case(WINDOWS_SETTINGS))
+        };
+        println!("before: {:?}", place());
+        open_uri(Uri::Power);
+        std::thread::sleep(Duration::from_secs(5));
+        println!("after: {:?}", place());
+        assert_eq!(place(), Some(0));
     }
 }
