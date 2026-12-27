@@ -2,7 +2,7 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## Unreleased
+## 0.9.2
 
 ### New
 - *Battery saver* has a switch in the battery panel: Windows then saves whenever the charger is out. Turn it off and Windows is back to the level it had before.
