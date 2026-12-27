@@ -499,6 +499,9 @@ struct Worker {
     nothing_at: Option<Instant>,
     last_refresh: Option<Instant>,
     resync_at: Option<Instant>,
+    /// Lo que se pidió con el botón (sonar o no), hasta ver si el reproductor
+    /// lo hizo.
+    asked: Option<bool>,
     connect_at: Option<Instant>,
     connect_backoff: Duration,
 }
@@ -531,6 +534,7 @@ impl Worker {
             nothing_at: None,
             last_refresh: None,
             resync_at: None,
+            asked: None,
             connect_at: None,
             connect_backoff: CONNECT_RETRY_MIN,
         }
@@ -616,6 +620,7 @@ impl Worker {
         }
         if self.resync_at.is_some_and(|t| t <= now) {
             self.resync_at = None;
+            self.check_asked();
             self.force_timeline = true;
             self.poke();
         }
@@ -1197,7 +1202,11 @@ impl Worker {
         };
         let session = self.sessions[i].session.clone();
         let result = match &cmd {
-            MediaCmd::PlayPause => toggle_play_pause(&session),
+            MediaCmd::PlayPause => {
+                let play = playback_status(&session) != PlaybackStatus::Playing;
+                self.asked = Some(play);
+                play_or_pause(&session, play)
+            }
             MediaCmd::Next => run_bool(session.TrySkipNextAsync()),
             MediaCmd::Prev => run_bool(session.TrySkipPreviousAsync()),
             MediaCmd::Seek(s) => {
@@ -1226,22 +1235,40 @@ impl Worker {
         self.resync_at = Some(Instant::now() + RESYNC_AFTER_CMD);
     }
 
+    /// Un reproductor puede aceptar la orden y no hacer nada: que se sepa.
+    fn check_asked(&mut self) {
+        let Some(play) = self.asked.take() else { return };
+        let now = self
+            .chosen
+            .and_then(|sid| self.index_of(sid))
+            .map(|i| playback_status(&self.sessions[i].session));
+        if now.is_some_and(|s| (s == PlaybackStatus::Playing) != play) {
+            crate::pwarn!("media: the player did not {}", if play { "play" } else { "pause" });
+        }
+    }
+
     fn session_seek(&self, session: &Session, secs: f64) -> Result<bool, OpErr> {
         let ticks = ((secs * TICKS_PER_S).round() as i64).saturating_add(self.start_ticks);
         run_bool(session.TryChangePlaybackPositionAsync(ticks))
     }
 }
 
-fn toggle_play_pause(session: &Session) -> Result<bool, OpErr> {
+/// Asks for what the button says, play or pause, when the player offers it on
+/// its own: a browser can accept the toggle and keep playing (issue 3). The
+/// toggle is for players that have only that.
+fn play_or_pause(session: &Session, play: bool) -> Result<bool, OpErr> {
+    let direct = || run_bool(if play { session.TryPlayAsync() } else { session.TryPauseAsync() });
+    let offered = session.GetPlaybackInfo().and_then(|i| i.Controls()).and_then(|c| match play {
+        true => c.IsPlayEnabled(),
+        false => c.IsPauseEnabled(),
+    });
+    if offered.unwrap_or(false) && matches!(direct(), Ok(true)) {
+        return Ok(true);
+    }
     if run_bool(session.TryTogglePlayPauseAsync())? {
         return Ok(true);
     }
-    // Some players only implement separate play and pause.
-    if playback_status(session) == PlaybackStatus::Playing {
-        run_bool(session.TryPauseAsync())
-    } else {
-        run_bool(session.TryPlayAsync())
-    }
+    direct()
 }
 
 // ------------------------------------------------------------------ reading
@@ -1598,6 +1625,29 @@ mod tests {
         assert_eq!(pick_session(None, Some(1), &[false, false, false], &alive), Some(1));
         assert_eq!(pick_session(None, None, &[false, false, false], &alive), Some(0));
         assert_eq!(pick_session(None, None, &[], &[]), None);
+    }
+
+    /// By hand, with a player of one's own: `BRIMSY_MEDIA_APP=msedge` and a page
+    /// titled "Brimsy test" that plays. Touches no other session.
+    #[test]
+    #[ignore]
+    fn pauses_and_plays_a_real_player() {
+        let app = std::env::var("BRIMSY_MEDIA_APP").expect("BRIMSY_MEDIA_APP").to_lowercase();
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
+        let mgr = wait(&Manager::RequestAsync().unwrap(), CONNECT_TIMEOUT).unwrap();
+        let session = mgr
+            .GetSessions()
+            .unwrap()
+            .into_iter()
+            .find(|s| {
+                clean(s.SourceAppUserModelId()).to_lowercase().contains(&app) && read_props(s).is_ok_and(|p| p.title == "Brimsy test")
+            })
+            .expect("the test page is not playing");
+        for play in [false, true, false] {
+            assert!(play_or_pause(&session, play).unwrap());
+            std::thread::sleep(RESYNC_AFTER_CMD);
+            assert_eq!(playback_status(&session) == PlaybackStatus::Playing, play);
+        }
     }
 
     #[test]

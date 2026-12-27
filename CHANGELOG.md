@@ -2,9 +2,11 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## Unreleased
+## 0.9.1
 
 ### Better
+- Brimsy looks for a new version by itself: at the start and every six hours. New installs have it on; if you had it off, it stays off (Settings → About). As a Rusty Files add-on it never asks, Rusty Files updates it.
+- Pause and play tell the player exactly that. Before, it sent a play/pause toggle, and someone's browser kept playing.
 - The reminder to drink no longer comes the moment you switch the PC on: the hour counts from when you sign in, or from when it wakes after a long sleep. Restarting Brimsy does not repeat one you just had.
 - Windows' own volume and brightness bar stays away from the first key press after switching the PC on. Before, it could show until you changed a setting.
 - Click the alert sound you chose again to hear its other tunes: a drink, a task and a timer each have their own.

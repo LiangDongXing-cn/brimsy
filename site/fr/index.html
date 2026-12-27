@@ -209,7 +209,7 @@
       <dl class="stats">
         <div><dt>&lt; 1 %</dt><dd>d'un cœur du processeur quand l'encoche est fermée et qu'il ne se passe rien</dd></div>
         <div><dt>3,9 Mo</dt><dd>à télécharger : un seul programme, écrit en Rust, sans moteur de navigateur</dd></div>
-        <div><dt>1</dt><dd>connexion à Internet d'origine : les paroles de LRCLIB, et seulement quand vous les ouvrez</dd></div>
+        <div><dt>2</dt><dd>connexions à Internet d'origine : les paroles de LRCLIB, seulement quand vous les ouvrez, et GitHub pour voir s'il y a une nouvelle version</dd></div>
       </dl>
       <p>Environ 50 Mo de mémoire au repos. Une mascotte occupée demande plus : autour de 5 % d'un cœur sur notre portable. Ni compte, ni télémétrie, ni droits d'administrateur pour l'installer.</p>
     </div>
@@ -242,7 +242,7 @@
         <div><dt>Pomodoro et eau</dt><dd>Concentration et pauses, et un objectif d'eau quotidien.</dd></div>
         <div><dt>Appareils</dt><dd>Batteries des casques, souris, claviers et manettes, en Bluetooth ou avec bon nombre de leurs propres récepteurs 2,4 GHz. Un clic en dit plus. Désactivé tant que vous ne l'activez pas.</dd></div>
         <div><dt>Barre des tâches</dt><dd>Démarrer, recherche, réseau, son, batterie, horloge et notifications en haut de l'encoche. Tout s'ouvre dedans ; glissez ou cliquez d'un panneau à l'autre. Un essai, désactivé tant que vous ne l'activez pas.</dd></div>
-        <div><dt>Alertes</dt><dd>Chargeur, casque, Internet, volume, luminosité, verrouillage majuscules et langue du clavier, avec cinq jeux de sons au choix.</dd></div>
+        <div><dt>Alertes</dt><dd>Chargeur, tout appareil sans fil qui se connecte, Internet, volume, luminosité, verrouillage majuscules et langue du clavier, avec cinq jeux de sons au choix.</dd></div>
         <div><dt>Notifications des applis</dt><dd>Elles sortent de l'encoche et non du coin de l'écran. Un clic ouvre cette capture, ce mail ou ce chat, et vous choisissez combien de temps elles restent. Désactivé tant que vous ne l'activez pas.</dd></div>
         <div><dt>S'écarter</dt><dd>Maintenez Maj à proximité, ou le bouton suivant de la souris dessus, et cliquez ce qui est dessous. Ou gardez-la à l'écart avec le bouton précédent de la souris.</dd></div>
         <div><dt>À vous</dt><dd>Cinq styles, n'importe quel écran, de 80 à 160 %, et des réglages où l'on peut chercher.</dd></div>
@@ -282,8 +282,7 @@
     <h2 id="privacy">Vie privée</h2>
     <div class="band-body">
       <ul class="plain">
-        <li>D'origine, la seule connexion de l'application va vers LRCLIB, pour les paroles : titre, artiste, album et durée, quand vous les ouvrez.</li>
-        <li>Elle peut demander à GitHub, une fois par jour, s'il y a une nouvelle version. C'est désactivé jusqu'à ce que vous l'activiez, et n'envoie rien sur vous. Une nouvelle version ne s'installe que si vous cliquez sur Mettre à jour.</li>
+        <li>D'origine, l'application se connecte à deux endroits. À LRCLIB, pour les paroles : titre, artiste, album et durée, quand vous les ouvrez. Et à GitHub, pour une nouvelle version : au démarrage et toutes les six heures. Cela n'envoie rien sur vous, et vous pouvez le désactiver. Une nouvelle version ne s'installe que si vous cliquez sur Mettre à jour.</li>
         <li>La page Agents lit les tokens dans les conversations que Claude Code et Codex gardent sur votre PC. Si vous la laissez aussi lire les limites de Claude, elle les demande à Claude Code lui-même, qui interroge Anthropic avec sa propre connexion. Les deux sont désactivés jusqu'à ce que vous les activiez.</li>
         <li>Elle n'enregistre jamais ce que vous tapez. Pour afficher le verrouillage majuscules et la langue du clavier, elle regarde chaque touche et la laisse passer ; ces affichages désactivés, elle ne regarde pas.</li>
         <li>Vos réglages et vos données restent dans %APPDATA%\Brimsy.</li>

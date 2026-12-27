@@ -28,9 +28,9 @@
 
 Closed, Brimsy is a small clock. Point at it and it opens; turn the wheel or swipe sideways with two fingers to change page. Move away and it is a clock again.
 
-| **Under 1 %** | **3.9 MB** | **1 connection** |
+| **Under 1 %** | **3.9 MB** | **2 connections** |
 | :-- | :-- | :-- |
-| of one processor core and about 50 MB of memory while closed and nothing happens | to download: one native program written in Rust, with no browser engine inside | to the Internet by default: song lyrics, and only when you open them |
+| of one processor core and about 50 MB of memory while closed and nothing happens | to download: one native program written in Rust, with no browser engine inside | to the Internet by default: song lyrics, only when you open them, and GitHub for a new version |
 
 ## See it in 46 seconds
 
@@ -177,7 +177,7 @@ Get-FileHash .\brimsy-* -Algorithm SHA256
 No account and no telemetry. Your settings and data stay in `%APPDATA%\Brimsy`.
 
 - **Lyrics** come from [LRCLIB](https://lrclib.net). It gets the title, artist, album and length, and only when you open the lyrics.
-- **New versions.** *Tell me about new versions* is off until you turn it on. It then asks GitHub once a day for the newest version number and sends nothing about you. Nothing is downloaded until you click **Update**; Brimsy then gets the installer from GitHub, checks it against `SHA256SUMS.txt`, installs it and restarts.
+- **New versions.** *Tell me about new versions* asks GitHub for the newest version number when Brimsy starts and every six hours, and sends nothing about you. You can turn it off, and as an add-on of Rusty Files it never asks. Nothing is downloaded until you click **Update**; Brimsy then gets the installer from GitHub, checks it against `SHA256SUMS.txt`, installs it and restarts.
 
 <details>
 <summary><b>What it looks at on your PC, and why</b></summary>

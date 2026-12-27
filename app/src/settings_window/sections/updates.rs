@@ -23,8 +23,8 @@ pub(super) fn updates(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         None,
         t!("Avisarme de versiones nuevas", "Tell me about new versions"),
         Some(t!(
-            "Pregunta a GitHub una vez al día; no envía nada suyo",
-            "Asks GitHub once a day, nothing about you is sent"
+            "Pregunta a GitHub al arrancar y cada 6 horas; no envía nada suyo",
+            "Asks GitHub at the start and every 6 hours, nothing about you is sent"
         )),
         &mut s.update_check,
     );

@@ -107,7 +107,7 @@ const TIMER_ASIDE: usize = 27;
 /// La próxima pregunta por una versión nueva, solo con su ajuste encendido.
 const TIMER_UPDATE: usize = 28;
 /// Ni nada más arrancar, ni con el notch ocupado.
-const UPDATE_FIRST_S: u64 = 60;
+const UPDATE_FIRST_S: u64 = 30;
 const UPDATE_BUSY_S: u64 = 10 * 60;
 const ASIDE_MS: u32 = 30;
 /// Mientras un recorte de pantalla tapa el notch abierto: si ya acabó.
@@ -2213,11 +2213,11 @@ impl App {
             }
             AppEvent::Update { found, told, manual } => {
                 if self.update_wanted() {
-                    self.arm_update(notchi_core::update::DAY_S as u64);
+                    self.arm_update(notchi_core::update::EVERY_S as u64);
                     let current = env!("CARGO_PKG_VERSION");
                     if let Some(v) = found.filter(|v| !manual && notchi_core::update::should_tell(*v, current, &told)) {
                         self.offer_system(PeekKind::Update(v));
-                        // Si no se pudo enseñar, se vuelve a intentar mañana.
+                        // Si no se pudo enseñar, se vuelve a intentar la próxima vez.
                         if self.peek == Some(PeekKind::Update(v)) {
                             services::update::remember_told(v);
                         }
@@ -4771,7 +4771,8 @@ impl App {
         unsafe {
             let _ = KillTimer(self.hwnd, TIMER_UPDATE);
         }
-        if self.update_wanted() {
+        // Una copia de prueba no pregunta a nadie.
+        if self.update_wanted() && !self.simulate {
             services::update::plan();
         }
     }

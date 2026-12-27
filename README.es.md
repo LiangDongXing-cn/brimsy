@@ -28,9 +28,9 @@
 
 Cerrado, Brimsy es un reloj pequeño. Lleve el puntero encima y se abre; con la rueda, o con dos dedos hacia los lados, cambia de página. Aparte el puntero y vuelve a ser un reloj.
 
-| **Menos del 1 %** | **3,9 MB** | **1 conexión** |
+| **Menos del 1 %** | **3,9 MB** | **2 conexiones** |
 | :-- | :-- | :-- |
-| de un núcleo del procesador y unos 50 MB de memoria, cerrado y sin que pase nada | de descarga: un solo programa nativo, escrito en Rust y sin motor web dentro | a Internet de serie: las letras de las canciones, y solo cuando las abre |
+| de un núcleo del procesador y unos 50 MB de memoria, cerrado y sin que pase nada | de descarga: un solo programa nativo, escrito en Rust y sin motor web dentro | a Internet de serie: las letras de las canciones, solo cuando las abre, y GitHub por una versión nueva |
 
 ## Véalo en 46 segundos
 
@@ -177,7 +177,7 @@ Get-FileHash .\brimsy-* -Algorithm SHA256
 Sin cuenta y sin telemetría. Sus ajustes y datos se quedan en `%APPDATA%\Brimsy`.
 
 - **Las letras** vienen de [LRCLIB](https://lrclib.net). Recibe el título, el artista, el álbum y la duración, y solo cuando abre las letras.
-- **Versiones nuevas.** *Avisarme de versiones nuevas* está apagado hasta que lo encienda. Entonces pregunta a GitHub una vez al día por el número de la última versión, y no envía nada suyo. No se descarga nada hasta que pulse **Actualizar**; entonces Brimsy baja el instalador de GitHub, lo comprueba con `SHA256SUMS.txt`, lo instala y se reinicia.
+- **Versiones nuevas.** *Avisarme de versiones nuevas* pregunta a GitHub por el número de la última versión al arrancar y cada seis horas, y no envía nada suyo. Puede apagarlo, y como complemento de Rusty Files no pregunta nunca. No se descarga nada hasta que pulse **Actualizar**; entonces Brimsy baja el instalador de GitHub, lo comprueba con `SHA256SUMS.txt`, lo instala y se reinicia.
 
 <details>
 <summary><b>Qué mira en su PC, y por qué</b></summary>

@@ -128,7 +128,7 @@ pub fn check(manual: bool) {
     set_status(Status::Checking);
     let started = spawn("update-check", move || {
         let found = fetch();
-        // También un fallo cuenta: nunca más de una pregunta automática al día.
+        // También un fallo cuenta: sin red no se insiste.
         let told = state(|s| s.checked_at = crate::clock::unix_now()).told;
         set_status(match found {
             Some(v) if update::newer(v, env!("CARGO_PKG_VERSION")) => Status::Newer(v),

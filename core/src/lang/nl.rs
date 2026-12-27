@@ -460,7 +460,7 @@ pub static TABLE: &[Entry] = &[
     ("Ha salido Brimsy {}", "Brimsy {} is out", "Brimsy {} is uit"),
     // settings_window/sections/updates.rs
     ("Avisarme de versiones nuevas", "Tell me about new versions", "Nieuwe versies melden"),
-    ("Pregunta a GitHub una vez al día; no envía nada suyo", "Asks GitHub once a day, nothing about you is sent", "Vraagt het GitHub één keer per dag, zonder iets over jou te sturen"),
+    ("Pregunta a GitHub al arrancar y cada 6 horas; no envía nada suyo", "Asks GitHub at the start and every 6 hours, nothing about you is sent", "Vraagt het GitHub bij het starten en elke 6 uur, zonder iets over jou te sturen"),
     ("Se pregunta a GitHub", "Asks GitHub", "Vraagt het GitHub"),
     ("Mirando…", "Checking…", "Controleren…"),
     ("Tiene la versión más nueva", "You have the newest version", "Je hebt de nieuwste versie"),

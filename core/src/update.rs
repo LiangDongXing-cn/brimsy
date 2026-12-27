@@ -8,8 +8,11 @@ use crate::links::REPO_URL;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Como mucho una vez al día.
-pub const DAY_S: i64 = 24 * 60 * 60;
+/// Cada cuánto se pregunta con el PC encendido, como Rusty Files.
+pub const EVERY_S: i64 = 6 * 60 * 60;
+/// Al arrancar o despertar se pregunta ya, salvo que se hiciera hace menos de
+/// esto: reiniciar varias veces no son varias preguntas.
+const RECENT_S: i64 = 60 * 60;
 /// La respuesta de una versión con sus archivos son unas decenas de KB.
 pub const MAX_JSON: usize = 512 * 1024;
 
@@ -115,14 +118,14 @@ pub struct State {
     pub told: String,
 }
 
-/// Cuántos segundos faltan para volver a preguntar. Un reloj atrasado a mano
+/// Cuántos segundos faltan para volver a preguntar, al arrancar o despertar. Un reloj atrasado a mano
 /// (la última vez queda en el futuro) no deja de preguntar para siempre.
 pub fn next_check_s(now: i64, checked_at: i64) -> u64 {
     let since = now.saturating_sub(checked_at);
-    if !(0..DAY_S).contains(&since) {
+    if !(0..RECENT_S).contains(&since) {
         return 0;
     }
-    (DAY_S - since) as u64
+    (EVERY_S - since) as u64
 }
 
 /// Si `found` merece el aviso del notch: más nueva que esta y sin avisar aún.
@@ -227,11 +230,11 @@ mod tests {
     }
 
     #[test]
-    fn once_a_day_at_most() {
+    fn at_every_start_but_not_twice_in_an_hour() {
         assert_eq!(next_check_s(1_000_000, 0), 0, "nunca se miró");
-        assert_eq!(next_check_s(1_000_000, 1_000_000), DAY_S as u64);
-        assert_eq!(next_check_s(1_000_000 + 3600, 1_000_000), (DAY_S - 3600) as u64);
-        assert_eq!(next_check_s(1_000_000 + DAY_S, 1_000_000), 0);
+        assert_eq!(next_check_s(1_000_000, 1_000_000), EVERY_S as u64);
+        assert_eq!(next_check_s(1_000_000 + 600, 1_000_000), (EVERY_S - 600) as u64);
+        assert_eq!(next_check_s(1_000_000 + RECENT_S, 1_000_000), 0);
         assert_eq!(next_check_s(500, 1_000_000), 0, "reloj atrasado");
     }
 }

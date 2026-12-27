@@ -1253,9 +1253,9 @@ pub struct Settings {
     /// Estante sin que nadie se lo pida.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub shelf_downloads: bool,
-    /// Avisar de versiones nuevas preguntando a GitHub una vez al día. Apagado
-    /// de serie: Brimsy no hace conexiones que no se le pidan.
-    #[serde(deserialize_with = "or_bool::<_, false>")]
+    /// Avisar de versiones nuevas preguntando a GitHub al arrancar y cada seis
+    /// horas. Encendido de serie; quien lo apagó lo tiene escrito y sigue así.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
     pub update_check: bool,
 }
 
@@ -1337,7 +1337,7 @@ impl Default for Settings {
             keep_clipboard: false,
             clip_images: true,
             shelf_downloads: false,
-            update_check: false,
+            update_check: true,
         }
     }
 }
@@ -1645,7 +1645,7 @@ mod tests {
             (1500, 250, 60, 9, 18)
         );
         assert_eq!((s.pomodoro.focus_min, s.pomodoro.short_min, s.pomodoro.long_min), (25, 5, 15));
-        assert!(s.autostart && !s.update_check && s.mascot && s.hide_fullscreen && !s.minimal);
+        assert!(s.autostart && s.update_check && s.mascot && s.hide_fullscreen && !s.minimal);
         assert!(!s.hide_in_capture, "el notch sale en las capturas salvo que se pida");
         assert_eq!(s.scale, 1.0);
         assert_eq!(s.monitor, MonitorChoice::Primary);
