@@ -7,7 +7,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 ### New
 - Several sessions of the same AI helper are easy to tell apart: each has its own card on the Agents page, its own figure in the helper's colour, and a name. The name is the folder; when two sessions share one, it is the first words of their title, or a number.
 - Turning on an AI helper opens its own options right below it: a button to its mascot, a different figure for each session, and session names.
-- The closed notch can be *Hidden*, next to *Normal* and *Minimal* in *Settings → Size and content*: nothing stays on the screen, not even a line. Move the pointer to the middle of the top edge and it comes out. Notifications still show.
+- The closed notch can be *Hidden*, next to *Normal* and *Minimal* in *Settings → Size and content*: nothing stays on the screen, not even a line. Move the pointer to the middle of the top edge and it comes out. Everything else works as in *Minimal*: notifications and the mascot still come by.
 - Snip a piece of the screen and the mascot takes a photo of it: your snip comes out of its camera with its size, and buttons to edit it, save it or put it on the Shelf. A click on it opens your copied images. It replaces the Snipping Tool's own notification in the notch, and has a switch in *Settings → Notifications*.
 
 ### Better

@@ -887,7 +887,7 @@ pub static TABLE: &[Entry] = &[
     ("Guardado", "Saved", "Enregistrée"),
     ("Capturas", "Screenshots", "Captures d’écran"),
     ("Oculto", "Hidden", "Masqué"),
-    ("Lleve el puntero al centro del borde de arriba y sale. Los avisos se siguen viendo; la mascota no viene de visita.", "Move the pointer to the middle of the top edge and it comes out. Notifications still show; the mascot doesn't drop by.", "Amenez le pointeur au milieu du bord supérieur et elle apparaît. Les notifications s’affichent toujours ; la mascotte ne passe pas."),
+    ("Como Minimalista, pero sin la raya. Lleve el puntero al centro del borde de arriba y sale.", "Like Minimal, but without the line. Move the pointer to the middle of the top edge and it comes out.", "Comme Minimal, mais sans le trait. Amenez le pointeur au milieu du bord supérieur et elle apparaît."),
     ("Otra figura para cada sesión", "A different figure for each session", "Une autre figurine par session"),
     ("El color sigue siendo el del ayudante", "The colour stays the helper's", "La couleur reste celle de l’assistant"),
     ("Nombres de las sesiones", "Session names", "Noms des sessions"),

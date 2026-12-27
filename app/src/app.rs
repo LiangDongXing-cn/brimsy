@@ -948,12 +948,6 @@ impl App {
     fn set_minimal(&mut self, on: bool, from: &str) {
         pinfo!("{from}: minimal {}", if on { "on" } else { "off" });
         self.st.settings.minimal = on;
-        if self.st.settings.hidden() {
-            self.st.visits.clear();
-            self.st.crowd.clear();
-        } else {
-            self.play_along();
-        }
         self.st.cmd(Command::SaveSettings);
         if on && self.expanded {
             self.collapse();
@@ -4898,13 +4892,6 @@ impl App {
         if e.media_off {
             state::apply_media(&mut self.st, None);
         }
-        if new.hidden() && !old.hidden() {
-            // Las mascotas que estuvieran fuera se van con él.
-            self.st.visits.clear();
-            self.st.crowd.clear();
-        } else if old.hidden() && !new.hidden() {
-            self.play_along();
-        }
         self.set_pace();
         self.watch_row();
         self.tell_sides();
@@ -5130,8 +5117,7 @@ impl App {
 
     /// El notch está cerrado y sin nada que enseñar.
     fn free_for_visit(&self) -> bool {
-        // Escondido no sale por gusto: solo lo hacen los avisos.
-        !self.st.settings.hidden() && !self.blocked() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
+        !self.blocked() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
     }
 
     /// Pasó algo que puede traer a la mascota.

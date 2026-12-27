@@ -618,8 +618,8 @@ fn shape(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             ui,
             ctl,
             t!(
-                "Lleve el puntero al centro del borde de arriba y sale. Los avisos se siguen viendo; la mascota no viene de visita.",
-                "Move the pointer to the middle of the top edge and it comes out. Notifications still show; the mascot doesn't drop by."
+                "Como Minimalista, pero sin la raya. Lleve el puntero al centro del borde de arriba y sale.",
+                "Like Minimal, but without the line. Move the pointer to the middle of the top edge and it comes out."
             ),
         );
     }
