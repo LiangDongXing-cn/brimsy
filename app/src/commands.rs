@@ -90,6 +90,7 @@ pub enum Command {
     AnswerLinks(bool),
     /// Quitar el aviso que se ve.
     DismissPeek,
+    Snip(SnipCmd),
     /// La página Portapapeles (D142).
     Clip(ClipCmd),
     /// Pedir una ronda de lecturas de batería de los dispositivos.
@@ -161,6 +162,14 @@ pub enum Command {
     /// Cierra el planificador y vuelve a la página To-do.
     ClosePlanner,
     Quit,
+}
+
+/// Lo que piden los botones del aviso de un recorte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnipCmd {
+    Edit,
+    Save,
+    Shelve,
 }
 
 /// Lo que pide la página Portapapeles (D142).

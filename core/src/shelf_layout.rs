@@ -16,6 +16,11 @@ pub const VISIBLE: usize = 5;
 /// Con pocas, las tarjetas son como si hubiera estas: más anchas, y el nombre
 /// se lee mejor.
 const FEW: usize = 4;
+/// Si no caben todas, las que se ven: la parte que sobra es de la siguiente, y
+/// así se sabe que hay más.
+const MANY: f32 = 4.5;
+/// En medio de la tira asoma lo mismo por cada lado (en tarjetas).
+const PEEK: f32 = (MANY - 4.0) / 2.0;
 /// Entre dos tarjetas.
 const GAP: f32 = 4.0;
 /// De la miniatura al borde de arriba de su tarjeta.
@@ -26,7 +31,12 @@ const CLOSE_IN: f32 = 4.0;
 
 /// De una tarjeta a la siguiente, con `n` en la tira.
 pub fn pitch(n: usize) -> f32 {
-    (STRIP.w + GAP) / if n <= FEW { FEW } else { VISIBLE } as f32
+    let shown = match n {
+        0..=FEW => FEW as f32,
+        VISIBLE => VISIBLE as f32,
+        _ => MANY,
+    };
+    (STRIP.w + GAP) / shown
 }
 
 /// La tarjeta `index` de `n` con la tira desplazada `scroll` dp.
@@ -54,12 +64,19 @@ pub fn max_scroll(n: usize) -> f32 {
     (n as f32 * pitch(n) - GAP - STRIP.w).max(0.0)
 }
 
+/// La parada más cercana a `scroll`: en las puntas, pegada al borde; en medio,
+/// con un trozo de tarjeta a cada lado.
+pub fn stop(scroll: f32, n: usize) -> f32 {
+    let pitch = pitch(n);
+    (((scroll / pitch + PEEK).round() - PEEK) * pitch).clamp(0.0, max_scroll(n))
+}
+
 /// El desplazamiento tras `wheel` muescas de rueda (negativo, hacia el
 /// usuario, avanza), de tarjeta en tarjeta y sin salirse.
 pub fn scroll_by(scroll: f32, wheel: f32, n: usize) -> f32 {
     let pitch = pitch(n);
-    let target = ((scroll - wheel * pitch) / pitch).round() * pitch;
-    target.clamp(0.0, max_scroll(n))
+    let first = (scroll / pitch + PEEK).round();
+    stop((first - wheel - PEEK) * pitch, n)
 }
 
 /// Las tarjetas que se ven, aunque sea en parte.
@@ -90,9 +107,13 @@ mod tests {
     #[test]
     fn more_cards_scroll_one_at_a_time() {
         let p = pitch(8);
-        assert!((max_scroll(8) - 3.0 * p).abs() < 0.01);
-        assert_eq!(scroll_by(0.0, -1.0, 8), p);
-        assert_eq!(scroll_by(p, 1.0, 8), 0.0);
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} {b}");
+        near(max_scroll(8), 3.5 * p);
+        near(scroll_by(0.0, -1.0, 8), 0.75 * p);
+        near(scroll_by(0.75 * p, -1.0, 8), 1.75 * p);
+        near(scroll_by(2.75 * p, -1.0, 8), max_scroll(8));
+        near(scroll_by(max_scroll(8), 1.0, 8), 2.75 * p);
+        near(scroll_by(0.75 * p, 1.0, 8), 0.0);
         assert_eq!(scroll_by(0.0, 1.0, 8), 0.0);
         assert_eq!(scroll_by(max_scroll(8), -1.0, 8), max_scroll(8));
         let last = card_rect(BODY, 7, 8, max_scroll(8));
@@ -100,9 +121,24 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_of_the_next_card_shows_there_are_more() {
+        let strip = Rect::new(BODY.x + STRIP.x, 0.0, STRIP.w, 140.0);
+        // Cuánto se ve de cada una.
+        let seen = |i, scroll| {
+            let c = card_rect(BODY, i, 8, scroll);
+            (c.right().min(strip.right()) - c.x.max(strip.x)).max(0.0) / c.w
+        };
+        assert!(seen(0, 0.0) > 0.99 && (0.3..0.7).contains(&seen(4, 0.0)));
+        let middle = scroll_by(scroll_by(0.0, -1.0, 8), -1.0, 8);
+        assert!(seen(1, middle) > 0.1 && seen(2, middle) > 0.99 && seen(5, middle) > 0.99 && seen(6, middle) > 0.1);
+        let end = max_scroll(8);
+        assert!((0.3..0.7).contains(&seen(3, end)) && seen(7, end) > 0.99);
+    }
+
+    #[test]
     fn visible_range_includes_cut_cards() {
         assert_eq!(visible_range(8, 0.0), 0..5);
-        assert_eq!(visible_range(8, 10.0), 0..6);
+        assert_eq!(visible_range(8, 0.75 * pitch(8)), 0..6);
         assert_eq!(visible_range(3, 0.0), 0..3);
         assert_eq!(visible_range(0, 0.0), 0..0);
     }

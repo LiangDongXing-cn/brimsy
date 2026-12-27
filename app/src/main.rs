@@ -39,6 +39,7 @@ mod services;
 mod settings_window;
 mod shell;
 mod sim;
+mod snip_peek;
 mod state;
 mod tips;
 mod top_bar;

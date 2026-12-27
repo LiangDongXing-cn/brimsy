@@ -98,6 +98,9 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if v.get("move").is_some() {
         return Some(AppEvent::SimMove);
     }
+    if let Some(p) = v.get("snip").and_then(Value::as_str) {
+        return Some(AppEvent::SimSnip(p.into()));
+    }
     if v.get("ask_autostart").is_some() {
         return Some(AppEvent::SimAskAutostart);
     }
@@ -223,6 +226,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::Brightness(_) => "brightness",
         AppEvent::Resumed => "resume",
         AppEvent::SimMove => "move",
+        AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",
         AppEvent::NotchiLinks(_) => "notchi_links",
         AppEvent::SimVisit(_) => "visit",

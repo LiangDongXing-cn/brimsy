@@ -23,8 +23,11 @@ use windows::Win32::System::Com::COINIT_MULTITHREADED;
 const MAX_SIDE: u32 = 16_384;
 
 enum Job {
-    /// Leer la imagen que hay en el portapapeles y guardarla.
-    Grab(EventSink),
+    /// Leer la imagen que hay en el portapapeles (o, en una prueba, en este
+    /// archivo) y guardarla.
+    Grab(Option<PathBuf>, EventSink),
+    /// Copiar una a la carpeta Capturas; `true`, para el Estante.
+    Keep(String, bool, EventSink),
     Thumb(String, u32, EventSink),
     /// Volver a copiarlas: una como imagen, varias como archivos.
     Copy(Vec<String>, SendHwnd),
@@ -56,7 +59,17 @@ fn send(mut job: Job) {
 
 /// Contesta `AppEvent::ClipImage` si había una imagen que se pueda guardar.
 pub fn grab(sink: EventSink) {
-    send(Job::Grab(sink));
+    send(Job::Grab(None, sink));
+}
+
+/// Como `grab`, de un archivo: las pruebas no tocan el portapapeles.
+pub fn grab_file(path: PathBuf, sink: EventSink) {
+    send(Job::Grab(Some(path), sink));
+}
+
+/// Contesta `AppEvent::SnipKept`.
+pub fn keep(name: String, shelf: bool, sink: EventSink) {
+    send(Job::Keep(name, shelf, sink));
 }
 
 /// Contesta `AppEvent::ShelfThumb` con la ruta (`path_of`) de `name`.
@@ -99,12 +112,32 @@ fn worker(rx: Receiver<Job>) {
     let dir = crate::paths::clip_images_dir();
     while let Ok(job) = rx.recv() {
         match job {
-            Job::Grab(sink) => {
-                let Some(bytes) = clipboard::read_image() else { continue };
+            Job::Grab(from, sink) => {
+                let bytes = match from {
+                    Some(path) => std::fs::read(path).ok().map(ImageBytes::Png),
+                    None => clipboard::read_image(),
+                };
+                let Some(bytes) = bytes else {
+                    sink.send(AppEvent::ClipImageLost);
+                    continue;
+                };
                 match store(&dir, bytes, &image_name(crate::clock::local_now())) {
                     Ok((w, h, hash, name)) => sink.send(AppEvent::ClipImage { w, h, hash, name }),
-                    Err(e) => crate::pwarn!("clipboard: an image could not be kept ({e})"),
+                    Err(e) => {
+                        crate::pwarn!("clipboard: an image could not be kept ({e})");
+                        sink.send(AppEvent::ClipImageLost);
+                    }
                 }
+            }
+            Job::Keep(name, shelf, sink) => {
+                let kept = crate::paths::screenshots_dir()
+                    .ok_or_else(|| "no Screenshots folder".to_string())
+                    .and_then(|to| keep_in(&to, &dir.join(&name)));
+                if let Err(e) = &kept {
+                    crate::pwarn!("clipboard: a snip was not saved ({e})");
+                }
+                let path = kept.ok().map(|p| p.to_string_lossy().into_owned());
+                sink.send(AppEvent::SnipKept { path, shelf });
             }
             Job::Thumb(name, px, sink) => {
                 let path = dir.join(&name);
@@ -178,6 +211,43 @@ fn store(dir: &Path, bytes: ImageBytes, stem: &str) -> Result<(u32, u32, u64, St
     };
     saved.and_then(|()| std::fs::rename(&part, dir.join(&name)).map_err(|e| e.to_string()))?;
     Ok((w, h, hash, name))
+}
+
+/// Copia `from` en la carpeta `to` y dice dónde quedó. El Recortes de Windows
+/// ya guarda ahí los suyos: si está, no se repite.
+fn keep_in(to: &Path, from: &Path) -> Result<PathBuf, String> {
+    const RECENT: std::time::Duration = std::time::Duration::from_secs(600);
+    const LOOK_AT: usize = 6;
+    let png = std::fs::read(from).map_err(|e| e.to_string())?;
+    let of = |bytes: &[u8]| decode(bytes).map(|(w, h, px)| image_hash(w, h, &px));
+    let hash = of(&png).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let mut recent: Vec<_> = std::fs::read_dir(to)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("png")))
+        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
+        .filter(|(at, _)| at.elapsed().is_ok_and(|e| e < RECENT))
+        .collect();
+    recent.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let same = |p: &Path| std::fs::read(p).ok().and_then(|b| of(&b).ok()) == Some(hash);
+    if let Some((_, there)) = recent.into_iter().take(LOOK_AT).find(|(_, p)| same(p)) {
+        return Ok(there);
+    }
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let free = (1..1000)
+        .map(|n| {
+            to.join(if n == 1 {
+                format!("{stem}.png")
+            } else {
+                format!("{stem} ({n}).png")
+            })
+        })
+        .find(|p| !p.exists())
+        .ok_or("no free name")?;
+    std::fs::write(&free, png).map_err(|e| e.to_string())?;
+    Ok(free)
 }
 
 /// Un `.bmp` a partir de un DIB: le falta la cabecera de archivo, con dónde
@@ -323,6 +393,26 @@ mod tests {
         assert_eq!(second, "Image (2).png", "no pisa a la que hay");
         assert!(!d.join("new.part").exists());
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_snip_that_windows_already_saved_is_not_saved_twice() {
+        let _com = ComInit::new(COINIT_MULTITHREADED);
+        let (d, to) = (dir("keep"), dir("keep-to"));
+        let (.., name) = store(&d, ImageBytes::Dib(to_dib(3, 2, &sample())), "Image").unwrap();
+        let first = keep_in(&to, &d.join(&name)).unwrap();
+        assert_eq!(first, to.join("Image.png"));
+        std::fs::rename(&first, to.join("Screenshot 1.png")).unwrap();
+        assert_eq!(keep_in(&to, &d.join(&name)).unwrap(), to.join("Screenshot 1.png"));
+        // Otra imagen con el mismo nombre no la pisa.
+        let other: Vec<u8> = sample().iter().map(|b| b / 2 | 128).collect();
+        std::fs::write(to.join("Image.png"), b"x").unwrap();
+        let (.., second) = store(&d, ImageBytes::Dib(to_dib(3, 2, &other)), "Image").unwrap();
+        std::fs::rename(d.join(second), d.join("b.png")).unwrap();
+        std::fs::rename(d.join("b.png"), d.join("Image.png")).unwrap();
+        assert_eq!(keep_in(&to, &d.join("Image.png")).unwrap(), to.join("Image (2).png"));
+        std::fs::remove_dir_all(d).unwrap();
+        std::fs::remove_dir_all(to).unwrap();
     }
 
     #[test]

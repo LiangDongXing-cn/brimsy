@@ -877,4 +877,13 @@ pub static TABLE: &[Entry] = &[
     ("Acerca el fondo al gris, para que no sea tan negro o tan blanco.", "Moves the background towards grey, so it is less black or less white.", "Macht den Hintergrund grauer, also weniger schwarz oder weiß."),
     ("Línea del borde", "Edge line", "Randlinie"),
     ("La línea fina que recorre el borde.", "The thin line that runs along the edge.", "Die dünne Linie am Rand entlang."),
+    ("Una foto de cada recorte", "A photo of every snip", "Ein Foto von jedem Ausschnitt"),
+    ("Al recortar la pantalla, con botones para editarlo y guardarlo", "When you snip the screen, with buttons to edit and save it", "Wenn du etwas vom Bildschirm ausschneidest, mit Tasten zum Bearbeiten und Speichern"),
+    ("Necesita la página Portapapeles con sus imágenes", "Needs the Clipboard page with its images", "Braucht die Seite Zwischenablage mit Bildern"),
+    ("Al estante", "To the shelf", "Auf die Ablage"),
+    ("Guardar", "Save", "Speichern"),
+    ("Editar", "Edit", "Bearbeiten"),
+    ("No se guardó", "Not saved", "Nicht gespeichert"),
+    ("Guardado", "Saved", "Gespeichert"),
+    ("Capturas", "Screenshots", "Bildschirmfotos"),
 ];

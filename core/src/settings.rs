@@ -1249,6 +1249,10 @@ pub struct Settings {
     /// Portapapeles.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub clip_images: bool,
+    /// Enseñar cada recorte de pantalla en el notch, con la foto que le hace la
+    /// mascota, en vez del aviso del programa que recorta.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub snip_notice: bool,
     /// Poner cada descarga terminada en el Estante. Apagado de serie: llena el
     /// Estante sin que nadie se lo pida.
     #[serde(deserialize_with = "or_bool::<_, false>")]
@@ -1336,6 +1340,7 @@ impl Default for Settings {
             devices: DeviceSettings::default(),
             keep_clipboard: false,
             clip_images: true,
+            snip_notice: true,
             shelf_downloads: false,
             update_check: true,
         }

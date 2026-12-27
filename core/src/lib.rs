@@ -61,6 +61,7 @@ pub mod shelf_layout;
 pub mod shell_app;
 pub mod shortcuts;
 pub mod shuffle;
+pub mod snapshot;
 pub mod spring;
 pub mod start;
 pub mod step_aside;

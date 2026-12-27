@@ -1,0 +1,243 @@
+//! El aviso de un recorte de pantalla, sobre el cuerpo de 310×60: la mascota
+//! le hace la foto (`notchi_core::snapshot`) y al lado quedan su tamaño y qué
+//! hacer con ella. Un clic fuera de los botones abre las imágenes copiadas.
+
+use crate::clock;
+use crate::commands::{Command, SnipCmd};
+use crate::gfx::{TextStyle, Weight};
+use crate::icons::Icon;
+use crate::state::AppState;
+use crate::ui::{wid, Ui};
+use notchi_core::cliphist::ClipImage;
+use notchi_core::geom::{palette, Color, Point, Rect};
+use notchi_core::snapshot::{photo_width, scene, Scene};
+use notchi_core::t;
+use windows::Foundation::Numerics::Matrix3x2;
+
+/// La foto en su sitio: dónde empieza y su alto.
+const PHOTO_X: f32 = 14.0;
+const PHOTO_H: f32 = 42.0;
+const PHOTO_R: f32 = 6.0;
+/// Los botones, desde la derecha.
+const BUTTON: f32 = 30.0;
+const BUTTON_STEP: f32 = 32.0;
+const RIGHT: f32 = 12.0;
+/// La mascota es aquí algo mayor: tiene el aviso entero para ella.
+const SCALE: f32 = 1.3;
+/// La cámara: su tamaño y a qué altura va, abajo y delante de la cara.
+const CAM: (f32, f32) = (23.0, 14.0);
+const CAM_LOW: f32 = 19.0;
+const CAM_UP: f32 = 9.0;
+
+/// Papel y luz son blancos con cualquier estilo; un blanco puro sería en el
+/// claro el color de la tinta (`Look::paint`).
+const PAPER: Color = Color::hex(0xFFFFFC);
+
+/// En qué quedó guardarla.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kept {
+    #[default]
+    No,
+    Waiting,
+    Done,
+    Failed,
+}
+
+/// El recorte del aviso.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Snip {
+    /// Cuándo salió el aviso.
+    pub at: f64,
+    /// Su imagen en el historial, cuando ya está guardada.
+    pub clip: Option<u64>,
+    /// Cuándo llegó su miniatura.
+    pub ready: Option<f64>,
+    pub saved: Kept,
+    pub shelved: Kept,
+}
+
+impl Snip {
+    pub fn new(at: f64) -> Self {
+        Self { at, ..Self::default() }
+    }
+}
+
+pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
+    let Some(clip) = st.snip.clip.and_then(|id| st.clips.image(id)).cloned() else {
+        return draw_scene(ui, st, body, None);
+    };
+    draw_scene(ui, st, body, Some(clip));
+}
+
+fn draw_scene(ui: &mut Ui, st: &mut AppState, body: Rect, clip: Option<ClipImage>) {
+    let now = clock::mono();
+    let thumb = clip.as_ref().and_then(|c| {
+        let path = crate::services::clip_images::path_of(&c.name).to_string_lossy().into_owned();
+        st.shelf_thumbs.get(&path).cloned().flatten()
+    });
+    if thumb.is_some() && st.snip.ready.is_none() {
+        st.snip.ready = Some(now);
+    }
+    // Con "No molestar", la mascota no viene: solo la foto.
+    let alone = !st.settings.mascot || st.settings.dnd || ui.input.calm;
+    let s = scene(now - st.snip.at, st.snip.ready.map(|r| r - st.snip.at), alone);
+    if s.moving {
+        ui.request_anim();
+    }
+    if !alone && s.pose.hidden < 0.999 {
+        draw_photographer(ui, body, &s);
+    }
+    let Some(clip) = clip else { return };
+    if let (Some(k), Some(img)) = (s.photo, &thumb) {
+        let r = photo_rect(body, photo_width(clip.w, clip.h, PHOTO_H), k);
+        let radius = PHOTO_R * r.h / PHOTO_H;
+        ui.c.image(img, r, radius);
+        if s.blank > 0.0 {
+            ui.c.fill_rrect(r, radius, PAPER.with_alpha(s.blank));
+        }
+        // Un recorte negro no se pierde en el notch.
+        ui.c.stroke_rrect(r, radius, Color::white(0.22), 1.0);
+    }
+    if s.words > 0.0 {
+        let alpha = ui.c.alpha();
+        ui.c.set_alpha(alpha * s.words);
+        draw_words(ui, st, body, &clip);
+        ui.c.set_alpha(alpha);
+    }
+    if s.flash > 0.0 {
+        draw_flash(ui, body, s.flash);
+    }
+}
+
+/// El destello, desde la cámara: se apaga antes de llegar a los lados, así que
+/// no enseña dónde acaba el cuerpo del aviso.
+fn draw_flash(ui: &mut Ui, body: Rect, flash: f32) {
+    const REACH: f32 = 150.0;
+    let c = Point::new(body.center().x, body.center().y + CAM_UP * SCALE);
+    ui.c.clip(body);
+    ui.c.glow(c, REACH, PAPER.with_alpha(0.95 * flash));
+    ui.c.unclip();
+}
+
+/// La foto por el camino `k`: sale pequeña de la cámara y crece hasta su sitio.
+fn photo_rect(body: Rect, w: f32, k: f32) -> Rect {
+    let from = Point::new(body.center().x, body.center().y + CAM_UP * SCALE);
+    let to = Point::new(body.x + PHOTO_X + w / 2.0, body.center().y);
+    let size = 0.28 + 0.72 * k;
+    // En arco: primero sube.
+    let lift = 7.0 * (std::f32::consts::PI * k).sin();
+    let c = Point::new(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k - lift);
+    Rect::from_center(c, w * size, PHOTO_H * size)
+}
+
+/// La mascota con su cámara, en el centro del aviso.
+fn draw_photographer(ui: &mut Ui, body: Rect, s: &Scene) {
+    let c = body.center();
+    let prev = ui.c.save_transform();
+    let grow = Matrix3x2 {
+        M11: SCALE,
+        M12: 0.0,
+        M21: 0.0,
+        M22: SCALE,
+        M31: c.x * (1.0 - SCALE),
+        M32: c.y * (1.0 - SCALE),
+    };
+    ui.c.restore_transform(grow * prev);
+    // El mismo cuerpo, visto a esa escala: se esconde bajo el borde de verdad.
+    let room = Rect::from_center(c, body.w / SCALE, body.h / SCALE);
+    ui.c.clip(room);
+    crate::mascot::draw_mascot(ui, room.offset(0.0, -3.0), s.pose);
+    let y = CAM_LOW + (CAM_UP - CAM_LOW) * s.camera + s.pose.bob + 0.95 * room.h * s.pose.hidden;
+    draw_camera(ui, Point::new(c.x, c.y + y), s.flash);
+    ui.c.unclip();
+    ui.c.restore_transform(prev);
+}
+
+fn draw_camera(ui: &mut Ui, c: Point, flash: f32) {
+    let (w, h) = CAM;
+    let shell = Color::hex(0xE5E5EA);
+    let dark = Color::hex(0x2C2C2E);
+    let r = Rect::from_center(c, w, h);
+    // Un borde oscuro la separa de la cara.
+    ui.c.fill_rrect(r.inset(-1.2, -1.2), 4.2, Color::black(1.0));
+    ui.c.fill_rrect(Rect::new(c.x - 4.5, r.y - 2.4, 9.0, 5.0), 1.6, shell);
+    ui.c.fill_rrect(Rect::new(r.x + 2.6, r.y - 1.4, 3.6, 3.0), 1.0, palette::RED);
+    ui.c.fill_rrect(r, 3.2, shell);
+    ui.c.fill_rect(Rect::new(r.x, c.y - 1.6, w, 5.0), Color::hex(0x8E8E93));
+    ui.c.fill_circle(c, 5.6, shell);
+    ui.c.fill_circle(c, 4.6, dark);
+    ui.c.fill_circle(c, 2.7, Color::lerp(palette::BLUE, PAPER, flash));
+    ui.c.fill_circle(Point::new(c.x - 1.2, c.y - 1.3), 0.9, PAPER.with_alpha(0.9));
+    let lamp = Color::lerp(Color::hex(0xFFD60A), PAPER, flash);
+    ui.c.fill_rrect(Rect::new(r.right() - 5.6, r.y + 1.6, 3.4, 2.4), 0.8, lamp);
+}
+
+/// "Copiado" y su tamaño, y los botones; bajo el puntero, lo que hace cada uno.
+fn draw_words(ui: &mut Ui, st: &mut AppState, body: Rect, clip: &ClipImage) {
+    let snip = st.snip;
+    let slot = |i: usize| {
+        let x = body.right() - RIGHT - BUTTON - BUTTON_STEP * i as f32;
+        Rect::new(x, body.center().y - BUTTON / 2.0, BUTTON, BUTTON)
+    };
+    let done = |k: Kept, icon: Icon| match k {
+        Kept::Done => (Icon::Check, palette::GREEN),
+        _ => (icon, palette::TEXT),
+    };
+    // Guardado, dice en qué carpeta.
+    let mut say = (snip.saved == Kept::Done).then(|| t!("Capturas", "Screenshots"));
+    let mut i = 0;
+    if st.settings.pages.shelf {
+        let (icon, color) = done(snip.shelved, Icon::Tray);
+        let b = ui.icon_button(wid("snip.shelf"), slot(i), icon, color, 16.0);
+        if b.hovered && snip.shelved == Kept::No {
+            say = Some(t!("Al estante", "To the shelf"));
+        }
+        if b.clicked && matches!(snip.shelved, Kept::No | Kept::Failed) {
+            st.cmd(Command::Snip(SnipCmd::Shelve));
+        }
+        i += 1;
+    }
+    let (icon, color) = done(snip.saved, Icon::Save);
+    let b = ui.icon_button(wid("snip.save"), slot(i), icon, color, 16.0);
+    if b.hovered && snip.saved == Kept::No {
+        say = Some(t!("Guardar", "Save"));
+    }
+    if b.clicked && matches!(snip.saved, Kept::No | Kept::Failed) {
+        st.cmd(Command::Snip(SnipCmd::Save));
+    }
+    let edit = slot(i + 1);
+    let b = ui.icon_button(wid("snip.edit"), edit, Icon::Pencil, palette::TEXT, 16.0);
+    if b.hovered {
+        say = Some(t!("Editar", "Edit"));
+    }
+    if b.clicked {
+        st.cmd(Command::Snip(SnipCmd::Edit));
+    }
+    let title = match (snip.saved, snip.shelved) {
+        (Kept::Failed, _) | (_, Kept::Failed) => t!("No se guardó", "Not saved"),
+        (_, Kept::Done) => t!("En el estante", "On the shelf"),
+        (Kept::Done, _) => t!("Guardado", "Saved"),
+        _ => t!("Copiado", "Copied"),
+    };
+    let x = body.x + PHOTO_X + photo_width(clip.w, clip.h, PHOTO_H) + 12.0;
+    let line = |y: f32, h: f32| Rect::new(x, body.y + y, edit.x - 4.0 - x, h);
+    ui.c.text(title, line(14.0, 18.0), &TextStyle::new(13.0).weight(Weight::Semibold));
+    let size = format!("{} × {}", clip.w, clip.h);
+    let small = TextStyle::new(11.5).color(palette::TEXT_DIM).tabular();
+    ui.c.text(say.unwrap_or(&size), line(32.0, 14.0), &small);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_photo_leaves_the_camera_and_lands_inside_the_notice() {
+        let body = Rect::new(100.0, 0.0, 310.0, 60.0);
+        let start = photo_rect(body, 42.0, 0.0);
+        assert!((start.center().x - body.center().x).abs() < 1e-3 && start.w < 14.0);
+        let end = photo_rect(body, 42.0, 1.0);
+        assert!((end.x - 114.0).abs() < 1e-3 && (end.y - 9.0).abs() < 1e-3);
+        assert!((end.w - 42.0).abs() < 1e-3 && (end.h - PHOTO_H).abs() < 1e-3);
+    }
+}

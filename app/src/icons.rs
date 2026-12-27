@@ -117,6 +117,8 @@ pub enum Icon {
     Disk,
     Lock,
     Power,
+    /// Una flecha que baja a una raya: guardar en una carpeta.
+    Save,
 }
 
 pub struct Part {
@@ -342,6 +344,7 @@ pub fn parts(icon: Icon) -> &'static [Part] {
         ],
         Lock => p![s("M5.5 11h13v9h-13z"), s("M8.5 11V8a3.5 3.5 0 0 1 7 0v3")],
         Power => p![s("M12 3v8.5"), s("M7 6.2a8 8 0 1 0 10 0")],
+        Save => p![s("M12 4v11"), s("M7.5 10.8L12 15.3l4.5-4.5"), s("M5 19.8h14")],
         Search => p![s("M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0"), s("M15.3 15.3L20 20")],
         Shield => p![s("M12 3l7.5 2.8v5.7c0 4.6-3.2 7.9-7.5 9.5-4.3-1.6-7.5-4.9-7.5-9.5V5.8z")],
         Wired => p![
@@ -399,6 +402,7 @@ mod tests {
         Icon::Disk,
         Icon::Lock,
         Icon::Power,
+        Icon::Save,
         Icon::Pause,
         Icon::Next,
         Icon::Prev,

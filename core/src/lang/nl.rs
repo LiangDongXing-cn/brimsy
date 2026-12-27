@@ -875,4 +875,13 @@ pub static TABLE: &[Entry] = &[
     ("Acerca el fondo al gris, para que no sea tan negro o tan blanco.", "Moves the background towards grey, so it is less black or less white.", "Maakt de achtergrond grijzer, dus minder zwart of minder wit."),
     ("Línea del borde", "Edge line", "Randlijn"),
     ("La línea fina que recorre el borde.", "The thin line that runs along the edge.", "De dunne lijn langs de rand."),
+    ("Una foto de cada recorte", "A photo of every snip", "Een foto van elk knipsel"),
+    ("Al recortar la pantalla, con botones para editarlo y guardarlo", "When you snip the screen, with buttons to edit and save it", "Als je iets van het scherm knipt, met knoppen om het te bewerken en op te slaan"),
+    ("Necesita la página Portapapeles con sus imágenes", "Needs the Clipboard page with its images", "Heeft de pagina Klembord met afbeeldingen nodig"),
+    ("Al estante", "To the shelf", "Naar de plank"),
+    ("Guardar", "Save", "Opslaan"),
+    ("Editar", "Edit", "Bewerken"),
+    ("No se guardó", "Not saved", "Niet opgeslagen"),
+    ("Guardado", "Saved", "Opgeslagen"),
+    ("Capturas", "Screenshots", "Schermafbeeldingen"),
 ];

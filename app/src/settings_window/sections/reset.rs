@@ -49,6 +49,7 @@ fn keys(s: Section) -> &'static [&'static str] {
             "in_use_dot",
             "windows_notes",
             "note_time",
+            "snip_notice",
             "hide_windows_hud",
             "notices",
             "alert_sound",

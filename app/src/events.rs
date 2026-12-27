@@ -127,6 +127,13 @@ pub enum AppEvent {
         hash: u64,
         name: String,
     },
+    /// Se copió una imagen que no se pudo guardar.
+    ClipImageLost,
+    /// Un recorte guardado en Capturas (su ruta), y si era para el Estante.
+    SnipKept {
+        path: Option<String>,
+        shelf: bool,
+    },
     /// Una lectura de batería de un dispositivo, nueva o cambiada (spec de
     /// dispositivos, 5.1).
     Device(notchi_core::devices::DeviceReading),
@@ -207,6 +214,8 @@ pub enum AppEvent {
     SimUpdate(notchi_core::update::Version, Option<u8>),
     /// Solo pruebas: el aviso de moverse.
     SimMove,
+    /// Solo pruebas: un recorte de pantalla, de este archivo.
+    SimSnip(std::path::PathBuf),
     /// Solo en pruebas (`STABAR_SIMULATE`): la pregunta de arranque con
     /// Windows de un complemento (D148), sin mirar la clave Run.
     SimAskAutostart,

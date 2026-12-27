@@ -58,6 +58,8 @@ pub enum PeekKind {
     /// Una descarga terminó y está en el Estante (`kept`), con otras `more`:
     /// un clic lo abre.
     Download { name: String, more: usize, kept: bool },
+    /// Un recorte de pantalla recién copiado (`AppState::snip`).
+    Snip,
     /// Un ayudante de IA acabó, falló o espera una respuesta.
     Agent(notchi_core::agent::Notice),
     /// El cargador entró (`charging`) o salió, con el porcentaje si se sabe.
@@ -372,6 +374,8 @@ pub struct AppState {
     pub visits: notchi_core::visit::Visits,
     /// La mascota que bebe dentro del HUD de un trago (el atajo).
     pub sip: Option<notchi_core::visit::Visit>,
+    /// El recorte de pantalla del aviso.
+    pub snip: crate::snip_peek::Snip,
     /// Las de los ayudantes de IA que trabajan ahora, cuando salen todas.
     pub crowd: notchi_core::crowd::Crowd,
     pub mascot_look: (f32, f32),
@@ -442,6 +446,7 @@ impl AppState {
             mascot: None,
             visits: Default::default(),
             sip: None,
+            snip: Default::default(),
             crowd: Default::default(),
             mascot_look: (0.0, 0.0),
             devices: Default::default(),

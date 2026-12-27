@@ -688,6 +688,21 @@ pub fn snipping() -> bool {
     })
 }
 
+/// Whether `owner`, the window that just copied a picture, belongs to such a
+/// program and the picture is a new snip: its editor copies again after every
+/// stroke, with its ordinary window in front.
+pub fn is_new_snip(owner: HWND) -> bool {
+    let front = unsafe { GetForegroundWindow() };
+    let editing = !front.is_invalid() && unsafe { IsWindowVisible(front) }.as_bool() && is_ordinary_window(front) && is_snipper(front);
+    is_snipper(owner) && !editing
+}
+
+/// Whether a notification of the app `id` comes from such a program.
+pub fn is_snipper_app(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    SNIPPERS.iter().any(|s| id.contains(&s.to_ascii_lowercase()))
+}
+
 /// Maximized or framed (caption / sizing border): an ordinary app window.
 /// On a monitor without a taskbar, or with an auto-hiding one, a maximized
 /// window spills over the whole monitor without being full screen; browsers,

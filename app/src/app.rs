@@ -4,7 +4,7 @@
 
 use crate::activities;
 use crate::clock;
-use crate::commands::{ClipCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, TodoCmd};
+use crate::commands::{ClipCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, SnipCmd, TodoCmd};
 use crate::events::{
     AppEvent, EventSink, SendHwnd, WM_APP_APPBAR, WM_APP_EVENT, WM_APP_FRAME, WM_APP_GPU_READY, WM_APP_REMOTE, WM_APP_TRAY,
 };
@@ -581,6 +581,8 @@ pub struct App {
     /// El último que llegó sin poder salir, y cuándo: ya no hay otro en la
     /// esquina que lo diga.
     late_note: Option<(notchi_core::panels::Note, f64)>,
+    /// La última imagen que entró en el historial, y cuándo.
+    last_image: Option<(u64, f64)>,
     /// Los que ya se dijeron y aún no están en la lista de Windows.
     early_notes: Vec<u32>,
     /// El último de cada ayudante que no salió porque lo contó su mascota: el
@@ -775,6 +777,7 @@ impl App {
             bar: None,
             note_ids: None,
             late_note: None,
+            last_image: None,
             early_notes: Vec::new(),
             hushed: Vec::new(),
             glass_preview: None,
@@ -2149,8 +2152,16 @@ impl App {
                 if let Some(slot) = self.st.shelf_thumbs.get_mut(&path) {
                     *slot = image;
                 }
+                // La foto del recorte ya puede salir.
+                self.request_frame();
             }
             AppEvent::ClipImage { w, h, hash, name } => self.add_clip_image(w, h, hash, &name),
+            AppEvent::ClipImageLost => {
+                if self.peek == Some(PeekKind::Snip) && self.st.snip.clip.is_none() {
+                    self.end_peek();
+                }
+            }
+            AppEvent::SnipKept { path, shelf } => self.snip_kept(path, shelf),
             AppEvent::Volume { level, muted, user } => {
                 // Al log solo los saltos de 5 % (o de silencio) desde lo último anotado.
                 let v = &mut self.st.volume;
@@ -2244,6 +2255,10 @@ impl App {
                 }
             }
             AppEvent::SimMove => self.offer_move(),
+            AppEvent::SimSnip(path) => {
+                self.offer_snip(None);
+                clip_images::grab_file(path, self.sink.clone());
+            }
             AppEvent::SimAskAutostart => self.offer_system(PeekKind::AskAutostart),
             AppEvent::SimVisit(m) => self.offer_visit(m),
             AppEvent::UpdateDue(s) => {
@@ -2705,6 +2720,11 @@ impl App {
         self.glass.look_again();
         self.st.visits.clear();
         self.st.crowd.clear();
+        // De un recorte se va a las imágenes copiadas, donde ya está.
+        if self.peek == Some(PeekKind::Snip) && self.st.settings.pages.clipboard {
+            self.set_page(PageKind::Clipboard);
+            self.st.ui.clipboard.images = true;
+        }
         // Abrir el notch descarta el aviso o el HUD que se veía (cuenta como
         // mostrado).
         self.dismiss_peek();
@@ -4454,7 +4474,15 @@ impl App {
                     }
                 }
             }
-            services::clipboard::HistoryRead::Image if self.st.settings.clip_images => clip_images::grab(self.sink.clone()),
+            services::clipboard::HistoryRead::Image if self.st.settings.clip_images => {
+                let snip = services::clipboard::owner().is_some_and(services::fullscreen::is_new_snip);
+                pdebug!("clipboard: an image{}", if snip { " (a snip)" } else { "" });
+                // El aviso sale ya: mientras la imagen se guarda, la mascota apunta.
+                if snip {
+                    self.offer_snip(None);
+                }
+                clip_images::grab(self.sink.clone())
+            }
             services::clipboard::HistoryRead::Image => {}
             services::clipboard::HistoryRead::Private => pdebug!("clipboard: skipped (private)"),
             services::clipboard::HistoryRead::Nothing => {}
@@ -4464,7 +4492,7 @@ impl App {
     /// El trabajador guardó una imagen copiada. Las que salen de la lista por
     /// llenarse, y una que ya estaba, se van con su archivo.
     fn add_clip_image(&mut self, w: u32, h: u32, hash: u64, name: &str) {
-        if !self.clip_listening || !self.st.settings.clip_images {
+        if !(self.clip_listening || self.simulate) || !self.st.settings.clip_images {
             return clip_images::delete(vec![name.to_string()]);
         }
         let own = self.own_copy.take();
@@ -4474,12 +4502,113 @@ impl App {
             return clip_images::delete(vec![name.to_string()]);
         }
         let mut gone: Vec<String> = clips.images.iter().map(|c| c.name.clone()).chain([name.to_string()]).collect();
-        clips.add_image(w, h, hash, name, clock::wall() as i64);
+        let id = clips.add_image(w, h, hash, name, clock::wall() as i64);
+        self.last_image = Some((id, clock::mono()));
         gone.retain(|n| !clips.images.iter().any(|c| c.name == *n));
         clip_images::delete(gone);
         pdebug!("clipboard: image added");
+        if self.peek == Some(PeekKind::Snip) && self.st.snip.clip.is_none() {
+            self.picture_of_snip(id);
+        }
         if self.expanded && self.st.page == PageKind::Clipboard {
             self.request_frame();
+        }
+    }
+
+    /// Un recorte de pantalla: sale su aviso, y la mascota le hace la foto.
+    /// También con "No molestar", como lo demás que contesta a quien lo usa.
+    fn offer_snip(&mut self, clip: Option<u64>) -> bool {
+        // Hay programas que copian el mismo recorte dos veces seguidas.
+        const SAME_S: f64 = 2.0;
+        if self.peek == Some(PeekKind::Snip) && clock::mono() - self.st.snip.at < SAME_S {
+            return true;
+        }
+        let s = &self.st.settings;
+        let on = system_peek_allowed(&PeekKind::Snip, s);
+        if !on || arrive(self.covered(), self.showing(), Incoming::System) != Verdict::Show {
+            return false;
+        }
+        pinfo!("peek: {}", system_log_name(&PeekKind::Snip));
+        self.dismiss_peek();
+        self.st.snip = crate::snip_peek::Snip::new(clock::mono());
+        self.show_peek(PeekKind::Snip, false);
+        if let Some(id) = clip {
+            self.picture_of_snip(id);
+        }
+        true
+    }
+
+    /// La imagen del recorte ya está guardada: falta su miniatura.
+    fn picture_of_snip(&mut self, id: u64) {
+        self.st.snip.clip = Some(id);
+        self.clip_cmd(ClipCmd::WantThumbs(self.clip_names(&[id])));
+        self.request_frame();
+    }
+
+    /// Los botones del aviso de un recorte.
+    fn snip_cmd(&mut self, c: SnipCmd) {
+        use crate::snip_peek::Kept;
+        let Some(name) = self.st.snip.clip.and_then(|id| self.clip_names(&[id]).pop()) else {
+            return;
+        };
+        match c {
+            SnipCmd::Edit if self.simulate => pinfo!("snip: edit"),
+            SnipCmd::Edit => {
+                services::note_open::edit_image(clip_images::path_of(&name));
+                self.end_peek();
+            }
+            SnipCmd::Save | SnipCmd::Shelve => {
+                let shelf = c == SnipCmd::Shelve;
+                let kept = if shelf {
+                    &mut self.st.snip.shelved
+                } else {
+                    &mut self.st.snip.saved
+                };
+                *kept = Kept::Waiting;
+                clip_images::keep(name, shelf, self.sink.clone());
+            }
+        }
+        self.request_frame();
+    }
+
+    /// Un recorte quedó en Capturas; al Estante va ese archivo, que se queda.
+    fn snip_kept(&mut self, path: Option<String>, shelf: bool) {
+        use crate::snip_peek::Kept;
+        let mut done = if path.is_some() { Kept::Done } else { Kept::Failed };
+        match path {
+            Some(path) if shelf => {
+                let paths = [path];
+                self.st.store.shelf.add(&paths, clock::local_now());
+                if !self.st.store.shelf.items.iter().any(|i| i.path == paths[0]) {
+                    done = Kept::Failed;
+                }
+                self.refresh_shelf();
+                self.store_changed();
+                self.st.snip.shelved = done;
+            }
+            None if shelf => self.st.snip.shelved = done,
+            _ => self.st.snip.saved = done,
+        }
+        self.request_frame();
+    }
+
+    /// Si el aviso del programa que recorta sobra: el recorte ya se vio en el
+    /// notch, o sale ahora porque no se supo antes que lo era.
+    fn snip_told(&mut self, n: &notchi_core::panels::Note) -> bool {
+        /// Lo que tarda ese aviso en llegar, como mucho.
+        const NOTE_AFTER_S: f64 = 15.0;
+        if !services::fullscreen::is_snipper_app(&n.app_id) {
+            return false;
+        }
+        let now = clock::mono();
+        let soon = |at: f64| now - at < NOTE_AFTER_S;
+        let shown = self.st.snip.at;
+        if shown > 0.0 && soon(shown) {
+            return true;
+        }
+        match self.last_image {
+            Some((id, at)) if soon(at) => self.offer_snip(Some(id)),
+            _ => false,
         }
     }
 
@@ -5310,6 +5439,9 @@ impl App {
         if !self.st.settings.windows_notes {
             return;
         }
+        if self.snip_told(n) {
+            return pinfo!("notes: the snip is already in the notch");
+        }
         if let Some(who) = self.told_by_mascot(n) {
             pinfo!("notes: one left to its mascot");
             self.hushed.retain(|(w, _, _)| *w != who);
@@ -5380,7 +5512,11 @@ impl App {
     /// Muestra un aviso con el notch cerrado, con su caducidad y, si `sound`,
     /// el sonido de aviso.
     fn show_peek(&mut self, kind: PeekKind, sound: bool) {
-        let secs = peek_secs(&kind, self.st.settings.note_time);
+        let mut secs = peek_secs(&kind, self.st.settings.note_time);
+        if kind == PeekKind::Snip {
+            // El rato que se pidió es para verlo, no para la foto.
+            secs += notchi_core::snapshot::SCENE_S;
+        }
         self.peek = Some(kind);
         self.peek_held = false;
         self.peek_until = clock::mono() + secs;
@@ -5617,6 +5753,7 @@ impl App {
                     self.refresh_settings_window();
                 }
                 Command::DismissPeek => self.end_peek(),
+                Command::Snip(c) => self.snip_cmd(c),
                 Command::SetPage(p) => self.set_page(p),
                 Command::Drink => {
                     let m = self.drink();
@@ -5895,6 +6032,7 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Peek(PeekKind::Water) => activities::draw_water_peek(ui, st, body),
         Mode::Peek(PeekKind::Task(id)) => activities::draw_task_peek(ui, st, body, *id),
         Mode::Peek(PeekKind::Move) => crate::move_peek::draw(ui, st, body),
+        Mode::Peek(PeekKind::Snip) => crate::snip_peek::draw(ui, st, body),
         Mode::Peek(PeekKind::AskLinks) => activities::draw_links_peek(ui, st, body),
         Mode::Peek(PeekKind::AskAutostart) => activities::draw_autostart_peek(ui, st, body),
         Mode::Peek(k @ (PeekKind::Note(_) | PeekKind::Updated | PeekKind::Update(_))) => activities::draw_click_peek(ui, st, body, k),
@@ -6254,7 +6392,10 @@ fn pomodoro_on_phase_end(quiet: bool) -> PomodoroAction {
 /// Cuánto dura un aviso: 20 s un recordatorio (D52), 2,5 s uno del sistema, y los
 /// de programas y ayudantes lo que diga el usuario.
 fn peek_secs(kind: &PeekKind, notes: notchi_core::panels::NoteTime) -> f64 {
-    if matches!(kind, PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Download { .. }) {
+    if matches!(
+        kind,
+        PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Download { .. } | PeekKind::Snip
+    ) {
         notes.seconds()
     } else if matches!(kind, PeekKind::Updated | PeekKind::Update(_)) {
         UPDATE_PEEK_S
@@ -6273,6 +6414,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Charger { charging: false, .. } => "charger off",
         PeekKind::Agent(_) => "agent",
         PeekKind::Download { .. } => "download",
+        PeekKind::Snip => "snip",
         PeekKind::Gear { .. } => "device connected",
         PeekKind::LowBattery { .. } => "low battery",
         PeekKind::Network { online: false, .. } => "network lost",
@@ -6312,6 +6454,7 @@ fn peek_page(kind: &PeekKind) -> Option<PageKind> {
         PeekKind::Water => Some(PageKind::Water),
         PeekKind::Task(_) => Some(PageKind::Todo),
         PeekKind::Download { .. } => Some(PageKind::Shelf),
+        PeekKind::Snip => Some(PageKind::Clipboard),
         PeekKind::Gear { .. } => Some(PageKind::Devices),
         _ => None,
     }
@@ -6475,6 +6618,7 @@ fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
         PeekKind::Move => s.moves.on,
         PeekKind::Download { .. } => shelf_takes_downloads(s),
+        PeekKind::Snip => s.snip_notice && s.pages.clipboard && s.clip_images,
         PeekKind::AskAutostart | PeekKind::AskLinks => true,
         PeekKind::Update(_) => s.update_check,
         PeekKind::Updated => true,

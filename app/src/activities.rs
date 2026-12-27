@@ -177,7 +177,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             (title.clone(), sub)
         }
         PeekKind::Update(v) => (notchi_core::tf!("Ha salido Brimsy {}", "Brimsy {} is out", v), update_text()),
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => {
+        PeekKind::Snip | PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => {
             (String::new(), String::new())
         }
     };
@@ -277,7 +277,7 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
             title_w = 238.0;
             ui.c.icon(Icon::Info, Rect::from_center(icon_c, 22.0, 22.0), palette::BLUE);
         }
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => return,
+        PeekKind::Snip | PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => return,
     }
     if let Some(p) = peek_battery(kind, &st.power) {
         const RIGHT: f32 = 292.0;

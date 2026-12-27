@@ -47,13 +47,22 @@ pub fn clipboard_path() -> PathBuf {
 
 /// La carpeta Descargas del usuario; en una prueba aislada, una suya.
 pub fn downloads_dir() -> Option<PathBuf> {
+    user_dir(&windows::Win32::UI::Shell::FOLDERID_Downloads, "Downloads")
+}
+
+/// La de las capturas de pantalla, donde las deja Windows. Puede no existir aún.
+pub fn screenshots_dir() -> Option<PathBuf> {
+    user_dir(&windows::Win32::UI::Shell::FOLDERID_Screenshots, "Screenshots")
+}
+
+fn user_dir(id: &windows::core::GUID, name: &str) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY};
     if let Some(home) = home_override() {
-        return Some(home.join("Downloads"));
+        return Some(home.join(name));
     }
     unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).ok()?;
         let dir = p.to_string();
         CoTaskMemFree(Some(p.0.cast()));
         dir.ok().map(PathBuf::from)

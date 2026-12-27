@@ -2197,6 +2197,37 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Light around `at`: `c`, fading to nothing at `reach`.
+    pub fn glow(&mut self, at: Point, reach: f32, c: Color) {
+        let c = self.g.paint(c);
+        let stop = |position: f32, a: f32| D2D1_GRADIENT_STOP {
+            position,
+            color: d2d_color(c.with_alpha(c.a * a)),
+        };
+        // Falls off fast at first, and has no edge where it ends.
+        let stops = [stop(0.0, 1.0), stop(0.35, 0.6), stop(0.7, 0.16), stop(1.0, 0.0)];
+        let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+            center: pt(at.x, at.y),
+            gradientOriginOffset: pt(0.0, 0.0),
+            radiusX: reach,
+            radiusY: reach,
+        };
+        let e = D2D1_ELLIPSE {
+            point: pt(at.x, at.y),
+            radiusX: reach,
+            radiusY: reach,
+        };
+        unsafe {
+            let rt = &self.g.rt;
+            let coll = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP);
+            let Ok(coll) = coll else { return };
+            if let Ok(brush) = rt.CreateRadialGradientBrush(&props, None, &coll) {
+                brush.SetOpacity(self.alpha);
+                rt.FillEllipse(&e, &brush);
+            }
+        }
+    }
+
     /// The island silhouette: flat top flush with the screen edge, concave
     /// "shoulders" flaring into the top edge and rounded bottom corners.
     /// `body` is the main rectangle; shoulders extend `shoulder` DIPs outside it.

@@ -4,7 +4,11 @@ What changed for the people who use Brimsy. The newest version is on top.
 
 ## Unreleased
 
+### New
+- Snip a piece of the screen and the mascot takes a photo of it: your snip comes out of its camera with its size, and buttons to edit it, save it or put it on the Shelf. A click on it opens your copied images. It replaces the Snipping Tool's own notification in the notch, and has a switch in *Settings → Notifications*.
+
 ### Better
+- When there are more files on the Shelf or more copied images than fit, a piece of the next one shows, so you see that there is more to scroll to.
 - The Shelf works like Explorer: one click selects a file, a double click opens it. Ctrl adds or removes one, Shift takes a whole stretch, and a click next to the files lets go. *Open* and *Remove* appear at the top.
 - Files on the Shelf are tiles with room for their name, and say what kind of file they are. The border of a selected file is no longer cut off.
 - Copied images work the same way, and what you select is copied at once: one click copies an image, Ctrl or Shift copies several together, a double click opens it. Their pictures are larger and sharp, and stay in place while you click.

@@ -16,7 +16,7 @@ use notchi_core::geom::{lerp, palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
 use notchi_core::row_scroll::RowScroll;
 use notchi_core::shelf::Selection;
-use notchi_core::shelf_layout::{card_rect, max_scroll, pitch, STRIP};
+use notchi_core::shelf_layout::{card_rect, max_scroll, pitch, stop, STRIP};
 use notchi_core::shuffle::Shuffle;
 
 // Textos de la interfaz.
@@ -328,7 +328,7 @@ fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {
         }
     }
     let calm = ui.input.calm;
-    let gliding = cu.scroll.step(max, now, calm, |x| ((x / pitch).round() * pitch).min(max));
+    let gliding = cu.scroll.step(max, now, calm, |x| stop(x, order.len()));
     cu.shuffle.place(&order, &edges, now);
     if gliding || (!calm && cu.shuffle.moving(now)) {
         ui.request_anim();

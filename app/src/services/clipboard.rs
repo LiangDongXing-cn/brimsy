@@ -15,8 +15,8 @@ use std::time::Duration;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner, IsClipboardFormatAvailable,
+    OpenClipboard, RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
@@ -84,6 +84,11 @@ pub fn read_for_history(hwnd: HWND) -> HistoryRead {
             None => HistoryRead::Nothing,
         }
     }
+}
+
+/// La ventana que copió lo que hay, si sigue ahí.
+pub fn owner() -> Option<HWND> {
+    unsafe { GetClipboardOwner() }.ok().filter(|h| !h.is_invalid())
 }
 
 unsafe fn has_image() -> bool {

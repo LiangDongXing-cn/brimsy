@@ -25,8 +25,8 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CLASSES_ROOT, HK
 use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::UI::Shell::{
-    ApplicationActivationManager, IApplicationActivationManager, IShellItem2, SHCreateItemFromParsingName, SHGetKnownFolderPath, AO_NONE,
-    KF_FLAG_DEFAULT,
+    ApplicationActivationManager, IApplicationActivationManager, IShellItem, IShellItem2, IShellItemArray, SHCreateItemFromParsingName,
+    SHCreateShellItemArrayFromShellItem, SHGetKnownFolderPath, AO_NONE, KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
@@ -145,6 +145,31 @@ unsafe fn start(app: &str, launch: &str) -> WinResult<()> {
     let to: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_INPROC_SERVER)?;
     let _ = CoAllowSetForegroundWindow(&to, None);
     to.ActivateApplication(&HSTRING::from(app), &HSTRING::from(launch), AO_NONE)
+        .map(|_| ())
+}
+
+/// Abre una imagen en el Recortes de Windows, para retocarla; sin él, con su
+/// programa.
+pub fn edit_image(path: PathBuf) {
+    const SNIPPING_TOOL: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
+    let run = move || {
+        let _com = super::http::MtaGuard::new();
+        if let Err(e) = unsafe { open_in(SNIPPING_TOOL, &path) } {
+            crate::pwarn!("snip: the Snipping Tool did not open it ({:#010x})", e.code().0);
+            crate::shell::open(&path.to_string_lossy());
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("notchi-edit".into()).spawn(run) {
+        crate::pwarn!("snip: no thread to edit it ({e})");
+    }
+}
+
+unsafe fn open_in(app: &str, path: &std::path::Path) -> WinResult<()> {
+    let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+    let items: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item)?;
+    let to: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_INPROC_SERVER)?;
+    let _ = CoAllowSetForegroundWindow(&to, None);
+    to.ActivateForFile(&HSTRING::from(app), &items, windows::core::w!("open"))
         .map(|_| ())
 }
 

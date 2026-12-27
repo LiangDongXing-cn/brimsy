@@ -1165,7 +1165,30 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     );
     p.header(ui, ctl, t!("En lugar de los de Windows", "Instead of Windows' own"));
     let more = [t!("Los avisos de sus programas salen en el notch y no en la esquina. Para que no salgan dos veces, Brimsy calla los de Windows con su No molestar. Al apagar esto o cerrar Brimsy, Windows queda como estaba.", "Your programs' notifications come out in the notch instead of in the corner. So they don't show twice, Brimsy silences Windows with its Do not disturb. Turn this off or close Brimsy, and Windows is back as it was.")];
-    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 3], &more);
+    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 4], &more);
+    let snips = s.pages.clipboard && s.clip_images;
+    ctl.enable(ui, snips);
+    switch_row(
+        ui,
+        ctl,
+        rows[2],
+        "set.snip_notice",
+        Some((Icon::Scissors, Color::hex(0x30D158))),
+        t!("Una foto de cada recorte", "A photo of every snip"),
+        Some(if snips {
+            t!(
+                "Al recortar la pantalla, con botones para editarlo y guardarlo",
+                "When you snip the screen, with buttons to edit and save it"
+            )
+        } else {
+            t!(
+                "Necesita la página Portapapeles con sus imágenes",
+                "Needs the Clipboard page with its images"
+            )
+        }),
+        &mut s.snip_notice,
+    );
+    ctl.enable(ui, true);
     switch_row(
         ui,
         ctl,
@@ -1185,7 +1208,7 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     switch_row(
         ui,
         ctl,
-        rows[2],
+        rows[3],
         "set.hide_windows_hud",
         Some((Icon::Volume, Color::hex(0x0A84FF))),
         t!("Quitar la barra de volumen de Windows", "Hide Windows' volume bar"),
