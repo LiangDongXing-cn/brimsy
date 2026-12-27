@@ -53,6 +53,7 @@ pub fn draw(ui: &mut Ui, st: &AppState, body: Rect, n: &Notice) -> bool {
     let (pose, icon, color) = match n.kind {
         NoticeKind::Done(_) => (Pose::happy(), Icon::CheckCircle, palette::GREEN),
         NoticeKind::Wait => (Pose { wide: 0.6, ..awake }, Icon::Bell, palette::ORANGE),
+        NoticeKind::Full(_) => (Pose { brow: 0.6, ..awake }, Icon::Info, palette::ORANGE),
         _ => (Pose { brow: 1.0, ..awake }, Icon::Info, palette::RED),
     };
     let cy = body.y + 30.0;
@@ -70,7 +71,7 @@ pub fn draw(ui: &mut Ui, st: &AppState, body: Rect, n: &Notice) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notchi_core::agent::Who;
+    use notchi_core::agent::{Filling, Who};
     use notchi_core::agent_hooks::Helper;
     use notchi_core::settings::MascotKind;
 
@@ -92,6 +93,15 @@ mod tests {
         assert_eq!(sub, "Claude · notes · 1 min");
         assert_eq!(told(&notice("", NoticeKind::Wait), "Clem").1, "Claude");
         assert!(told(&notice("notes", NoticeKind::Wait), " ").0.starts_with("Claude "));
+        let _en = notchi_core::i18n::scoped(notchi_core::i18n::Lang::En);
+        let full = |what| NoticeKind::Full(what);
+        let sub = told(&notice("notes", full(Filling::Context(87))), "Clem").1;
+        assert_eq!(sub, "Context 87% · Claude · notes");
+        let (title, sub) = told(&notice("5 hours · resets 14:30", full(Filling::Limit)), "");
+        assert_eq!(
+            (title.as_str(), sub.as_str()),
+            ("Claude is near its limit", "5 hours · resets 14:30")
+        );
     }
 
     #[test]

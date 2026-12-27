@@ -2108,7 +2108,11 @@ impl App {
                 self.notchi_links = links;
                 self.ask_links();
             }
+            AppEvent::AgentTurn(who, usage) => self.check_full(who, &usage),
             AppEvent::AgentUsage(found) => {
+                for (who, usage) in &found {
+                    self.check_full(*who, usage);
+                }
                 if self.st.usage != found {
                     self.st.usage = found;
                     self.request_frame();
@@ -5359,6 +5363,9 @@ impl App {
         self.st.seats.on(s, now);
         self.name_sessions(now);
         self.play_along();
+        if s.act == notchi_core::agent::Act::Done {
+            self.look_how_full(from, s.session);
+        }
         if let Some(mut n) = notice {
             // La apuntada se llama como la llamó el usuario.
             if let Some(name) = name {
@@ -5375,6 +5382,88 @@ impl App {
                 // Sale tras el aviso.
                 let who = self.guise(s.session, &s.who);
                 self.offer_visit_of(Caller::Helpers, who, Moment::Proud);
+            }
+        }
+    }
+
+    /// Si ahora se puede avisar de que algo está casi lleno. Tapado o en "No
+    /// molestar" ni se mira: así se dice en cuanto se pueda, y no se da por dicho.
+    fn may_tell_full(&self) -> bool {
+        let s = &self.st.settings;
+        s.agents.full && !s.hushes(Caller::Helpers) && !self.fullscreen && !self.aside.away()
+    }
+
+    /// Acaba de contestar: lo llena que quedó, y cómo van sus límites. Es el
+    /// único momento en que se mira con la página cerrada.
+    fn look_how_full(&self, who: Who, session: u64) {
+        let Who::Built(h) = who else { return };
+        if self.simulate || !self.may_tell_full() || !services::agent_usage::READABLE.contains(&h) {
+            return;
+        }
+        services::agent_turn::ask(h, session, self.reads_limits(), self.sink.clone());
+    }
+
+    /// Si se leen los límites de Claude Code, que tienen su permiso.
+    fn reads_limits(&self) -> bool {
+        self.st.settings.claude_limits && self.st.settings.agent_page.limits
+    }
+
+    /// Avisa, una vez, de la conversación o del límite que se está llenando. Solo
+    /// de sesiones que se han visto trabajar: lo que haya de antes no es noticia.
+    fn check_full(&mut self, h: Helper, usage: &notchi_core::usage::Usage) {
+        use notchi_core::agent::{Filling, Notice, NoticeKind};
+        if !self.may_tell_full() || !self.st.settings.agent_links.get(h) {
+            return;
+        }
+        self.refresh_time();
+        let (who, wall) = (Who::Built(h), clock::unix_now());
+        let seen: Vec<(u64, String)> = self
+            .st
+            .seats
+            .of(who, self.st.now)
+            .iter()
+            .map(|x| (x.session, x.folder.clone()))
+            .collect();
+        if seen.is_empty() {
+            return;
+        }
+        let before = self.st.store.nearly.clone();
+        let mut news = Vec::new();
+        for (session, context, at) in &usage.sessions {
+            let Some((_, folder)) = seen.iter().find(|(s, _)| s == session) else {
+                continue;
+            };
+            if self.st.store.nearly.context(h, *session, *context, *at, wall) {
+                let share = (context.share() * 100.0).round() as u8;
+                news.push((NoticeKind::Full(Filling::Context(share)), folder.clone(), *session, *session));
+            }
+        }
+        for l in &usage.limits {
+            if self.st.store.nearly.limit(h, l, usage.limits_at, wall) {
+                let (name, when) = (pages::agents::limit_name(l), pages::agents::resets_text(&self.st, l, wall));
+                let text = notchi_core::tf!("{} · se renueva: {}", "{} · resets {}", name, when);
+                // No es de ninguna sesión; para esperar su turno, uno por límite.
+                let turn = notchi_core::agent::hash(&format!("{}/{}", h.id(), l.minutes));
+                news.push((NoticeKind::Full(Filling::Limit), text, 0, turn));
+            }
+        }
+        if self.st.store.nearly != before {
+            self.store_changed();
+        }
+        for (kind, folder, session, turn) in news {
+            pinfo!("agents: {kind:?}");
+            let n = Notice {
+                who: notchi_core::agent::display_name(h.id()),
+                folder,
+                kind,
+                from: who,
+                window: self.st.seats.window(session, who),
+                session,
+            };
+            if self.must_wait(Caller::Helpers) {
+                self.st.agents.later(n, turn, self.st.now);
+            } else {
+                self.show_agent(n);
             }
         }
     }
@@ -5576,8 +5665,18 @@ impl App {
     /// lista de Windows ya está visto.
     fn go_to_agent(&mut self) {
         let Some(PeekKind::Agent(n)) = self.peek.clone() else { return };
+        // Un límite no es de ninguna ventana: se ve entero en su página.
+        let limit = n.kind == notchi_core::agent::NoticeKind::Full(notchi_core::agent::Filling::Limit);
+        if limit && pages::page_on(PageKind::Agents, &self.st.settings.pages) {
+            self.set_page(PageKind::Agents);
+            return self.expand();
+        }
         // Un ayudante de antes no la dice en cada aviso, pero pudo decirla.
-        let known = if n.window != 0 { n.window } else { self.st.seats.window(n.session, n.from) };
+        let known = if n.window != 0 {
+            n.window
+        } else {
+            self.st.seats.window(n.session, n.from)
+        };
         let shown = self.show_agent_window(known, n.from);
         let at = self.hushed.iter().position(|(w, _, _)| *w == n.from);
         match at.map(|i| self.hushed.remove(i)) {
@@ -5876,8 +5975,7 @@ impl App {
                     if !who.is_empty() {
                         let t = clock::local_now();
                         let today = t.minute_of_day() as i64 * 60 + t.second as i64;
-                        let limits = self.st.settings.claude_limits && self.st.settings.agent_page.limits;
-                        ask(who, limits, clock::unix_now() - today, self.sink.clone());
+                        ask(who, self.reads_limits(), clock::unix_now() - today, self.sink.clone());
                     }
                 }
                 Command::AnswerLinks(on) => {

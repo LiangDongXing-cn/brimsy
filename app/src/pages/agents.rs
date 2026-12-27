@@ -210,7 +210,7 @@ fn all_of(st: &AppState) -> Vec<One> {
                         busy: 1,
                     }),
                     usage: all.usage.clone().map(|u| Usage {
-                        context: u.sessions.iter().find(|(id, _)| *id == x.session).map(|(_, c)| *c),
+                        context: u.sessions.iter().find(|(id, _, _)| *id == x.session).map(|(_, c, _)| *c),
                         folder: String::new(),
                         ..u
                     }),
@@ -480,7 +480,7 @@ enum Line {
     Off,
 }
 
-fn limit_name(l: &Limit) -> String {
+pub(crate) fn limit_name(l: &Limit) -> String {
     match l.minutes {
         300 => t!("5 horas", "5 hours").into(),
         10_080 => t!("Semana", "Week").into(),
@@ -490,7 +490,7 @@ fn limit_name(l: &Limit) -> String {
 }
 
 /// Cuándo vuelve a cero: la hora, o el día si falta más de uno.
-fn resets_text(st: &AppState, l: &Limit, wall: i64) -> String {
+pub(crate) fn resets_text(st: &AppState, l: &Limit, wall: i64) -> String {
     let left = l.resets_at - wall;
     let at = st.local.add_minutes((left + st.local.second as i64) / 60);
     if left < 86_400 {

@@ -186,7 +186,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
 
 /// Lo que se dice de un ayudante de IA: quién y qué, y debajo dónde y cuánto.
 fn agent_text(n: &notchi_core::agent::Notice) -> (String, String) {
-    use notchi_core::agent::{took_text, NoticeKind};
+    use notchi_core::agent::{took_text, Filling, NoticeKind};
     use notchi_core::{t, tf};
     let who = &n.who;
     match n.kind {
@@ -197,6 +197,17 @@ fn agent_text(n: &notchi_core::agent::Notice) -> (String, String) {
         }
         NoticeKind::Fail => (tf!("{} se paró por un error", "{} stopped on an error", who), n.folder.clone()),
         NoticeKind::Wait => (tf!("{} te necesita", "{} needs you", who), n.folder.clone()),
+        NoticeKind::Full(Filling::Context(share)) => {
+            // Lo que se llena va delante: una carpeta larga se corta.
+            let what = tf!("Contexto {}", "Context {}", notchi_core::i18n::percent(share));
+            let sub = if n.folder.is_empty() {
+                what
+            } else {
+                format!("{what} · {}", n.folder)
+            };
+            (tf!("{} está casi lleno", "{} is nearly full", who), sub)
+        }
+        NoticeKind::Full(Filling::Limit) => (tf!("{} roza su límite", "{} is near its limit", who), n.folder.clone()),
         NoticeKind::NotFound => (
             tf!("No se encontró {}", "{} was not found", who),
             t!("Ábrelo una vez y vuelve a probar", "Open it once, then try again").to_string(),
@@ -244,6 +255,7 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
             let (icon, color) = match n.kind {
                 NoticeKind::Done(_) => (Icon::CheckCircle, palette::GREEN),
                 NoticeKind::Wait => (Icon::Bell, palette::ORANGE),
+                NoticeKind::Full(_) => (Icon::Info, palette::ORANGE),
                 _ => (Icon::Info, palette::RED),
             };
             ui.c.icon(icon, Rect::from_center(icon_c, 22.0, 22.0), color);

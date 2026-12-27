@@ -114,10 +114,37 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if v.get("resume").is_some() {
         return Some(AppEvent::Resumed);
     }
+    if let Some(f) = v.get("agent_full") {
+        return agent_full(f);
+    }
     if let Some(s) = v.get("settings") {
         return Some(AppEvent::SimSettings(s.clone()));
     }
     None
+}
+
+/// `{"who":"claude","session":1,"context":90,"minutes":300,"limit":92,"left":90}`:
+/// lo que se sabe de un ayudante al acabar una respuesta, en tantos por ciento.
+/// `left`, los minutos que le faltan a ese límite para volver a cero. Sin
+/// `context` o sin `limit`, solo lo otro.
+fn agent_full(f: &Value) -> Option<AppEvent> {
+    use notchi_core::usage::{Context, Limit, Usage};
+    let who = notchi_core::agent_hooks::Helper::of(f.get("who")?.as_str()?)?;
+    let now = crate::clock::unix_now();
+    let number = |k: &str| f.get(k).and_then(Value::as_u64).filter(|n| *n <= 1_000_000);
+    let context = number("context").and_then(|used| Some((f.get("session")?.as_u64()?, Context { used, size: 100 }, now)));
+    let limit = number("limit").map(|used| Limit {
+        minutes: number("minutes").unwrap_or(300) as u32,
+        used: used as f32,
+        resets_at: now + number("left").unwrap_or(60) as i64 * 60,
+    });
+    let usage = Usage {
+        sessions: context.into_iter().collect(),
+        limits: limit.into_iter().collect(),
+        limits_at: now,
+        ..Usage::default()
+    };
+    Some(AppEvent::AgentTurn(who, usage))
 }
 
 /// `{"title","artist","app","duration","position","playing","video","art"}`;
@@ -233,6 +260,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimSettings(_) => "settings",
         AppEvent::Device(_) => "device",
         AppEvent::Media(_) => "media",
+        AppEvent::AgentTurn(..) => "agent_full",
         AppEvent::DeviceGone { .. } => "device_gone",
         _ => "other",
     }
@@ -361,6 +389,23 @@ mod tests {
         assert!(matches!(none, AppEvent::Media(None)));
         assert_eq!(kind(&none), "media");
         assert!(parse(r#"{"media":{"artist":"sin título"}}"#).is_none());
+    }
+
+    #[test]
+    fn parses_how_full_a_helper_is() {
+        match parse(r#"{"agent_full":{"who":"claude","session":7,"context":90,"limit":92,"left":90}}"#) {
+            Some(AppEvent::AgentTurn(who, u)) => {
+                assert_eq!(who.id(), "claude");
+                assert_eq!((u.sessions[0].0, u.sessions[0].1.share()), (7, 0.9));
+                assert_eq!((u.limits[0].minutes, u.limits[0].resets_at - u.limits_at), (300, 90 * 60));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse(r#"{"agent_full":{"who":"codex","limit":95,"minutes":10080}}"#) {
+            Some(AppEvent::AgentTurn(_, u)) => assert!(u.sessions.is_empty() && u.limits[0].minutes == 10_080),
+            other => panic!("{other:?}"),
+        }
+        assert!(parse(r#"{"agent_full":{"who":"nobody","limit":95}}"#).is_none());
     }
 
     #[test]

@@ -358,7 +358,7 @@ impl Signal {
 }
 
 /// El nombre que se enseña: `claude` es Claude, `my-bot` es My-bot.
-fn display_name(who: &str) -> String {
+pub fn display_name(who: &str) -> String {
     let who = clean(who, WHO_MAX);
     let mut c = who.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -383,6 +383,7 @@ pub fn hash(s: &str) -> u64 {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub who: String,
+    /// Dónde trabaja; de un límite, cuál es y cuándo vuelve a cero.
     pub folder: String,
     pub kind: NoticeKind,
     /// Quién, para su mascota: `who` es lo que se lee y puede ser otro nombre.
@@ -399,9 +400,20 @@ pub enum NoticeKind {
     Done(Option<u32>),
     Fail,
     Wait,
+    /// Le queda poco sitio.
+    Full(Filling),
     /// No se pudo conectar: no está, o su archivo no se entiende.
     NotFound,
     Unreadable,
+}
+
+/// Lo que se le llena a un ayudante.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filling {
+    /// La conversación, y por qué tanto por ciento va.
+    Context(u8),
+    /// Un límite de su plan, que es de todas sus sesiones.
+    Limit,
 }
 
 impl NoticeKind {
@@ -409,6 +421,7 @@ impl NoticeKind {
         match self {
             NoticeKind::Done(_) | NoticeKind::Fail => cfg.done,
             NoticeKind::Wait => cfg.waits,
+            NoticeKind::Full(_) => cfg.full,
             NoticeKind::NotFound | NoticeKind::Unreadable => true,
         }
     }
@@ -501,6 +514,8 @@ impl Agents {
                 (k, s.act),
                 (NoticeKind::Done(_), Act::Done) | (NoticeKind::Fail, Act::Fail) | (NoticeKind::Wait, Act::Wait)
             )
+                // Que siga no la vacía; cerrada, ya da igual.
+                || (matches!(k, NoticeKind::Full(_)) && s.act != Act::Gone)
         };
         self.late.retain(|(n, session, _)| *session != s.session || same(n.kind));
         let leads = |w: &Work| Some(w.session) == self.lead && now - w.last < LEAD_S;
@@ -636,9 +651,11 @@ impl Agents {
         mine.next().map(|w| (w.shown(now), w.since))
     }
 
-    /// Ahora no se podía enseñar: se guarda, uno por sesión.
+    /// Ahora no se podía enseñar: se guarda, uno por sesión. Que está casi llena
+    /// es otra cosa, y no quita que acabó.
     pub fn later(&mut self, n: Notice, session: u64, now: f64) {
-        self.late.retain(|(_, s, _)| *s != session);
+        let full = |n: &Notice| matches!(n.kind, NoticeKind::Full(_));
+        self.late.retain(|(l, s, _)| *s != session || full(l) != full(&n));
         if self.late.len() == LATE_MAX {
             self.late.remove(0);
         }
@@ -1185,6 +1202,29 @@ mod tests {
         assert_eq!(a.take_late(13.0), None, "ya le contestaron");
         a.later(n, 1, 20.0);
         assert_eq!(a.take_late(20.0 + LATE_S), None);
+    }
+
+    #[test]
+    fn nearly_full_waits_beside_what_the_session_says() {
+        let cfg = AgentSettings::default();
+        let mut a = Agents::default();
+        a.on(&sig(1, Act::Think), 0.0, &cfg);
+        let done = a.on(&sig(1, Act::Done), 60.0, &cfg).unwrap();
+        let full = Notice {
+            kind: NoticeKind::Full(Filling::Context(87)),
+            ..done.clone()
+        };
+        a.later(done.clone(), 1, 60.0);
+        a.later(full.clone(), 1, 60.0);
+        assert_eq!(a.take_late(61.0), Some(done));
+        // Se le pide otra cosa: sigue casi llena. Al cerrarla, ya no importa.
+        a.on(&sig(1, Act::Think), 62.0, &cfg);
+        assert_eq!(a.take_late(63.0), Some(full.clone()));
+        a.later(full, 1, 64.0);
+        a.on(&sig(1, Act::Gone), 65.0, &cfg);
+        assert_eq!(a.take_late(66.0), None);
+        let off = AgentSettings { full: false, ..cfg };
+        assert!(!NoticeKind::Full(Filling::Limit).allowed(&off));
     }
 
     #[test]

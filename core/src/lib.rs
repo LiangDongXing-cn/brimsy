@@ -38,6 +38,7 @@ pub mod mascot;
 pub mod memo;
 pub mod moves;
 pub mod music_layout;
+pub mod nearly;
 pub mod night_light;
 pub mod nowplaying;
 pub mod pageslide;
