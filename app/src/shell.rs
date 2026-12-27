@@ -161,7 +161,7 @@ pub fn open_uri(page: Uri) {
             CoUninitialize();
         }
         if (r.0 as isize) > 32 && uri.to_string().is_ok_and(|u| u.starts_with("ms-settings:")) {
-            settings_to_front();
+            app_to_front(WINDOWS_SETTINGS);
         }
     };
     if let Err(e) = std::thread::Builder::new().name("notchi-shell".into()).spawn(open) {
@@ -175,10 +175,11 @@ const WINDOWS_SETTINGS: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!micr
 const SETTINGS_WAIT: Duration = Duration::from_secs(8);
 const SETTINGS_LOOK: Duration = Duration::from_millis(150);
 
-/// Configuración, si ya estaba abierta, cambia de página donde esté: detrás de
+/// Pone delante la app `id`, a la que se acaba de llamar. Configuración, por
+/// ejemplo, si ya estaba abierta, cambia de página donde esté: detrás de
 /// otras ventanas parece que el botón no hizo nada. Se espera a que salga y se
 /// pone delante. Si mientras tanto alguien pasa a otra ventana, se deja ahí.
-fn settings_to_front() {
+pub fn app_to_front(id: &str) {
     let before = unsafe { GetForegroundWindow() };
     let since = Instant::now();
     while since.elapsed() < SETTINGS_WAIT {
@@ -186,7 +187,7 @@ fn settings_to_front() {
         let windows = desktop_windows();
         let shown = windows
             .iter()
-            .find(|w| !w.aside && w.info.app_id.eq_ignore_ascii_case(WINDOWS_SETTINGS))
+            .find(|w| !w.aside && w.info.app_id.eq_ignore_ascii_case(id))
             .map(|w| w.hwnd);
         let front = unsafe { GetForegroundWindow() };
         if shown == Some(front) {
@@ -202,7 +203,7 @@ fn settings_to_front() {
             return;
         }
     }
-    crate::pwarn!("shell: Windows Settings did not show up");
+    crate::pwarn!("shell: the app did not show up");
 }
 
 /// Encima de las demás sin darle el teclado, para cuando Windows no deja

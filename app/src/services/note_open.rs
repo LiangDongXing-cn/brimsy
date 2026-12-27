@@ -16,7 +16,8 @@ use notchi_core::toast::{self, Toast};
 use windows::core::{Result as WinResult, GUID, HSTRING};
 use windows::ApplicationModel::AppInfo;
 use windows::Foundation::Uri;
-use windows::System::Launcher;
+use windows::Storage::StorageFile;
+use windows::System::{Launcher, LauncherOptions};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{
     CLSIDFromString, CoAllowSetForegroundWindow, CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER,
@@ -25,8 +26,8 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CLASSES_ROOT, HK
 use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::UI::Shell::{
-    ApplicationActivationManager, IApplicationActivationManager, IShellItem, IShellItem2, IShellItemArray, SHCreateItemFromParsingName,
-    SHCreateShellItemArrayFromShellItem, SHGetKnownFolderPath, AO_NONE, KF_FLAG_DEFAULT,
+    ApplicationActivationManager, IApplicationActivationManager, IShellItem2, SHCreateItemFromParsingName, SHGetKnownFolderPath, AO_NONE,
+    KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
@@ -151,12 +152,15 @@ unsafe fn start(app: &str, launch: &str) -> WinResult<()> {
 /// Abre una imagen en el Recortes de Windows, para retocarla; sin él, con su
 /// programa.
 pub fn edit_image(path: PathBuf) {
-    const SNIPPING_TOOL: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
+    const FAMILY: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe";
     let run = move || {
         let _com = super::http::MtaGuard::new();
-        if let Err(e) = unsafe { open_in(SNIPPING_TOOL, &path) } {
-            crate::pwarn!("snip: the Snipping Tool did not open it ({:#010x})", e.code().0);
-            crate::shell::open(&path.to_string_lossy());
+        match open_in(FAMILY, &path) {
+            Ok(()) => crate::shell::app_to_front(&format!("{FAMILY}!App")),
+            Err(e) => {
+                crate::pwarn!("snip: the Snipping Tool did not open it ({:#010x})", e.code().0);
+                crate::shell::open(&path.to_string_lossy());
+            }
         }
     };
     if let Err(e) = std::thread::Builder::new().name("notchi-edit".into()).spawn(run) {
@@ -164,13 +168,20 @@ pub fn edit_image(path: PathBuf) {
     }
 }
 
-unsafe fn open_in(app: &str, path: &std::path::Path) -> WinResult<()> {
-    let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
-    let items: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item)?;
-    let to: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_INPROC_SERVER)?;
-    let _ = CoAllowSetForegroundWindow(&to, None);
-    to.ActivateForFile(&HSTRING::from(app), &items, windows::core::w!("open"))
-        .map(|_| ())
+/// Con el `Launcher`: `IApplicationActivationManager::ActivateForFile` no vale
+/// para las apps de escritorio en paquete, como Recortes (0x80270254).
+fn open_in(family: &str, path: &std::path::Path) -> WinResult<()> {
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path))?.get()?;
+    let options = LauncherOptions::new()?;
+    options.SetTargetApplicationPackageFamilyName(&HSTRING::from(family))?;
+    // El clic fue en el notch, que nunca se activa.
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+    match Launcher::LaunchFileWithOptionsAsync(&file, &options)?.get()? {
+        true => Ok(()),
+        false => Err(E_FAIL.into()),
+    }
 }
 
 /// La clase que atiende los avisos de `app`: del registro, del manifiesto de su
@@ -261,6 +272,22 @@ fn stored(id: u32, app: &str) -> Option<Toast> {
 mod tests {
     use super::*;
     use notchi_core::panels::Notes;
+
+    /// `BRIMSY_EDIT`: la imagen que abrir.
+    #[test]
+    #[ignore = "opens a window of the Snipping Tool"]
+    fn a_picture_opens_in_the_snipping_tool_in_front() {
+        let path = PathBuf::from(std::env::var("BRIMSY_EDIT").unwrap());
+        edit_image(path);
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let mut pid = 0u32;
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        }
+        let front = crate::shell::process_identity(pid).unwrap().0;
+        assert_eq!(front, "SnippingTool");
+    }
 
     #[test]
     fn a_class_is_read_with_and_without_braces() {
