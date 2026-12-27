@@ -5,9 +5,6 @@ use super::super::controls::link_button;
 use super::*;
 use notchi_core::settings_layout::{ROW_GAP, ROW_H, ROW_H2};
 
-/// Lo que lo de dentro de cada uno se mete hacia la derecha.
-const INDENT: f32 = 24.0;
-
 /// Lo que se elige de un ayudante conectado: su mascota y sus sesiones.
 fn more_of(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, h: notchi_core::agent_hooks::Helper) {
     use notchi_core::seats::SessionNames::{self, *};

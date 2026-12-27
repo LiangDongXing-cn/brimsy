@@ -32,6 +32,7 @@ use notchi_core::frametime::ambient_divisor;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::glass_prefs::GlassPrefs;
 use notchi_core::hover::{HoverEvent, HoverFsm};
+use notchi_core::hush::Caller;
 use notchi_core::mascot::{can_rest, rest_wait, Mascot, RestBlockers, SLEEP_AFTER_S};
 use notchi_core::pageslide::{is_forward, PageSlide};
 use notchi_core::pull::Pull;
@@ -1823,7 +1824,7 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_UPDATE);
                 }
                 if !self.update_wanted() {
-                } else if self.blocked() || self.peek.is_some() || self.hud.is_some() {
+                } else if self.held(Caller::Pc) || self.peek.is_some() || self.hud.is_some() {
                     self.arm_update(UPDATE_BUSY_S);
                 } else {
                     services::update::check(false);
@@ -3731,7 +3732,7 @@ impl App {
 
     /// Muestra el aviso de `id` ya, o lo pone en la cola.
     fn offer_task(&mut self, id: u64) {
-        if self.alert_must_wait() {
+        if self.must_wait(Caller::Reminders) {
             self.task_alerts.push(id, true);
         } else {
             self.show_peek(PeekKind::Task(id), true);
@@ -3742,8 +3743,8 @@ impl App {
     /// las tareas cuyo aviso siga valiendo (abiertas y con el mismo momento;
     /// D76), después el agua si aún hace falta (D75).
     fn show_next_alert(&mut self) {
-        if self.alert_must_wait() {
-            return;
+        if self.must_wait(Caller::Reminders) {
+            return self.show_late();
         }
         let now = clock::local_now();
         let wanted = water::reminder_still_wanted(&now, &self.st.store.water, self.st.store.water_reminded, &self.st.settings.water);
@@ -3757,13 +3758,21 @@ impl App {
                 self.store_changed();
                 self.show_peek(PeekKind::Water, sound);
             }
-            None => {
-                if let Some(n) = self.st.agents.take_late(clock::mono()) {
-                    self.show_agent(n);
-                } else if let Some(n) = self.take_late_note() {
-                    pinfo!("peek: notification, late");
-                    self.show_peek(PeekKind::Note(n), true);
-                }
+            None => self.show_late(),
+        }
+    }
+
+    /// Lo que un ayudante o un programa dijo sin poder salir, si aún vale.
+    fn show_late(&mut self) {
+        if !self.must_wait(Caller::Helpers) {
+            if let Some(n) = self.st.agents.take_late(clock::mono()) {
+                return self.show_agent(n);
+            }
+        }
+        if !self.must_wait(Caller::Programs) {
+            if let Some(n) = self.take_late_note() {
+                pinfo!("peek: notification, late");
+                self.show_peek(PeekKind::Note(n), true);
             }
         }
     }
@@ -3911,7 +3920,7 @@ impl App {
         self.store_changed();
         pinfo!("water: reminder");
         // Con el notch abierto o con otro aviso a la vista, espera (D75).
-        if let Some(sound) = self.water_queue.due(self.alert_must_wait()) {
+        if let Some(sound) = self.water_queue.due(self.must_wait(Caller::Reminders)) {
             self.show_peek(PeekKind::Water, sound);
         }
     }
@@ -3930,7 +3939,7 @@ impl App {
     /// Sale si el notch está libre; si no, se vuelve a mirar al minuto. No
     /// suena: es una sugerencia.
     fn offer_move(&mut self) {
-        if !self.alert_must_wait() {
+        if !self.must_wait(Caller::Reminders) {
             pinfo!("moves: time to move");
             self.st.moves.show(clock::mono());
             self.show_peek(PeekKind::Move, false);
@@ -3953,12 +3962,8 @@ impl App {
         if !hud_allowed(&k, &self.st.settings) {
             return;
         }
-        // A un atajo se le contesta también con "No molestar".
-        let blocked = match k {
-            HudKind::Did(_) => self.covered(),
-            _ => self.blocked(),
-        };
-        match arrive(blocked, self.showing(), Incoming::Hud(hud_tag(&k))) {
+        // Contesta a una tecla del usuario: "No molestar" no lo calla.
+        match arrive(self.covered(), self.showing(), Incoming::Hud(hud_tag(&k))) {
             Verdict::Show | Verdict::Restart => {
                 if self.hud.as_ref() != Some(&k) {
                     pinfo!("hud: {}", hud_log(&k));
@@ -4126,14 +4131,14 @@ impl App {
     }
 
     /// Notch abierto o en pantalla completa: los recordatorios esperan y lo
-    /// demás se pierde (D88). Con "No molestar", también.
-    fn blocked(&self) -> bool {
-        self.covered() || self.st.settings.dnd
-    }
-
-    /// Lo mismo, sin contar "No molestar".
+    /// demás se pierde (D88).
     fn covered(&self) -> bool {
         blocked_by(self.expanded, self.fullscreen) || self.aside.away()
+    }
+
+    /// Lo mismo, y también cuando "No molestar" calla a `who`.
+    fn held(&self, who: Caller) -> bool {
+        self.covered() || self.st.settings.hushes(who)
     }
 
     /// "No molestar" desde la bandeja, la cabecera o un atajo: cerrado, el
@@ -4151,18 +4156,22 @@ impl App {
         }
     }
 
-    /// Con "No molestar" recién puesto, lo que se veía vuelve a su cola; al
-    /// quitarlo sale lo que esperaba.
+    /// "No molestar" calla a otros que antes: el que se veía y ya no puede
+    /// vuelve a su cola, y sale lo que esperaba y ahora sí puede.
     fn dnd_changed(&mut self) {
-        if self.st.settings.dnd {
-            self.requeue_peek();
-            self.dismiss_peek();
+        let s = &self.st.settings;
+        let hushed = self.peek.as_ref().and_then(caller_of).is_some_and(|c| s.hushes(c));
+        if s.hushes(Caller::Mascot) || s.hushes(Caller::Helpers) {
+            // La de un ayudante que sí puede vuelve sola.
             self.st.visits.clear();
             self.st.crowd.clear();
-        } else {
-            self.release_pomodoro();
-            self.show_next_alert();
         }
+        if hushed {
+            self.requeue_peek();
+            self.dismiss_peek();
+        }
+        self.release_pomodoro();
+        self.show_next_alert();
         self.waiting_visit();
     }
 
@@ -4177,7 +4186,7 @@ impl App {
 
     /// El fin de fase que esperaba a que se pudiera avisar.
     fn release_pomodoro(&mut self) {
-        if !self.fullscreen && !self.st.settings.dnd && std::mem::take(&mut self.pomodoro_pending) {
+        if !self.fullscreen && !self.st.settings.hushes(Caller::Reminders) && std::mem::take(&mut self.pomodoro_pending) {
             self.pomodoro_alert();
         }
     }
@@ -4833,7 +4842,7 @@ impl App {
             if (old.mascot_mood, face(&old, None)) != (new.mascot_mood, face(&new, None)) {
                 self.offer_visit(Moment::Petted);
             } else if let Some(w) = all.find(own) {
-                self.offer_visit_of(Some(w.into()), Moment::Petted);
+                self.offer_visit_of(Caller::Mascot, Some(w.into()), Moment::Petted);
             }
         }
         // La herramienta que se apagó o se quitó deja de verse.
@@ -4974,7 +4983,7 @@ impl App {
                 self.st.cmd(Command::SetAgentLink(h, on));
             }
         }
-        if old.dnd != new.dnd {
+        if old.dnd != new.dnd || (new.dnd && old.dnd_holds != new.dnd_holds) {
             self.dnd_changed();
         }
         self.check_rest();
@@ -5023,7 +5032,7 @@ impl App {
             busy: self.expanded || self.peek.is_some() || self.hud.is_some() || self.st.drop_zone.is_some(),
             music_playing: self.st.media.as_ref().is_some_and(|m| m.is_playing()),
             fullscreen: self.fullscreen,
-            dnd: self.st.settings.dnd,
+            dnd: self.st.settings.hushes(Caller::Mascot),
         }
     }
 
@@ -5093,7 +5102,7 @@ impl App {
     /// pantalla completa o la bandeja (D101).
     fn check_rest(&mut self) {
         let s = &self.st.settings;
-        let setting_off = !s.mascot || s.minimal || s.dnd;
+        let setting_off = !s.mascot || s.minimal || s.hushes(Caller::Mascot);
         let playing = self.st.media.as_ref().is_some_and(|m| m.is_playing());
         match rest_exit_for(playing, self.expanded, self.fullscreen, setting_off) {
             Some(why) => self.leave_rest(why),
@@ -5117,17 +5126,17 @@ impl App {
 
     /// El notch está cerrado y sin nada que enseñar.
     fn free_for_visit(&self) -> bool {
-        !self.blocked() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
+        !self.covered() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
     }
 
     /// Pasó algo que puede traer a la mascota.
     fn offer_visit(&mut self, m: Moment) {
-        self.offer_visit_of(None, m);
+        self.offer_visit_of(Caller::Mascot, None, m);
     }
 
-    /// Lo mismo, con la mascota de un ayudante.
-    fn offer_visit_of(&mut self, who: Option<Guise>, m: Moment) {
-        if !self.st.settings.mascot {
+    /// Lo mismo, con la mascota de un ayudante si la trae él.
+    fn offer_visit_of(&mut self, from: Caller, who: Option<Guise>, m: Moment) {
+        if !self.st.settings.mascot || self.st.settings.hushes(from) {
             return;
         }
         let free = self.free_for_visit();
@@ -5266,8 +5275,8 @@ impl App {
     }
 
     /// Un recordatorio que vence ahora espera su turno (D75, D88).
-    fn alert_must_wait(&self) -> bool {
-        arrive(self.blocked(), self.showing(), Incoming::Reminder) == Verdict::Wait
+    fn must_wait(&self, who: Caller) -> bool {
+        arrive(self.held(who), self.showing(), Incoming::Reminder) == Verdict::Wait
     }
 
     /// Un aviso del sistema: sale ya, sustituyendo a otro del sistema, o se
@@ -5336,7 +5345,7 @@ impl App {
             }
             pinfo!("agents: {:?}", n.kind);
             let proud = matches!(n.kind, notchi_core::agent::NoticeKind::Done(_));
-            if self.alert_must_wait() {
+            if self.must_wait(Caller::Helpers) {
                 self.st.agents.later(n, s.session, now);
             } else {
                 self.show_agent(n);
@@ -5344,7 +5353,7 @@ impl App {
             if proud && self.st.settings.agents.show != notchi_core::settings::AgentShow::Never {
                 // Sale tras el aviso.
                 let who = self.guise(s.session, &s.who);
-                self.offer_visit_of(who, Moment::Proud);
+                self.offer_visit_of(Caller::Helpers, who, Moment::Proud);
             }
         }
     }
@@ -5381,7 +5390,7 @@ impl App {
         let s = &self.st.settings;
         let show = if s.mascot { s.agents.show } else { AgentShow::Never };
         let stays = show == AgentShow::Always;
-        let free = self.free_for_visit();
+        let free = self.free_for_visit() && !s.hushes(Caller::Helpers);
         if let Some(at) = self.st.agents.next_change(now) {
             unsafe {
                 SetTimer(self.hwnd, TIMER_AGENT, (((at - now) * 1000.0).ceil() as u32).max(1), None);
@@ -5439,7 +5448,8 @@ impl App {
         if !system_peek_allowed(&kind, &self.st.settings) {
             return;
         }
-        if arrive(self.blocked(), self.showing(), Incoming::System) == Verdict::Show {
+        let hushed = caller_of(&kind).is_some_and(|c| self.st.settings.hushes(c));
+        if arrive(self.covered() || hushed, self.showing(), Incoming::System) == Verdict::Show {
             pinfo!("peek: {}", system_log_name(&kind));
             self.dismiss_peek();
             self.show_peek(kind, false);
@@ -5486,12 +5496,13 @@ impl App {
             self.hushed.push((who, n.id, n.app_id.clone()));
             return;
         }
-        if arrive(self.blocked(), self.showing(), Incoming::System) == Verdict::Show {
+        let from = note_caller(n);
+        if arrive(self.held(from), self.showing(), Incoming::System) == Verdict::Show {
             let kind = PeekKind::Note(n.clone());
             pinfo!("peek: {}", system_log_name(&kind));
             self.dismiss_peek();
             self.show_peek(kind, true);
-        } else if !self.st.settings.dnd {
+        } else if !self.st.settings.hushes(from) {
             self.late_note = Some((n.clone(), clock::mono()));
         }
     }
@@ -5558,7 +5569,12 @@ impl App {
         self.peek = Some(kind);
         self.peek_held = false;
         self.peek_until = clock::mono() + secs;
-        if let Some(chime) = self.peek.as_ref().and_then(peek_chime).filter(|_| sound) {
+        if let Some(chime) = self
+            .peek
+            .as_ref()
+            .and_then(peek_chime)
+            .filter(|_| sound && !self.st.settings.muted())
+        {
             services::sound::play(chime, self.st.settings.alert_sound);
         }
         unsafe {
@@ -5668,7 +5684,7 @@ impl App {
             e.next,
             if e.auto_started { "started" } else { "waiting" }
         );
-        match pomodoro_on_phase_end(self.fullscreen || self.st.settings.dnd) {
+        match pomodoro_on_phase_end(self.fullscreen || self.st.settings.hushes(Caller::Reminders)) {
             PomodoroAction::Alert => self.pomodoro_alert(),
             PomodoroAction::Defer => self.pomodoro_pending = true,
         }
@@ -5681,7 +5697,7 @@ impl App {
     /// El aviso de fin de fase: suena y, con el notch cerrado, se abre 3 s
     /// en la página Pomodoro (D47).
     fn pomodoro_alert(&mut self) {
-        if self.st.settings.pomodoro.sound {
+        if self.st.settings.pomodoro.sound && !self.st.settings.muted() {
             // La fase ya es la siguiente.
             let chime = match self.st.pomodoro.phase {
                 notchi_core::pomodoro::Phase::Focus => Chime::BreakDone,
@@ -6503,6 +6519,33 @@ fn is_reminder(kind: &PeekKind) -> bool {
     )
 }
 
+/// Quién manda un aviso, para "No molestar". El recorte es del usuario: nadie.
+fn caller_of(kind: &PeekKind) -> Option<Caller> {
+    Some(match kind {
+        PeekKind::Snip => return None,
+        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move => Caller::Reminders,
+        PeekKind::Agent(_) => Caller::Helpers,
+        PeekKind::Note(n) => note_caller(n),
+        PeekKind::Charger { .. }
+        | PeekKind::Gear { .. }
+        | PeekKind::Network { .. }
+        | PeekKind::LowBattery { .. }
+        | PeekKind::Download { .. }
+        | PeekKind::AskAutostart
+        | PeekKind::AskLinks
+        | PeekKind::Update(_)
+        | PeekKind::Updated => Caller::Pc,
+    })
+}
+
+/// El aviso de Windows de un ayudante de IA cuenta como suyo.
+fn note_caller(n: &notchi_core::panels::Note) -> Caller {
+    match notchi_core::agent::helper_of_app(&n.app_id) {
+        Some(_) => Caller::Helpers,
+        None => Caller::Programs,
+    }
+}
+
 /// Con qué suena un aviso, si suena.
 fn peek_chime(kind: &PeekKind) -> Option<Chime> {
     match kind {
@@ -7076,6 +7119,20 @@ mod tests {
         assert_eq!(arrive(blocked, Showing::Nothing, Incoming::Reminder), Verdict::Wait);
         assert_eq!(arrive(blocked, Showing::Nothing, Incoming::System), Verdict::Drop);
         assert_eq!(arrive(blocked, Showing::Nothing, Incoming::Hud(HudTag::CapsLock)), Verdict::Drop);
+    }
+
+    #[test]
+    fn do_not_disturb_knows_who_calls() {
+        // Un recorte lo hace el usuario: nunca se calla.
+        assert_eq!(caller_of(&PeekKind::Snip), None);
+        assert_eq!(caller_of(&PeekKind::Task(1)), Some(Caller::Reminders));
+        assert_eq!(
+            caller_of(&PeekKind::Charger {
+                charging: true,
+                percent: None
+            }),
+            Some(Caller::Pc)
+        );
     }
 
     #[test]

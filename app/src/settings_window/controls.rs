@@ -475,6 +475,29 @@ impl Ctl {
         open
     }
 
+    /// Una fila con su interruptor que guarda otras debajo, encendida o no: un
+    /// clic en la fila las abre o las cierra. Devuelve cuánto se ha desplegado.
+    pub fn fold_beside(&mut self, ui: &mut Ui, id: WidgetId, r: Rect, icon: Icon, (title, sub): (&str, &str), on: &mut bool) -> f32 {
+        let c = self.c();
+        let resp = ui.interact(id, r, CursorKind::Hand);
+        let (_, key) = self.focus(r, notchi_core::settings_layout::CARD_R);
+        if (resp.clicked || key == Some(CtlKey::Activate)) && !self.told.remove(&id) {
+            self.told.insert(id);
+        }
+        let open = self.slide(ui, id, if self.told.contains(&id) { 1.0 } else { 0.0 });
+        if resp.hovered {
+            ui.c.fill_rrect(r, notchi_core::settings_layout::CARD_R, c.hover);
+        }
+        let slot = row(ui, r, Some((icon, c.text)), title, Some(sub), 40.0 + 12.0 + SWITCH_LABEL_W, c);
+        if let Some(v) = toggle_switch(ui, self, crate::ui::wid_in(id, ".on", 0), slot, *on) {
+            *on = v;
+        }
+        let w = ui.c.measure(title, &TextStyle::new(14.0), r.w).0;
+        let ink = if resp.hovered { c.text } else { c.text2 };
+        chevron(ui, Point::new(r.x + 18.0 + ICON_STEP + w + 13.0, r.y + 23.0), open, ink);
+        open
+    }
+
     pub fn fold_height(&self, id: WidgetId) -> f32 {
         self.folds.get(&id).copied().unwrap_or(0.0)
     }

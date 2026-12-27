@@ -66,6 +66,9 @@ struct Panel {
     after_card: bool,
 }
 
+/// Lo que se meten hacia dentro las filas que guarda otra.
+const INDENT: f32 = 24.0;
+
 impl Panel {
     /// Una tarjeta con estas filas; devuelve la caja de cada una.
     fn card(&mut self, ui: &mut Ui, ctl: &mut Ctl, rows: &[RowKind]) -> Vec<Rect> {
@@ -1170,13 +1173,90 @@ fn view_preview(ui: &mut Ui, r: Rect, view: notchi_core::settings::DeviceView) {
     }
 }
 
+/// A quién calla "No molestar", como en un teléfono.
+fn dnd_holds(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, q: &mut notchi_core::hush::Quiet) {
+    p.header(ui, ctl, t!("Mientras está puesto, calla", "While it's on, keep away"));
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 6]);
+    let all = [
+        (
+            "set.dnd.helpers",
+            t!("Ayudantes de IA", "AI helpers"),
+            t!(
+                "Sus avisos y la mascota que trabaja con ellos",
+                "Their notices, and the mascot working along"
+            ),
+            &mut q.helpers,
+        ),
+        (
+            "set.dnd.mascot",
+            t!("Mascota", "Mascot"),
+            t!("Sus visitas y sus siestas", "Its visits and its naps"),
+            &mut q.mascot,
+        ),
+        (
+            "set.dnd.programs",
+            t!("Avisos de los programas", "App notifications"),
+            t!(
+                "Mensajes, correo y lo demás que llega a Windows",
+                "Messages, mail and whatever else Windows gets"
+            ),
+            &mut q.programs,
+        ),
+        (
+            "set.dnd.pc",
+            t!("PC y dispositivos", "PC and devices"),
+            t!(
+                "Batería, red, descargas y versiones nuevas",
+                "Battery, network, downloads and updates"
+            ),
+            &mut q.pc,
+        ),
+        (
+            "set.dnd.reminders",
+            t!("Recordatorios", "Reminders"),
+            t!(
+                "Agua, tareas, Pomodoro y pausas; salen al quitarlo",
+                "Water, tasks, Pomodoro and breaks; they come out afterwards"
+            ),
+            &mut q.reminders,
+        ),
+        (
+            "set.dnd.sounds",
+            t!("Sonidos", "Sounds"),
+            t!("Lo que sí sale, sale en silencio", "What does come through stays silent"),
+            &mut q.sounds,
+        ),
+    ];
+    for (r, (key, title, sub, on)) in rows.into_iter().zip(all) {
+        switch_row(ui, ctl, r, key, None, title, Some(sub), on);
+    }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "El volumen, el brillo y sus recortes se ven siempre. También se pone con un atajo, o con un clic derecho en el icono junto al reloj.",
+            "Volume, brightness and your snips always show. You can also switch it with a shortcut, or by right-clicking the icon next to the clock."
+        ),
+    );
+}
+
 fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    let more = [t!("Los recordatorios de agua, tareas y Pomodoro esperan y salen al quitarlo; los demás avisos se pierden. También se pone con un clic derecho en el icono junto al reloj, o con un atajo.", "Water, task and Pomodoro reminders wait and come out when you turn it off; other notices are dropped. You can also switch it from the icon next to the clock with a right-click, or with a shortcut.")];
-    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 2], &more);
+    let head = p.free_card(ui, ctl, notchi_core::settings_layout::ROW_H2);
+    let id = wid("set.dnd");
+    let text = (
+        t!("No molestar", "Do not disturb"),
+        t!("Calla lo que elija aquí", "Keeps away what you choose here"),
+    );
+    let open = ctl.fold_beside(ui, id, head, Icon::Moon, text, &mut s.dnd);
+    p.under(ui, ctl, (id, head, open), INDENT, |ui, ctl, p| {
+        dnd_holds(ui, ctl, p, &mut s.dnd_holds)
+    });
+    p.y -= CARD_GAP - notchi_core::settings_layout::ROW_GAP;
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     switch_row(
         ui,
         ctl,
-        rows[1],
+        rows[0],
         "set.in_use",
         Some((Icon::Mic, Color::hex(0xFF9F0A))),
         t!("Micrófono y cámara en uso", "Microphone and camera in use"),
@@ -1185,19 +1265,6 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "A dot on the notch while a program uses them"
         )),
         &mut s.in_use_dot,
-    );
-    switch_row(
-        ui,
-        ctl,
-        rows[0],
-        "set.dnd",
-        Some((Icon::Moon, Color::hex(0xBF5AF2))),
-        t!("No molestar", "Do not disturb"),
-        Some(t!(
-            "Nada sale ni suena, y la mascota no viene; los recordatorios esperan",
-            "Nothing pops up or rings, and the mascot stays away; reminders wait"
-        )),
-        &mut s.dnd,
     );
     p.header(ui, ctl, t!("En lugar de los de Windows", "Instead of Windows' own"));
     let more = [t!("Los avisos de sus programas salen en el notch y no en la esquina. Para que no salgan dos veces, Brimsy calla los de Windows con su No molestar. Al apagar esto o cerrar Brimsy, Windows queda como estaba.", "Your programs' notifications come out in the notch instead of in the corner. So they don't show twice, Brimsy silences Windows with its Do not disturb. Turn this off or close Brimsy, and Windows is back as it was.")];

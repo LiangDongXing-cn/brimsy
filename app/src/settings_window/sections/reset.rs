@@ -53,6 +53,7 @@ fn keys(s: Section) -> &'static [&'static str] {
         Section::Pages => &["pages", "keep_clipboard", "clip_images", "shelf_downloads"],
         Section::Notices => &[
             "dnd",
+            "dnd_holds",
             "in_use_dot",
             "windows_notes",
             "note_time",

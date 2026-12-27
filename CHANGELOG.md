@@ -5,12 +5,14 @@ What changed for the people who use Brimsy. The newest version is on top.
 ## 0.9.3
 
 ### New
+- You choose what *Do not disturb* keeps away, like on a phone: AI helpers, the mascot, app notifications, your PC and devices, reminders, and sounds. Click its row in *Settings → Notifications and HUD*. Everything is held back until you change it.
 - Several sessions of the same AI helper are easy to tell apart: each has its own card on the Agents page, its own figure in the helper's colour, and a name. The name is the folder; when two sessions share one, it is the first words of their title, or a number.
 - Turning on an AI helper opens its own options right below it: a button to its mascot, a different figure for each session, and session names.
 - The closed notch can be *Hidden*, next to *Normal* and *Minimal* in *Settings → Size and content*: nothing stays on the screen, not even a line. Move the pointer to the middle of the top edge and it comes out. Everything else works as in *Minimal*: notifications and the mascot still come by.
 - Snip a piece of the screen and the mascot takes a photo of it: your snip comes out of its camera with its size, and buttons to edit it, save it or put it on the Shelf. A click on it opens your copied images. It replaces the Snipping Tool's own notification in the notch, and has a switch in *Settings → Notifications*.
 
 ### Better
+- The volume and brightness bar, Caps Lock and the keyboard language show with *Do not disturb* on too: you pressed the key yourself.
 - When there are more files on the Shelf or more copied images than fit, a piece of the next one shows, so you see that there is more to scroll to.
 - The Shelf works like Explorer: one click selects a file, a double click opens it. Ctrl adds or removes one, Shift takes a whole stretch, and a click next to the files lets go. *Open* and *Remove* appear at the top.
 - Files on the Shelf are tiles with room for their name, and say what kind of file they are. The border of a selected file is no longer cut off.

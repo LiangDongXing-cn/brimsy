@@ -48,7 +48,7 @@ fn or_light<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SolidPrefs, D::Err
 
 /// Como `lenient`, pero un valor que no se puede leer toma el de serie de ese
 /// campo (no el del tipo: un Pomodoro de 0 minutos no es "lo de serie").
-fn or_bool<'de, D: serde::Deserializer<'de>, const V: bool>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn or_bool<'de, D: serde::Deserializer<'de>, const V: bool>(d: D) -> Result<bool, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_bool().unwrap_or(V))
 }
@@ -1232,6 +1232,9 @@ pub struct Settings {
     /// "No molestar": nada sale del notch por su cuenta.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub dnd: bool,
+    /// A quién calla.
+    #[serde(deserialize_with = "lenient")]
+    pub dnd_holds: crate::hush::Quiet,
     /// Los atajos que valen desde cualquier programa.
     #[serde(deserialize_with = "lenient")]
     pub shortcuts: crate::shortcuts::Shortcuts,
@@ -1355,6 +1358,7 @@ impl Default for Settings {
             hide_windows_hud: false,
             in_use_dot: true,
             dnd: false,
+            dnd_holds: Default::default(),
             shortcuts: Default::default(),
             clock_date: false,
             time_format: TimeFormat::System,
@@ -1462,6 +1466,16 @@ impl Settings {
     /// Si el notch cerrado no se ve.
     pub fn hidden(&self) -> bool {
         self.minimal && self.closed_hidden
+    }
+
+    /// "No molestar" está puesto y calla a `who`.
+    pub fn hushes(&self, who: crate::hush::Caller) -> bool {
+        self.dnd && self.dnd_holds.holds(who)
+    }
+
+    /// Lo que sale, sin sonar.
+    pub fn muted(&self) -> bool {
+        self.dnd && self.dnd_holds.sounds
     }
 
     /// Elige el estilo del notch. Pasar al Esmerilado o al Líquido enciende
