@@ -5,7 +5,7 @@
 
 use crate::clock;
 use crate::commands::{Command, SnipCmd};
-use crate::gfx::{TextStyle, Weight};
+use crate::gfx::{Image, TextStyle, Weight};
 use crate::icons::Icon;
 use crate::image_text::{self, Reading};
 use crate::state::AppState;
@@ -93,18 +93,12 @@ fn draw_scene(ui: &mut Ui, st: &mut AppState, body: Rect, clip: Option<ClipImage
         ui.request_anim();
     }
     if !alone && s.pose.hidden < 0.999 {
-        draw_photographer(ui, body, &s);
+        draw_photographer(ui, body, &s, SCALE);
     }
     let Some(clip) = clip else { return };
     if let (Some(k), Some(img)) = (s.photo, &thumb) {
-        let r = photo_rect(body, photo_width(clip.w, clip.h, PHOTO_H), k);
-        let radius = PHOTO_R * r.h / PHOTO_H;
-        ui.c.image(img, r, radius);
-        if s.blank > 0.0 {
-            ui.c.fill_rrect(r, radius, PAPER.with_alpha(s.blank));
-        }
-        // Un recorte negro no se pierde en el notch.
-        ui.c.stroke_rrect(r, radius, Color::white(0.22), 1.0);
+        let to = photo_place(body, photo_width(clip.w, clip.h, PHOTO_H));
+        draw_print(ui, img, photo_rect(lens(body, SCALE), to, k), PHOTO_R / PHOTO_H, s.blank);
     }
     if s.words > 0.0 {
         let alpha = ui.c.alpha();
@@ -113,46 +107,83 @@ fn draw_scene(ui: &mut Ui, st: &mut AppState, body: Rect, clip: Option<ClipImage
         ui.c.set_alpha(alpha);
     }
     if s.flash > 0.0 {
-        draw_flash(ui, body, s.flash);
+        draw_flash(ui, body, s.flash, SCALE);
     }
+}
+
+/// La misma escena sobre una página (`body`), más grande: la foto vuela a
+/// `to`, donde se queda; `fly`, si aún no está. Dice si algo se mueve.
+pub fn draw_act(ui: &mut Ui, body: Rect, s: &Scene, pic: Option<&Image>, to: Rect, fly: bool) -> bool {
+    const BIG: f32 = 2.0;
+    if s.pose.hidden < 0.999 {
+        draw_photographer(ui, body, s, BIG);
+    }
+    if let (Some(k), Some(img), true) = (s.photo, pic, fly) {
+        let radius = crate::pages::clipboard::PIC_R / to.h;
+        draw_print(ui, img, photo_rect(lens(body, BIG), to, k), radius, s.blank);
+    }
+    if s.flash > 0.0 {
+        draw_flash(ui, body, s.flash, BIG);
+    }
+    s.moving
+}
+
+/// La foto que sale de la cámara, a medio revelar. `round`: su esquina, por
+/// alto.
+fn draw_print(ui: &mut Ui, img: &Image, r: Rect, round: f32, blank: f32) {
+    let radius = round * r.h;
+    ui.c.image(img, r, radius);
+    if blank > 0.0 {
+        ui.c.fill_rrect(r, radius, PAPER.with_alpha(blank));
+    }
+    // Un recorte negro no se pierde en el notch.
+    ui.c.stroke_rrect(r, radius, Color::white(0.22), 1.0);
+}
+
+/// La cámara, a la altura a la que dispara.
+fn lens(body: Rect, scale: f32) -> Point {
+    Point::new(body.center().x, body.center().y + CAM_UP * scale)
 }
 
 /// El destello, desde la cámara: se apaga antes de llegar a los lados, así que
 /// no enseña dónde acaba el cuerpo del aviso.
-fn draw_flash(ui: &mut Ui, body: Rect, flash: f32) {
+fn draw_flash(ui: &mut Ui, body: Rect, flash: f32, scale: f32) {
     const REACH: f32 = 150.0;
-    let c = Point::new(body.center().x, body.center().y + CAM_UP * SCALE);
     ui.c.clip(body);
-    ui.c.glow(c, REACH, PAPER.with_alpha(0.95 * flash));
+    ui.c.glow(lens(body, scale), REACH, PAPER.with_alpha(0.95 * flash));
     ui.c.unclip();
 }
 
+/// Donde queda la foto en el aviso, de `w` de ancho.
+fn photo_place(body: Rect, w: f32) -> Rect {
+    Rect::new(body.x + PHOTO_X, body.center().y - PHOTO_H / 2.0, w, PHOTO_H)
+}
+
 /// La foto por el camino `k`: sale pequeña de la cámara y crece hasta su sitio.
-fn photo_rect(body: Rect, w: f32, k: f32) -> Rect {
-    let from = Point::new(body.center().x, body.center().y + CAM_UP * SCALE);
-    let to = Point::new(body.x + PHOTO_X + w / 2.0, body.center().y);
+fn photo_rect(from: Point, place: Rect, k: f32) -> Rect {
+    let to = place.center();
     let size = 0.28 + 0.72 * k;
     // En arco: primero sube.
     let lift = 7.0 * (std::f32::consts::PI * k).sin();
     let c = Point::new(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k - lift);
-    Rect::from_center(c, w * size, PHOTO_H * size)
+    Rect::from_center(c, place.w * size, place.h * size)
 }
 
 /// La mascota con su cámara, en el centro del aviso.
-fn draw_photographer(ui: &mut Ui, body: Rect, s: &Scene) {
+fn draw_photographer(ui: &mut Ui, body: Rect, s: &Scene, scale: f32) {
     let c = body.center();
     let prev = ui.c.save_transform();
     let grow = Matrix3x2 {
-        M11: SCALE,
+        M11: scale,
         M12: 0.0,
         M21: 0.0,
-        M22: SCALE,
-        M31: c.x * (1.0 - SCALE),
-        M32: c.y * (1.0 - SCALE),
+        M22: scale,
+        M31: c.x * (1.0 - scale),
+        M32: c.y * (1.0 - scale),
     };
     ui.c.restore_transform(grow * prev);
     // El mismo cuerpo, visto a esa escala: se esconde bajo el borde de verdad.
-    let room = Rect::from_center(c, body.w / SCALE, body.h / SCALE);
+    let room = Rect::from_center(c, body.w / scale, body.h / scale);
     ui.c.clip(room);
     crate::mascot::draw_mascot(ui, room.offset(0.0, -3.0), s.pose);
     let y = CAM_LOW + (CAM_UP - CAM_LOW) * s.camera + s.pose.bob + 0.95 * room.h * s.pose.hidden;
@@ -263,9 +294,10 @@ mod tests {
     #[test]
     fn the_photo_leaves_the_camera_and_lands_inside_the_notice() {
         let body = Rect::new(100.0, 0.0, 310.0, 60.0);
-        let start = photo_rect(body, 42.0, 0.0);
+        let place = photo_place(body, 42.0);
+        let start = photo_rect(lens(body, SCALE), place, 0.0);
         assert!((start.center().x - body.center().x).abs() < 1e-3 && start.w < 14.0);
-        let end = photo_rect(body, 42.0, 1.0);
+        let end = photo_rect(lens(body, SCALE), place, 1.0);
         assert!((end.x - 114.0).abs() < 1e-3 && (end.y - 9.0).abs() < 1e-3);
         assert!((end.w - 42.0).abs() < 1e-3 && (end.h - PHOTO_H).abs() < 1e-3);
     }

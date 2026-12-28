@@ -21,6 +21,8 @@ pub enum Step {
     Pages,
     /// Ir derecho a una con su icono.
     Jump,
+    /// Hacer un recorte de pantalla, o verlo hacer, y dónde queda.
+    Snip,
     /// La fila de la barra de tareas y sus paneles, prestada para probarla.
     Row,
     /// Apartar el notch con su tecla.
@@ -37,10 +39,11 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 10] = [
+    pub const ALL: [Step; 11] = [
         Step::Hello,
         Step::Pages,
         Step::Jump,
+        Step::Snip,
         Step::Row,
         Step::Aside,
         Step::Face,
@@ -55,6 +58,15 @@ impl Step {
     pub fn is_choice(self) -> bool {
         matches!(self, Step::Face | Step::Helpers | Step::Startup)
     }
+
+    /// Las páginas llevan datos de ejemplo: vacías no enseñan nada, y las cosas
+    /// de quien mira no son para practicar.
+    pub fn is_staged(self) -> bool {
+        matches!(
+            self,
+            Step::Pages | Step::Jump | Step::Snip | Step::Row | Step::Aside | Step::Settings
+        )
+    }
 }
 
 /// Lo que se pide ahora.
@@ -65,6 +77,10 @@ pub enum Task {
     /// Seguir hasta haberlas visto todas.
     Look,
     Jump,
+    /// Recortar un trozo de pantalla.
+    Snap,
+    /// Ya está: ver dónde quedó.
+    Found,
     /// Abrir un panel de la fila.
     Open,
     /// Pasar al de al lado.
@@ -85,6 +101,8 @@ pub enum Task {
 pub struct Has {
     /// Hay más de una página.
     pub pages: bool,
+    /// Los recortes se guardan en su página.
+    pub snip: bool,
     /// Hay una tecla o un botón que aparta el notch.
     pub aside: bool,
     pub mascot: bool,
@@ -166,6 +184,7 @@ impl Tour {
         Step::ALL.into_iter().filter(move |s| match s {
             Step::Hello => false,
             Step::Pages | Step::Jump => has.pages,
+            Step::Snip => has.snip,
             Step::Aside => has.aside,
             Step::Face => has.mascot,
             Step::Helpers => has.helpers,
@@ -185,6 +204,7 @@ impl Tour {
         self.task = match to {
             Step::Hello | Step::Pages => Task::Turn,
             Step::Jump => Task::Jump,
+            Step::Snip => Task::Snap,
             Step::Row => Task::Open,
             Step::Aside => Task::Aside,
             Step::Face | Step::Helpers | Step::Startup => Task::Choose,
@@ -284,6 +304,15 @@ impl Tour {
         })
     }
 
+    /// Llegó un recorte, hecho por el usuario o por la mascota.
+    pub fn snapped(&mut self) -> bool {
+        let now = self.task == Task::Snap;
+        if now {
+            self.task = Task::Found;
+        }
+        now
+    }
+
     /// El notch se aparta o vuelve. Vale haber vuelto.
     pub fn stepped_aside(&mut self, away: bool) -> Option<Won> {
         if self.task != Task::Aside {
@@ -294,6 +323,11 @@ impl Tour {
             return Some(Won::Task);
         }
         None
+    }
+
+    /// Si ya se ha llegado a la página `page`.
+    pub fn has_seen(&self, page: u8) -> bool {
+        self.seen & (1 << page) != 0
     }
 
     /// Cuántas páginas lleva, de cuántas.
@@ -311,7 +345,7 @@ impl Tour {
                 seen as f32 / all.max(1) as f32
             }
             Task::Beside => 0.25,
-            Task::Close => 0.5,
+            Task::Close | Task::Found => 0.5,
             Task::Keep => 0.75,
             _ => 0.0,
         };
@@ -344,6 +378,7 @@ mod tests {
 
     const ALL: Has = Has {
         pages: true,
+        snip: true,
         aside: true,
         mascot: true,
         helpers: true,
@@ -428,8 +463,30 @@ mod tests {
         assert_eq!(t.see(page(0)), None);
         assert_eq!(t.see(page(4)), None);
         assert_eq!(t.jumped(), Some(Won::Task));
-        assert_eq!(t.step(), Step::Row);
+        assert_eq!(t.step(), Step::Snip);
         assert_eq!(t.jumped(), None);
+    }
+
+    #[test]
+    fn a_snip_counts_once_and_waits_to_be_seen() {
+        let mut t = Tour::begin_at(ALL, Step::Jump);
+        assert!(!t.snapped(), "en otro paso, nada");
+        t.go_on();
+        assert!(t.snapped());
+        assert_eq!((t.step(), t.task()), (Step::Snip, Task::Found), "sigue con un botón");
+        assert!(!t.snapped(), "otro más no cambia nada");
+        t.go_on();
+        assert_eq!(t.step(), Step::Row);
+        let none = Has { snip: false, ..ALL };
+        assert_eq!(Tour::begin_at(none, Step::Snip).step(), Step::Row);
+    }
+
+    #[test]
+    fn only_what_is_practised_is_staged() {
+        for s in Step::ALL {
+            assert!(!(s.is_staged() && s.is_choice()), "{s:?}");
+        }
+        assert!(!Step::Done.is_staged(), "al acabar, lo suyo");
     }
 
     #[test]
@@ -519,6 +576,10 @@ mod tests {
             grows(&t);
         }
         t.jumped();
+        grows(&t);
+        t.snapped();
+        grows(&t);
+        t.go_on();
         grows(&t);
         for v in [panel(Kind::More), panel(Kind::Network), V] {
             t.see(v);

@@ -4,16 +4,22 @@
 
 use super::*;
 use crate::commands::TourCmd;
-use crate::pages::tour::Phase;
+use crate::demo::{self, Demo};
+use crate::pages::tour::{Phase, Photo};
 use notchi_core::agent_hooks::Links;
 use notchi_core::panels::Kind;
-use notchi_core::tour::{Has, Step, Tour, View, Won};
+use notchi_core::tour::{Has, Step, Task, Tour, View, Won};
 use std::sync::OnceLock;
 
 static SINK: OnceLock<EventSink> = OnceLock::new();
 
 /// Lo que tarda la tira en seguir a un panel de otro alto (s).
 const COACH_GLIDE_S: f64 = 0.24;
+/// Los datos de ejemplo dejan paso a los de verdad: la página se apaga y vuelve.
+const DIP_OUT_S: f64 = 0.15;
+const DIP_IN_S: f64 = 0.22;
+/// Cada cuánto cambia la penumbra mientras cambia.
+const DIM_MS: u32 = 15;
 
 /// Por dónde llega lo que se pide en Ajustes (una vez, al arrancar).
 pub fn init(sink: EventSink) {
@@ -102,6 +108,151 @@ impl App {
         }
         self.settle_tour();
         self.take_row_back();
+        self.set_the_stage();
+        self.look_at_photo();
+        self.sync_dim();
+    }
+
+    /// Pone los datos de ejemplo mientras se practica, y los quita cuando no
+    /// se ven o, a la vista, con la página apagada un momento.
+    fn set_the_stage(&mut self) {
+        let st = &mut self.st;
+        if st.ui.tour.staged() {
+            if st.demo.is_none() {
+                self.refresh_time();
+                let st = &mut self.st;
+                st.demo = Some(Box::new(Demo::new(&st.settings, st.now, st.wall, st.local)));
+            }
+            self.dip = None;
+            self.st.page_dip = 1.0;
+            return;
+        }
+        if st.demo.is_none() || self.dip.is_some() {
+            return;
+        }
+        let seen = matches!(self.mode, Mode::Open(_) | Mode::Lyrics | Mode::Panel(_));
+        if seen && !self.input.calm {
+            self.dip = Some(clock::mono());
+            self.request_frame();
+        } else if self.outgoing.is_none() && self.slide.is_none() {
+            demo::drop_from(st);
+        }
+    }
+
+    /// Al empezar un frame: lo que se ve de la página a medio cambio.
+    pub(super) fn step_dip(&mut self, now: f64) {
+        let Some(t0) = self.dip else { return };
+        let t = now - t0;
+        self.st.page_dip = if t < DIP_OUT_S {
+            1.0 - (t / DIP_OUT_S) as f32
+        } else {
+            demo::drop_from(&mut self.st);
+            ((t - DIP_OUT_S) / DIP_IN_S).min(1.0) as f32
+        };
+        if t >= DIP_OUT_S + DIP_IN_S {
+            self.dip = None;
+        }
+    }
+
+    /// Toca un recorte: su página, con las imágenes a la vista; y la foto que
+    /// se esté haciendo, a su tarjeta.
+    fn look_at_photo(&mut self) {
+        if self.st.ui.tour.asked() != Some(Task::Snap) || !self.tour_free() {
+            return;
+        }
+        if !std::mem::replace(&mut self.st.ui.tour.at_images, true) {
+            self.show_demo_images();
+        }
+        let now = clock::mono();
+        let alone = self.input.calm || !self.st.settings.mascot;
+        let (wall, tour) = (self.st.wall, &mut self.st.ui.tour);
+        let Some(p) = &mut tour.photo else { return };
+        let s = p.scene(now, alone);
+        if !p.landed && s.photo.is_some_and(|k| k > 0.999) {
+            p.landed = true;
+            if let Some(d) = &mut self.st.demo {
+                d.add_snip(p.size.0, p.size.1, p.hash, &p.name, wall);
+            }
+        }
+        if p.landed && !s.moving && self.st.ui.tour.snapped(now) {
+            self.tour_won(Won::Page);
+        }
+    }
+
+    fn show_demo_images(&mut self) {
+        if self.st.page != PageKind::Clipboard {
+            self.set_page(PageKind::Clipboard);
+        }
+        if let Some(d) = &mut self.st.demo {
+            d.show_images();
+        }
+        self.request_frame();
+    }
+
+    /// Un recorte de verdad mientras se pide: el notch se abre y la mascota le
+    /// hace la foto allí. `false` si no es el momento.
+    pub(super) fn tour_takes_snip(&mut self, clip: Option<u64>) -> bool {
+        if self.st.ui.tour.asked() != Some(Task::Snap) {
+            return false;
+        }
+        if self.st.ui.tour.photo.is_none() {
+            pinfo!("tour: a snip");
+            self.start_photo(Photo::default());
+            if let Some(id) = clip {
+                self.photo_is(id);
+            }
+        }
+        true
+    }
+
+    fn start_photo(&mut self, p: Photo) {
+        if !self.expanded {
+            self.expand();
+        }
+        self.st.ui.tour.at_images = true;
+        self.show_demo_images();
+        self.st.ui.tour.photo = Some(Photo { at: clock::mono(), ..p });
+    }
+
+    /// La imagen que la foto esperaba ya está guardada: falta su miniatura.
+    pub(super) fn photo_is(&mut self, id: u64) {
+        let Some(c) = self.st.clips.image(id) else { return };
+        let (name, size, hash) = (c.name.clone(), (c.w, c.h), c.hash);
+        let Some(p) = self.st.ui.tour.photo.as_mut().filter(|p| p.name.is_empty()) else {
+            return;
+        };
+        (p.name, p.size, p.hash) = (name.clone(), size, hash);
+        self.clip_cmd(ClipCmd::WantThumbs(vec![name]));
+        self.request_frame();
+    }
+
+    /// No se pudo guardar: sale la de ejemplo, y la mascota no se queda
+    /// apuntando.
+    pub(super) fn photo_is_lost(&mut self) {
+        if let Some(p) = self.st.ui.tour.photo.as_mut().filter(|p| p.name.is_empty()) {
+            *p = Photo { at: p.at, ..demo::photo() };
+            self.request_frame();
+        }
+    }
+
+    /// La pantalla se queda en penumbra mientras se mira el notch; no si hay
+    /// que ver lo que se recorta.
+    pub(super) fn sync_dim(&mut self) {
+        let t = &self.st.ui.tour;
+        let on = t.phase == Phase::On
+            && self.tour_free()
+            && !self.fullscreen
+            && t.asked() != Some(Task::Snap)
+            && (!self.simulate || self.dim_in_test);
+        let screen = on.then_some(self.monitor.rect);
+        let more = self.dim.toward(screen, self.hwnd, self.input.calm);
+        unsafe {
+            if more {
+                SetTimer(self.hwnd, TIMER_DIM, DIM_MS, None);
+            } else {
+                let _ = KillTimer(self.hwnd, TIMER_DIM);
+            }
+        }
     }
 
     fn tour_won(&mut self, won: Won) {
@@ -173,7 +324,8 @@ impl App {
     fn tour_has(&self, found: Links) -> Has {
         Has {
             pages: pages::bits(&self.st.settings.pages).count_ones() > 1,
-            aside: pages::tour::aside_key(&self.st.settings).is_some(),
+            snip: self.st.settings.pages.clipboard && self.st.settings.clip_images,
+            aside: pages::tour::aside_trigger(&self.st.settings).is_some(),
             mascot: self.st.settings.mascot,
             helpers: found.any(),
             // En una prueba la clave de este PC no quita el paso.
@@ -214,7 +366,15 @@ impl App {
                 for v in done {
                     tour.see(v);
                 }
+                let found = tour.step() == Step::Snip && part >= 2;
+                if found {
+                    tour.snapped();
+                }
                 self.open_tour(tour, helpers);
+                if found {
+                    self.st.ui.tour.at_images = true;
+                    self.show_demo_images();
+                }
                 if opens && self.expanded {
                     self.open_panel(Kind::More);
                 }
@@ -231,7 +391,9 @@ impl App {
             self.blur_text();
         }
         self.look_at_touchpad();
+        demo::drop_from(&mut self.st);
         self.st.ui.tour.start(tour, found, &self.st.settings, clock::mono());
+        self.set_the_stage();
         self.expand();
         // Abrir pudo pedir una página (un recorte a la vista): aquí no.
         self.st.ui.tour.phase = Phase::On;
@@ -351,6 +513,12 @@ impl App {
             TourCmd::Jumped => {
                 self.st.ui.tour.jumped(clock::mono());
                 self.tour_won(Won::Task);
+            }
+            TourCmd::Snap => {
+                if self.st.ui.tour.photo.is_none() {
+                    self.start_photo(demo::photo());
+                    self.request_frame();
+                }
             }
             TourCmd::Keep(on) => {
                 pinfo!("tour: the row {}", if on { "stays" } else { "goes" });

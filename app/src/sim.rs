@@ -134,6 +134,9 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if let Some(p) = v.get("snip").and_then(Value::as_str) {
         return Some(AppEvent::SimSnip(p.into()));
     }
+    if let Some(on) = v.get("dim") {
+        return on.as_bool().map(AppEvent::SimDim);
+    }
     if let Some(n) = v.get("tour") {
         use notchi_core::agent_hooks::{Helper, Links};
         let mut found = Links::default();
@@ -319,6 +322,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimDownload { .. } => "download",
         AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",
+        AppEvent::SimDim(_) => "dim",
         AppEvent::SimTour(..) => "tour",
         AppEvent::SimGuide(_) => "guide",
         AppEvent::GuideDone => "guide_done",

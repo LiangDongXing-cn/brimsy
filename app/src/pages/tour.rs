@@ -6,6 +6,7 @@
 
 use super::coach::{self, Line, Ways, QUIT_X};
 use super::header::{arrow, arrow_rects, LOW_S};
+use super::stage::{Device, StageUi, Way};
 use super::{PageKind, PAGE_H, PAGE_W};
 use crate::commands::{Command, TourCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -13,14 +14,17 @@ use crate::icons::Icon;
 use crate::mascot::draw_look;
 use crate::state::AppState;
 use crate::ui::{wid, wid_n, PillStyle, Ui};
+use notchi_core::acting::Play;
 use notchi_core::agent::Act;
 use notchi_core::agent_hooks::{Helper, Links};
 use notchi_core::fade::Glide;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::mascot::{hops, Pose, MORPH_S};
-use notchi_core::settings::{MascotKind, Settings};
+use notchi_core::settings::{MascotKind, PageToggles, Settings};
+use notchi_core::snapshot::Scene;
 use notchi_core::step_aside::Trigger;
 use notchi_core::tour::{faces, Step, Task, Tour, View, Won, FACES};
+use notchi_core::tour_show as show;
 use notchi_core::visit::{Moment, Visit};
 use notchi_core::wave::Wave;
 use notchi_core::{t, tf};
@@ -65,6 +69,10 @@ const HELPER_ROW: f32 = 26.0;
 const HELPER_GAP: f32 = 14.0;
 const SWITCH: (f32, f32) = (30.0, 18.0);
 const FPS: f64 = 60.0;
+/// Lo que descansa la mascota antes de repetir lo de cada página, y con qué
+/// calma se espera.
+const REST_S: f64 = 1.6;
+const REST_FPS: f64 = 10.0;
 
 /// Si la visita está en marcha.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +121,60 @@ enum Hold {
     Page(PageKind, u32),
 }
 
+/// Lo que hace la mascota que guía.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bit {
+    Moment(Moment),
+    Play(Play),
+}
+
+impl Bit {
+    fn secs(self) -> f64 {
+        match self {
+            Bit::Moment(m) => m.secs(),
+            Bit::Play(p) => p.secs(),
+        }
+    }
+
+    /// Lo que va con cada página.
+    fn of(page: PageKind) -> Self {
+        match page {
+            PageKind::Music => Bit::Moment(Moment::Music),
+            PageKind::Pomodoro => Bit::Moment(Moment::Work(Act::Think)),
+            PageKind::Water => Bit::Moment(Moment::Sip),
+            PageKind::Shelf => Bit::Play(Play::Catch),
+            PageKind::Todo => Bit::Moment(Moment::Proud),
+            PageKind::Devices => Bit::Play(Play::Listen),
+            PageKind::Clipboard => Bit::Moment(Moment::Work(Act::Read)),
+            PageKind::Agents => Bit::Moment(Moment::Work(Act::Run)),
+        }
+    }
+}
+
+/// El recorte que la mascota fotografía sobre la página: el de ejemplo, o uno
+/// que se acaba de hacer. Sin nombre, aún se está guardando.
+#[derive(Clone, Debug, Default)]
+pub struct Photo {
+    pub at: f64,
+    pub name: String,
+    pub size: (u32, u32),
+    pub hash: u64,
+    /// Cuándo llegó su miniatura.
+    pub ready: Option<f64>,
+    /// Ya está en su tarjeta.
+    pub landed: bool,
+}
+
+impl Photo {
+    pub fn path(&self) -> String {
+        crate::services::clip_images::path_of(&self.name).to_string_lossy().into_owned()
+    }
+
+    pub fn scene(&self, now: f64, alone: bool) -> Scene {
+        notchi_core::snapshot::scene((now - self.at).max(0.0), self.ready.map(|r| (r - self.at).max(0.0)), alone)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct TourUi {
     /// Se queda al acabar: el último paso aún se ve mientras sale.
@@ -127,7 +189,12 @@ pub struct TourUi {
     /// El último que se encendió, si hay que aprobarlo también allí.
     approve: Option<Helper>,
     /// Lo que hace el guía y desde cuándo.
-    act: Option<(Moment, f64)>,
+    act: Option<(Bit, f64)>,
+    /// El recorte que se está fotografiando, y si ya se fue a su página.
+    pub photo: Option<Photo>,
+    pub at_images: bool,
+    /// Lo que se enseña sobre la página.
+    pub stage: StageUi,
     /// Cuándo salió el saludo.
     pub greeted: f64,
     arrows: [Wave; 2],
@@ -171,6 +238,56 @@ impl TourUi {
     /// Toca la tira: algo que se practica, o lo que se acaba de conseguir.
     pub fn coaching(&self) -> bool {
         self.going().is_some_and(|t| self.hold.is_some() || !t.step().is_choice())
+    }
+
+    /// Lo que se pide ahora mismo; nada mientras se celebra lo de antes.
+    pub fn asked(&self) -> Option<Task> {
+        self.going()
+            .filter(|_| self.hold.is_none())
+            .map(|t| t.task())
+            .filter(|t| *t != Task::Choose)
+    }
+
+    /// Las páginas llevan los datos de ejemplo.
+    pub fn staged(&self) -> bool {
+        self.going().is_some_and(|t| t.step().is_staged())
+    }
+
+    /// Lo que la página se deja llevar por los dedos del ejemplo.
+    pub fn nudge(&self) -> (f32, f32) {
+        if self.coaching() {
+            self.stage.nudge
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
+    /// La página que falta por ver, siguiendo el orden desde `page`.
+    pub fn next_unseen(&self, page: PageKind, on: &PageToggles) -> Option<PageKind> {
+        let t = self.going().filter(|t| t.task() == Task::Look && self.hold.is_none())?;
+        let mut p = page;
+        for _ in PageKind::ALL {
+            p = p.next_on(on);
+            if !t.has_seen(p.index() as u8) {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    /// Algo que se hizo en el ejemplo: la mascota lo acompaña.
+    pub fn react(&mut self, m: Moment, now: f64) {
+        self.act = Some((Bit::Moment(m), now));
+    }
+
+    /// El recorte ya está en su sitio.
+    pub fn snapped(&mut self, now: f64) -> bool {
+        self.photo = None;
+        let done = self.tour.as_mut().filter(|_| self.phase == Phase::On).is_some_and(|t| t.snapped());
+        if done {
+            self.react(Moment::Proud, now);
+        }
+        done
     }
 
     /// La fila se ve de prueba.
@@ -225,18 +342,18 @@ impl TourUi {
     }
 
     pub fn cheer(&mut self, won: Won, page: PageKind, pages: u32, now: f64) {
-        let moment = match won {
-            Won::Page => Moment::Petted,
+        let bit = match won {
+            Won::Page => Bit::of(page),
             Won::LastPage => {
                 self.hold = Some((Hold::Page(page, pages), now + READ_S));
-                Moment::Proud
+                Bit::of(page)
             }
             Won::Task => {
                 self.hold = Some((Hold::Nice, now + NICE_S));
-                Moment::Proud
+                Bit::Moment(Moment::Proud)
             }
         };
-        self.act = Some((moment, now));
+        self.act = Some((bit, now));
     }
 
     /// Cuándo pasa a lo siguiente, si está esperando.
@@ -266,18 +383,17 @@ impl TourUi {
         match self.hold {
             Some((Hold::Nice, _)) => return Some(coach::nice()),
             Some((Hold::Page(p, n), _)) => {
-                return Some(Line {
-                    say: coach::about(p).into(),
-                    button: Some(coach::Button::Next),
-                    count: Some((n, n)),
-                })
+                return Some(Line::about(p, (n, n)));
             }
             None => {}
         }
         let t = self.going()?;
-        let mut line = coach::ask(t.task(), st.page, Ways::of(st), aside_key(&st.settings))?;
+        let mut line = coach::ask(t.task(), st.page, Ways::of(st), aside_trigger(&st.settings))?;
         if t.task() == Task::Look {
             line.count = Some(t.count(super::bits(&st.settings.pages)));
+        }
+        if self.photo.is_some() {
+            line.button = None;
         }
         Some(line)
     }
@@ -289,12 +405,12 @@ impl TourUi {
             Some(Step::Face) => Moment::Petted,
             _ => Moment::Curious,
         };
-        self.act = Some((moment, now));
+        self.act = Some((Bit::Moment(moment), now));
     }
 
     /// Le gusta que la elijan.
     pub fn picked(&mut self, now: f64) {
-        self.act = Some((Moment::Petted, now));
+        self.act = Some((Bit::Moment(Moment::Petted), now));
     }
 
     /// Se pulsó el interruptor de un ayudante.
@@ -352,15 +468,19 @@ fn approval(h: Helper) -> Option<&'static str> {
 }
 
 /// Lo que se mantiene pulsado para apartar el notch.
-pub fn aside_key(s: &Settings) -> Option<&'static str> {
-    [s.aside.first, s.aside.second].into_iter().find_map(|k| match k {
+pub fn aside_trigger(s: &Settings) -> Option<Trigger> {
+    [s.aside.first, s.aside.second].into_iter().find(|k| *k != Trigger::Off)
+}
+
+pub fn trigger_name(k: Trigger) -> Option<&'static str> {
+    match k {
         Trigger::Off => None,
         Trigger::Shift => Some(t!("Mayús", "Shift")),
         Trigger::Ctrl => Some("Ctrl"),
         Trigger::Alt => Some("Alt"),
         Trigger::Back => Some(t!("Ratón: atrás", "Mouse back")),
         Trigger::Forward => Some(t!("Ratón: adelante", "Mouse forward")),
-    })
+    }
 }
 
 /// El título de una elección y lo que dice la mascota.
@@ -483,7 +603,7 @@ fn page(body: Rect) -> Rect {
 /// Lo que se desliza: el guía, lo que dice y lo que se elige.
 pub fn draw_step(ui: &mut Ui, st: &mut AppState, body: Rect, step: Step) {
     let body = page(body);
-    guide(ui, st, Point::new(body.x + GUIDE.x, body.y + GUIDE.y), GUIDE_GROW);
+    guide(ui, st, Point::new(body.x + GUIDE.x, body.y + GUIDE.y), GUIDE_GROW, body);
     let (title, say) = words(step, st.ui.tour.approve);
     let x = body.x + TEXT_X;
     ui.c.text(title, Rect::new(x, body.y + TITLE_Y, TEXT_W, 20.0), &title_style());
@@ -512,31 +632,107 @@ fn pick(ui: &mut Ui, at: Point, id: &str, label: &str, style: PillStyle) -> (boo
 }
 
 /// La mascota, que hace lo suyo al llegar y luego se queda quieta.
-pub(super) fn guide(ui: &mut Ui, st: &AppState, c: Point, grow: f32) {
+/// `body`: donde está, que recorta lo que le cae encima.
+pub(super) fn guide(ui: &mut Ui, st: &AppState, c: Point, grow: f32, body: Rect) {
     let s = &st.settings;
     if !s.mascot {
         return ui
             .c
             .icon(Icon::Sparkle, Rect::from_center(c, 30.0 * grow, 30.0 * grow), palette::TEXT);
     }
-    let (moment, t0) = st.ui.tour.act.unwrap_or((Moment::Curious, f64::NEG_INFINITY));
-    let rest = match moment {
-        Moment::Proud | Moment::Petted => Pose::happy(),
+    let (bit, t0) = st.ui.tour.act.unwrap_or((Bit::Moment(Moment::Curious), f64::NEG_INFINITY));
+    let rest = match bit {
+        Bit::Moment(Moment::Proud | Moment::Petted) => Pose::happy(),
         _ => Pose::awake(),
     };
-    let end = t0 + moment.secs();
-    let pose = if ui.input.calm || ui.now >= end + MORPH_S {
+    // Leyendo una página, repite lo suyo de vez en cuando.
+    let again = st.ui.tour.coaching() && st.ui.tour.asked() == Some(Task::Look) && t0.is_finite();
+    let t0 = if again && !ui.input.calm {
+        show::again(t0, bit.secs() + REST_S, ui.now)
+    } else {
+        t0
+    };
+    let end = t0 + bit.secs();
+    let mut thing = None;
+    let mut pose = if ui.input.calm || ui.now >= end + MORPH_S {
+        if again && !ui.input.calm {
+            ui.request_live_fps(REST_FPS);
+        }
         rest
     } else {
         ui.request_live_fps(FPS);
-        // Mira hacia lo que cuenta, a su derecha.
-        let pose = Visit::new(moment, t0, true).pose(ui.now.min(end), (0.8, 0.2));
+        let at = ui.now.min(end);
+        let pose = match bit {
+            // Mira hacia lo que cuenta, a su derecha.
+            Bit::Moment(m) => Visit::new(m, t0, true).pose(at, (0.8, 0.2)),
+            Bit::Play(p) => {
+                thing = p.thing(at - t0).map(|x| (p, x));
+                p.pose(at - t0)
+            }
+        };
         pose.toward(rest, ((ui.now - end) / MORPH_S) as f32)
     };
+    follow_along(ui, st, &mut pose);
     let outer = ui.c.save_transform();
     ui.c.scale_about(c, grow);
     draw_look(ui, Rect::from_center(c, ROOM.0, ROOM.1), pose, s.mascot_kind, s.mascot_tint);
+    if let Some((play, thing)) = thing {
+        // A esa escala, lo mismo que se ve de `body`.
+        let at = |y: f32| c.y + (y - c.y) / grow;
+        let room = Rect::new(c.x - ROOM.0, at(body.y), 2.0 * ROOM.0, body.h / grow);
+        ui.c.clip(room);
+        crate::acting::draw_parcel(ui, room, c, &pose, play, thing);
+        ui.c.unclip();
+    }
     ui.c.restore_transform(outer);
+}
+
+/// Sigue lo que se enseña a su lado: los dedos con los ojos, la tecla
+/// agachándose; y se va mientras hace la foto sobre la página.
+fn follow_along(ui: &Ui, st: &AppState, pose: &mut Pose) {
+    let t = &st.ui.tour;
+    if !t.coaching() || ui.input.calm {
+        return;
+    }
+    if let Some(photo) = &t.photo {
+        pose.hidden = 1.0 - photo.scene(ui.now, false).pose.hidden;
+        return;
+    }
+    let Some(task) = t.asked() else { return };
+    let since = (ui.now - t.shown.since).max(0.0);
+    match coach::ask(task, st.page, Ways::of(st), aside_trigger(&st.settings)).and_then(|l| l.device) {
+        Some(Device::Pad(way)) => {
+            let s = show::swipe(since);
+            let k = s.alpha;
+            let (x, y) = match way {
+                Way::Side => (1.0 - 1.3 * s.at, 0.1),
+                Way::Down => (0.8, -0.8 + 1.6 * s.at),
+                Way::Up => (0.8, 0.8 - 1.6 * s.at),
+            };
+            pose.look += (x - pose.look) * k;
+            pose.look_y += (y - pose.look_y) * k;
+        }
+        Some(Device::Mouse { visit }) => {
+            // Arriba, a lo que señala el puntero, y un guiño con el clic.
+            let (k, down) = if visit {
+                let v = show::visit(since);
+                (v.alpha, v.down)
+            } else {
+                let c = show::click(since);
+                (c.alpha, c.down)
+            };
+            pose.look += (0.9 - pose.look) * k;
+            pose.look_y += (-0.7 - pose.look_y) * k;
+            pose.wink = pose.wink.max(down);
+        }
+        Some(Device::Key(_) | Device::Side(_)) => pose.hidden = pose.hidden.max(show::hold(since).1),
+        Some(Device::Chord) => {
+            let (_, k) = show::marquee(since);
+            pose.look += (0.9 - pose.look) * k;
+            pose.look_y += (-0.7 - pose.look_y) * k;
+        }
+        _ => {}
+    }
 }
 
 fn pick_face(ui: &mut Ui, st: &mut AppState, at: Point) {
@@ -760,6 +956,7 @@ pub(crate) mod tests {
 
     const ALL: Has = Has {
         pages: true,
+        snip: true,
         aside: true,
         mascot: true,
         helpers: true,
@@ -775,11 +972,12 @@ pub(crate) mod tests {
 
         let mut t = at(Step::Jump, ALL);
         t.jumped(1.0);
-        assert_eq!(t.step(), Some(Step::Row), "ya cuenta");
-        assert!(t.lends_row() && t.due().is_some());
+        assert_eq!(t.step(), Some(Step::Snip), "ya cuenta");
+        assert!(t.asked().is_none() && t.due().is_some());
         // Aún se lee.
         assert!(!t.settle(1.5));
         assert!(t.settle(3.0) && t.due().is_none());
+        assert_eq!(t.asked(), Some(Task::Snap));
 
         // Antes de una elección, la tira se queda lo que dura.
         let has = Has { aside: false, ..ALL };
@@ -808,6 +1006,32 @@ pub(crate) mod tests {
         assert_eq!(t.turn(true, 1.2), None);
         assert_eq!((t.step(), t.due()), (Some(Step::Jump), None));
         assert_eq!(t.turn(true, 1.3), Some(Step::Jump));
+    }
+
+    #[test]
+    fn next_goes_round_the_pages_still_to_see() {
+        let on = Settings::default().pages;
+        let all = super::super::enabled_pages(&on);
+        let mut t = at(Step::Pages, ALL);
+        let bits = super::super::bits(&on);
+        let v = |p: PageKind| View {
+            page: p.index() as u8,
+            pages: bits,
+            panel: None,
+            row: false,
+        };
+        assert_eq!(t.next_unseen(all[0], &on), None, "antes hay que pasar una a mano");
+        t.see(v(all[0]), all[0], 1.0);
+        t.see(v(all[1]), all[1], 1.0);
+        assert_eq!(t.next_unseen(all[1], &on), Some(all[2]));
+        assert_eq!(t.next_unseen(all[0], &on), Some(all[2]), "salta las vistas");
+        for p in &all[2..] {
+            t.see(v(*p), *p, 1.0);
+        }
+        // La primera, al dar la vuelta.
+        assert_eq!(t.next_unseen(*all.last().unwrap(), &on), Some(all[0]));
+        t.see(v(all[0]), all[0], 1.0);
+        assert_eq!(t.next_unseen(all[0], &on), None);
     }
 
     #[test]

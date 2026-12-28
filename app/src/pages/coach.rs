@@ -1,8 +1,10 @@
 //! La tira de la visita guiada bajo las páginas y los paneles de verdad: la
-//! mascota, lo que se pide ahora, un botón para saltarlo y una cruz para
-//! acabar. Lo que hay encima se usa como siempre; aquí solo se cuenta.
+//! mascota, con qué se hace (los dedos, el ratón o las teclas, moviéndose), lo
+//! que se pide ahora, un botón para saltarlo y una cruz para acabar. Lo que hay
+//! encima se usa como siempre; aquí solo se cuenta.
 
-use super::tour::{guide, progress_line, quit};
+use super::stage::{device_w, draw_device, Device, Way};
+use super::tour::{guide, progress_line, quit, trigger_name};
 use super::PageKind;
 use crate::commands::{Command, TourCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -10,19 +12,25 @@ use crate::state::AppState;
 use crate::ui::{wid, PillStyle, Ui};
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::panels::PullPick;
+use notchi_core::step_aside::Trigger;
 use notchi_core::tour::Task;
 use notchi_core::{t, tf};
 
 /// Lo que alarga el notch.
-pub const H: f32 = 50.0;
-/// El centro de la mascota y su tamaño, y dónde empieza el texto.
-const FACE: Point = Point::new(42.0, 22.0);
-const FACE_GROW: f32 = 0.74;
+pub const H: f32 = 62.0;
+/// El centro de la mascota y su tamaño, y dónde empieza lo demás.
+const FACE: Point = Point::new(42.0, 27.0);
+const FACE_GROW: f32 = 0.84;
 const TEXT_X: f32 = 78.0;
+/// Sin nada con qué hacerlo, el texto deja sitio a lo que hace la mascota.
+const ALONE: f32 = 12.0;
+/// Entre lo que se usa y el texto.
+const DEVICE_GAP: f32 = 12.0;
 /// El texto y los botones van centrados aquí; debajo queda la línea.
-const MID: f32 = 22.0;
-/// Dos líneas.
-const TEXT_H: f32 = 34.0;
+const MID: f32 = 27.0;
+/// El título, y dos líneas como mucho.
+const TITLE_H: f32 = 17.0;
+const SUB_H: f32 = 32.0;
 const GAP: f32 = 8.0;
 /// La cruz, desde el borde derecho.
 pub const QUIT_X: f32 = 30.0;
@@ -36,6 +44,8 @@ pub enum Button {
     /// Dejar esto sin hacer.
     Skip,
     Next,
+    /// Que lo haga la mascota.
+    ShowMe,
     Done,
     /// Que la fila se quede, o no.
     Keep,
@@ -44,18 +54,36 @@ pub enum Button {
 /// Lo que dice la tira.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
-    pub say: String,
+    pub title: &'static str,
+    pub sub: String,
+    /// Con qué se hace.
+    pub device: Option<Device>,
     pub button: Option<Button>,
     /// Las páginas vistas, de cuántas.
     pub count: Option<(u32, u32)>,
 }
 
 impl Line {
-    fn new(say: impl Into<String>, button: Button) -> Self {
+    fn new(title: &'static str, sub: impl Into<String>, button: Button) -> Self {
         Self {
-            say: say.into(),
+            title,
+            sub: sub.into(),
+            device: None,
             button: Some(button),
             count: None,
+        }
+    }
+
+    fn with(mut self, d: Device) -> Self {
+        self.device = Some(d);
+        self
+    }
+
+    /// Lo que se lee de una página.
+    pub fn about(p: PageKind, count: (u32, u32)) -> Self {
+        Self {
+            count: Some(count),
+            ..Self::new(p.title(), about(p), Button::Next)
         }
     }
 }
@@ -65,15 +93,16 @@ impl Line {
 pub struct Shown {
     line: Option<Line>,
     old: Option<Line>,
-    since: f64,
+    /// Desde cuándo se pide lo de ahora: el reloj de lo que se enseña.
+    pub since: f64,
 }
 
 /// Para qué es una página, en una frase.
 pub fn about(p: PageKind) -> &'static str {
     match p {
         PageKind::Music => t!(
-            "Música y vídeo: pausa, salta y sigue la letra desde aquí.",
-            "Music and video: pause, skip and follow the lyrics."
+            "Pause, salte y siga la letra desde aquí.",
+            "Pause, skip and follow the lyrics from here."
         ),
         PageKind::Pomodoro => t!(
             "Concentración, temporizador y cronómetro, con aviso al acabar.",
@@ -131,65 +160,89 @@ impl Ways {
 }
 
 /// Lo que se pide. `None` si el paso tiene página propia.
-pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<&str>) -> Option<Line> {
-    let skip = |say: &str| Line::new(say, Button::Skip);
+pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Option<Line> {
+    let skip = |title, sub: &str| Line::new(title, sub, Button::Skip);
+    let mouse = Device::Mouse { visit: false };
+    let visit = Device::Mouse { visit: true };
+    let turn = t!("Pase de página", "Turn the page");
+    let sideways = t!("Deslice dos dedos a un lado.", "Swipe sideways with two fingers.");
+    let taskbar = t!("Su barra de tareas", "Your taskbar, up here");
+    let next = t!("El panel siguiente", "On to the next panel");
+    let back = t!("Y de vuelta", "And back again");
+    let keep = t!("¿Se queda la fila?", "Keep this row?");
     Some(match task {
-        Task::Turn if w.touchpad => skip(t!(
-            "Pase de página: deslice dos dedos a un lado o pulse la flecha.",
-            "Turn the page: swipe sideways with two fingers, or click the arrow."
-        )),
-        Task::Turn => skip(t!(
-            "Pase de página: gire la rueda o pulse la flecha del lado.",
-            "Turn the page: scroll, or click the arrow at the side."
-        )),
-        Task::Look => Line::new(about(page), Button::Next),
-        Task::Jump => skip(t!(
-            "Señale los puntos de encima y pulse un icono.",
-            "Point at the dots above and click an icon."
-        )),
-        Task::Open if w.pull => skip(t!(
-            "Esta fila puede ser su barra de tareas. Deslice dos dedos hacia abajo.",
-            "This row can be your taskbar. Swipe down with two fingers."
-        )),
-        Task::Open => skip(t!(
-            "Esta fila puede ser su barra de tareas. Pulse un icono de arriba.",
-            "This row can be your taskbar. Click an icon at the top."
-        )),
-        Task::Beside if w.touchpad => skip(t!(
-            "Deslice a un lado, o pulse la flecha: el panel siguiente.",
-            "Swipe sideways, or click the arrow, for the next panel."
-        )),
-        Task::Beside => skip(t!(
-            "Pulse la flecha del lado: el panel siguiente.",
-            "Click the arrow at the side for the next panel."
-        )),
-        Task::Close if w.touchpad => skip(t!("Deslice hacia arriba para volver.", "Swipe up to go back.")),
-        Task::Close if w.arrow => skip(t!("Pulse la flecha de abajo para volver.", "Click the arrow below to go back.")),
-        Task::Close => skip(t!("Pulse su icono otra vez para volver.", "Click its icon again to go back.")),
-        Task::Keep if w.win_key => Line::new(
+        Task::Turn if w.touchpad => skip(turn, sideways).with(Device::Pad(Way::Side)),
+        Task::Turn => skip(turn, t!("Pulse la flecha, o gire la rueda.", "Click the arrow, or scroll.")).with(mouse),
+        Task::Look => Line::about(page, (0, 0)),
+        Task::Jump => skip(
+            t!("Directo a una página", "Straight to a page"),
             t!(
-                "¿Se queda la fila? La tecla de Windows abrirá su Inicio.",
-                "Keep this row? The Windows key will open its Start."
+                "Señale los puntos: se abren en iconos. Pulse el que brilla.",
+                "Point at the dots: they open into icons. Click the lit one."
+            ),
+        )
+        .with(visit),
+        Task::Snap => Line::new(
+            t!("Haga un recorte", "Take a snip"),
+            t!("O mire cómo lo hago yo.", "Or watch me do it."),
+            Button::ShowMe,
+        )
+        .with(Device::Chord),
+        Task::Found => Line::new(
+            t!("¡Aquí está!", "Here it is!"),
+            t!(
+                "Cada recorte le espera aquí, listo para pegar.",
+                "Every snip waits for you here, ready to paste."
+            ),
+            Button::Next,
+        ),
+        Task::Open if w.pull => {
+            skip(taskbar, t!("Deslice dos dedos hacia abajo.", "Swipe down with two fingers.")).with(Device::Pad(Way::Down))
+        }
+        Task::Open => skip(taskbar, t!("Pulse el icono que brilla.", "Click the lit icon.")).with(mouse),
+        Task::Beside if w.touchpad => skip(next, sideways).with(Device::Pad(Way::Side)),
+        Task::Beside => skip(next, t!("Pulse la flecha del lado.", "Click the arrow at the side.")).with(mouse),
+        Task::Close if w.touchpad => {
+            skip(back, t!("Deslice dos dedos hacia arriba.", "Swipe up with two fingers.")).with(Device::Pad(Way::Up))
+        }
+        Task::Close if w.arrow => skip(back, t!("Pulse la flecha de abajo.", "Click the arrow below.")).with(mouse),
+        Task::Close => skip(back, t!("Pulse su icono otra vez.", "Click its icon again.")).with(mouse),
+        Task::Keep if w.win_key => Line::new(
+            keep,
+            t!("La tecla de Windows abrirá su Inicio.", "The Windows key will open its Start."),
+            Button::Keep,
+        ),
+        Task::Keep => Line::new(
+            keep,
+            t!(
+                "Se cambia cuando quiera en Configuración.",
+                "You can change it any time in Settings."
             ),
             Button::Keep,
         ),
-        Task::Keep => Line::new(t!("¿Se queda la fila?", "Keep this row?"), Button::Keep),
-        Task::Aside => Line::new(
-            tf!(
-                "Mantenga {} y me aparto. Suelte, aléjese y vuelva aquí.",
-                "Hold {} and I step aside. Let go, move away and come back.",
-                aside.unwrap_or_default()
-            ),
-            Button::Skip,
-        ),
-        Task::Settings => skip(t!(
-            "Ahora los ajustes: señale los puntos y pulse el engranaje.",
-            "Now the settings: point at the dots and click the gear."
-        )),
+        Task::Aside => {
+            let key = aside.and_then(trigger_name).unwrap_or_default();
+            let line = Line::new(
+                t!("¿Tapo algo?", "Am I in the way?"),
+                tf!("Mantenga {}, suelte y vuelva aquí.", "Hold {}, let go and come back here.", key),
+                Button::Skip,
+            );
+            match aside {
+                Some(Trigger::Back) => line.with(Device::Side(0)),
+                Some(Trigger::Forward) => line.with(Device::Side(1)),
+                _ => line.with(Device::Key(key)),
+            }
+        }
+        Task::Settings => skip(
+            t!("Ahora, los ajustes", "Now the settings"),
+            t!("Señale los puntos y pulse el engranaje.", "Point at the dots and click the gear."),
+        )
+        .with(visit),
         Task::Done => Line::new(
+            t!("¡Eso es todo!", "That's it!"),
             t!(
-                "¡Eso es todo! Esta visita está en Configuración\u{a0}> Acerca de.",
-                "That's it! This tour is in Settings\u{a0}> About."
+                "Esta visita está en Configuración\u{a0}> Acerca de.",
+                "This tour is in Settings\u{a0}> About."
             ),
             Button::Done,
         ),
@@ -199,14 +252,20 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<&str>) -> Option<L
 
 pub fn nice() -> Line {
     Line {
-        say: t!("¡Bien!", "Nice!").into(),
+        title: t!("¡Bien!", "Nice!"),
+        sub: String::new(),
+        device: Some(Device::Tick),
         button: None,
         count: None,
     }
 }
 
-fn say_style() -> TextStyle {
-    TextStyle::new(12.0).wrap()
+fn title_style() -> TextStyle {
+    TextStyle::new(13.0).weight(Weight::Semibold)
+}
+
+fn sub_style() -> TextStyle {
+    TextStyle::new(11.5).wrap().top()
 }
 
 fn quiet_style() -> TextStyle {
@@ -223,6 +282,7 @@ fn buttons(ui: &mut Ui, b: Button) -> Vec<(&'static str, f32)> {
     match b {
         Button::Skip => vec![quiet(ui, t!("Saltar", "Skip"))],
         Button::Next => vec![quiet(ui, t!("Siguiente", "Next"))],
+        Button::ShowMe => vec![quiet(ui, t!("Enséñeme", "Show me"))],
         Button::Done => vec![quiet(ui, t!("Hecho", "Done"))],
         Button::Keep => {
             let keep = t!("Dejarla", "Keep");
@@ -235,29 +295,36 @@ fn buttons(ui: &mut Ui, b: Button) -> Vec<(&'static str, f32)> {
 fn text_w(ui: &mut Ui, w: f32, line: &Line) -> f32 {
     let taken: f32 = line.button.map_or(0.0, |b| buttons(ui, b).iter().map(|b| b.1 + 2.0).sum());
     let count = line.count.map_or(0.0, |c| ui.c.measure(&count_text(c), &count_style(), 100.0).0);
-    w - TEXT_X - QUIT_X - 12.0 - taken.max(count) - GAP
+    w - text_x(ui, line) - QUIT_X - 12.0 - taken.max(count) - GAP
+}
+
+fn text_x(ui: &mut Ui, line: &Line) -> f32 {
+    TEXT_X + line.device.as_ref().map_or(ALONE, |d| device_w(ui, d) + DEVICE_GAP)
 }
 
 fn count_style() -> TextStyle {
     TextStyle::new(10.5).color(palette::TEXT_FAINT).tabular().center()
 }
 
-/// Dibuja la tira en `r`. `live`: la visita sigue ahí; si no, es la que se va,
-/// con lo último que dijo.
-pub fn draw(ui: &mut Ui, st: &mut AppState, r: Rect, live: bool) {
-    if live {
-        let line = st.ui.tour.line(st);
-        let s = &mut st.ui.tour.shown;
-        if line.is_some() && s.line != line {
-            // La frase nueva entra desde abajo; un número que cambia, no.
-            let same = s.line.as_ref().map(|l| &l.say) == line.as_ref().map(|l| &l.say);
-            if !same {
-                s.old = s.line.take();
-                s.since = ui.now;
-            }
-            s.line = line;
-        }
+/// Pone lo que toca decir. Antes que nada: su reloj lleva también lo que se
+/// enseña sobre la página.
+pub fn tell(st: &mut AppState, now: f64) {
+    let line = st.ui.tour.line(st);
+    let s = &mut st.ui.tour.shown;
+    if line.is_none() || s.line == line {
+        return;
     }
+    // La frase nueva entra desde abajo; un número que cambia, no.
+    let words = |l: &Option<Line>| l.as_ref().map(|l| (l.title, l.sub.clone()));
+    if words(&s.line) != words(&line) {
+        s.old = s.line.take();
+        s.since = now;
+    }
+    s.line = line;
+}
+
+/// Dibuja la tira en `r`, con lo último que se puso.
+pub fn draw(ui: &mut Ui, st: &mut AppState, r: Rect) {
     let Some(line) = st.ui.tour.shown.line.clone() else { return };
     let k = if ui.input.calm {
         1.0
@@ -275,18 +342,37 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, r: Rect, live: bool) {
     } else {
         st.ui.tour.shown.old = None;
     }
-    guide(ui, st, Point::new(r.x + FACE.x, r.y + FACE.y), FACE_GROW);
+    guide(ui, st, Point::new(r.x + FACE.x, r.y + FACE.y), FACE_GROW, r);
     let old = st.ui.tour.shown.old.clone();
+    let t = ui.now - st.ui.tour.shown.since;
     for (line, alpha, dy) in old
         .iter()
         .map(|l| (l, 1.0 - gone, -RISE * gone * gone))
         .chain([(&line, 1.0 - left, RISE * left)])
     {
-        let w = text_w(ui, r.w, line);
-        let at = Rect::new(r.x + TEXT_X, r.y + MID - TEXT_H / 2.0 + dy, w, TEXT_H);
+        let outer = ui.c.alpha();
+        ui.c.set_alpha(outer * alpha);
+        if let Some(d) = &line.device {
+            // Con la foto en marcha ya no hay nada que pulsar.
+            let t = if st.ui.tour.photo.is_some() { 0.0 } else { t.max(0.0) };
+            draw_device(ui, d, Point::new(r.x + TEXT_X, r.y + MID + dy), t);
+        }
+        let (x, w) = (r.x + text_x(ui, line), text_w(ui, r.w, line));
         let snap = ui.c.set_text_snap(k >= 1.0);
-        ui.c.text(&line.say, at, &say_style().color(palette::TEXT.mul_alpha(alpha)));
+        let (sub_h, sub) = if line.sub.is_empty() {
+            (0.0, None)
+        } else {
+            let h = ui.c.measure(&line.sub, &sub_style(), w).1;
+            (h.min(SUB_H), Some(&line.sub))
+        };
+        let top = r.y + MID - (TITLE_H + sub_h) / 2.0 + dy;
+        ui.c.text(line.title, Rect::new(x, top, w, TITLE_H), &title_style());
+        if let Some(sub) = sub {
+            let at = Rect::new(x, top + TITLE_H, w, SUB_H);
+            ui.c.text(sub, at, &sub_style().color(palette::TEXT_DIM));
+        }
         ui.c.set_text_snap(snap);
+        ui.c.set_alpha(outer);
     }
     if quit(ui, Point::new(r.right() - QUIT_X, r.y + MID)) {
         st.cmd(Command::Tour(TourCmd::End));
@@ -310,6 +396,7 @@ fn draw_buttons(ui: &mut Ui, st: &mut AppState, r: Rect, b: Button, count: Optio
         right = at.x - 2.0;
         let (id, cmd) = match (b, i) {
             (Button::Skip | Button::Next, _) => ("coach.go", TourCmd::Turn(true)),
+            (Button::ShowMe, _) => ("coach.show", TourCmd::Snap),
             (Button::Done, _) => ("coach.go", TourCmd::End),
             (Button::Keep, 0) => ("coach.drop", TourCmd::Keep(false)),
             (Button::Keep, _) => ("coach.keep", TourCmd::Keep(true)),
@@ -326,7 +413,9 @@ fn draw_buttons(ui: &mut Ui, st: &mut AppState, r: Rect, b: Button, count: Optio
             .clicked
         };
         if clicked {
-            st.cmd(Command::Tour(cmd));
+            // Con páginas por ver, Siguiente es la página siguiente.
+            let page = st.ui.tour.next_unseen(st.page, &st.settings.pages).filter(|_| b == Button::Next);
+            st.cmd(page.map_or(Command::Tour(cmd), Command::SetPage));
         }
     }
 }
@@ -336,13 +425,14 @@ mod tests {
     use super::*;
     use crate::pages::tour::tests::with_ui;
     use notchi_core::i18n::{scoped, Lang};
-    use notchi_core::settings::{NotchWidth, Settings};
-    use notchi_core::step_aside::Trigger;
+    use notchi_core::settings::NotchWidth;
 
-    const TASKS: [Task; 11] = [
+    const TASKS: [Task; 13] = [
         Task::Turn,
         Task::Look,
         Task::Jump,
+        Task::Snap,
+        Task::Found,
         Task::Open,
         Task::Beside,
         Task::Close,
@@ -370,28 +460,24 @@ mod tests {
                 let mut lines = vec![nice()];
                 for w in ways() {
                     for task in TASKS {
-                        lines.extend(ask(task, PageKind::Music, w, Some("Shift")));
+                        lines.extend(ask(task, PageKind::Music, w, Some(Trigger::Shift)));
                     }
                 }
-                for k in Trigger::ALL {
-                    let mut s = Settings::default();
-                    (s.aside.first, s.aside.second) = (k, Trigger::Off);
-                    let key = crate::pages::tour::aside_key(&s);
-                    lines.extend(ask(Task::Aside, PageKind::Music, ways().next().unwrap(), key).filter(|_| key.is_some()));
+                for k in Trigger::ALL.into_iter().filter(|k| trigger_name(*k).is_some()) {
+                    lines.extend(ask(Task::Aside, PageKind::Music, ways().next().unwrap(), Some(k)));
                 }
                 for p in PageKind::ALL {
-                    let mut line = ask(Task::Look, p, ways().next().unwrap(), None).unwrap();
-                    line.count = Some((8, 8));
-                    lines.push(line);
+                    lines.push(Line::about(p, (8, 8)));
                 }
                 lines.dedup();
                 let mut long = Vec::new();
                 for w in [NotchWidth::Normal, NotchWidth::Wide, NotchWidth::ExtraWide].map(|w| w.dp()) {
                     for line in &lines {
                         let room = text_w(ui, w, line);
-                        let (_, h) = ui.c.measure(&line.say, &say_style(), room);
-                        if room < 100.0 || h > TEXT_H {
-                            long.push(format!("{w} ({room:.0}x{h:.0}): {}", line.say));
+                        let title = ui.c.measure(line.title, &title_style(), 1000.0).0;
+                        let sub = ui.c.measure(&line.sub, &sub_style(), room).1;
+                        if title > room || sub > SUB_H {
+                            long.push(format!("{w} ({room:.0}, {title:.0}, {sub:.0}): {} / {}", line.title, line.sub));
                         }
                     }
                 }

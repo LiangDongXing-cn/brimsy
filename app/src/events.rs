@@ -272,6 +272,8 @@ pub enum AppEvent {
     SimGuide(usize),
     /// Escape, mientras se ve la visita (el notch no tiene el teclado).
     Escape,
+    /// Solo pruebas: que también oscurezcan la pantalla.
+    SimDim(bool),
     /// Solo pruebas: la visita en este paso (1, el saludo), con estos
     /// ayudantes de IA fingidos y por esta parte del paso (1, el principio).
     SimTour(usize, notchi_core::agent_hooks::Links, usize),

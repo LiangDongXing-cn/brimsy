@@ -19,7 +19,7 @@ use notchi_core::wave::Wave;
 /// Fila superior: centro vertical.
 const TOP_Y: f32 = 18.0;
 /// Fila de puntos: centro vertical y centro horizontal (en dp desde el cuerpo).
-const DOTS_Y: f32 = 133.0;
+pub const DOTS_Y: f32 = 133.0;
 const DOTS_X: f32 = 210.0;
 /// Lo que tardan los puntos en bajar con el borde.
 pub(super) const LOW_S: f64 = 0.24;
@@ -200,6 +200,10 @@ pub struct HeaderUi {
     panel_arrows_y: Glide,
     /// Y en la fila de la barra de tareas.
     row: Wave,
+    /// Dónde quedó la fila, y su primer botón (la visita los señala).
+    pub row_at: Option<(Rect, Rect)>,
+    /// La visita enseña los iconos, aunque el puntero no esté: en este frame.
+    pub unfold: bool,
     /// Cuánto se ve la que presta la visita guiada.
     lent: Glide,
     /// El último número que llevó la campana.
@@ -222,6 +226,8 @@ impl Default for HeaderUi {
             panel_arrows: [Wave::default(); 3],
             panel_arrows_y: Glide::default(),
             row: Wave::default(),
+            row_at: None,
+            unfold: false,
             lent: Glide::default(),
             badge: None,
             shift: Spring::smooth(0.0),
@@ -232,6 +238,11 @@ impl Default for HeaderUi {
 }
 
 impl HeaderUi {
+    /// Cuánto se han abierto los puntos en iconos, de 0 a 1.
+    pub fn unfolded(&self) -> f32 {
+        self.reveal.value.clamp(0.0, 1.0)
+    }
+
     /// Aparta la barra de estado hacia `to`. En el modo Letras (`None`) su
     /// sitio es otro y el muelle no se usa: se deja ya en su destino, o a
     /// medio camino pediría frames mientras las Letras sigan abiertas. Al
@@ -248,6 +259,28 @@ impl HeaderUi {
         self.shift.set_target(to);
         self.shift.step(dt);
     }
+}
+
+/// Lo que ocupan los puntos de `pages` páginas, con un poco de aire.
+pub fn dots_rect(body: Rect, pages: usize) -> Rect {
+    let n = pages.max(1) as f32;
+    let w = DOT_ACTIVE + (n - 1.0) * (DOT + DOT_GAP) + 16.0;
+    Rect::from_center(Point::new(body.x + dots_x(body.w), body.y + DOTS_Y), w, 12.0)
+}
+
+/// El engranaje, entre los iconos de `icon_bar_rects`.
+pub fn gear_index(pages: usize) -> usize {
+    pages
+}
+
+/// El centro de las flechas de un panel: las de los lados y la de volver.
+pub fn panel_arrow_spots(body: Rect) -> [Point; 3] {
+    let y = body.center().y;
+    [
+        Point::new(body.x + ARROW_X, y),
+        Point::new(body.right() - ARROW_X, y),
+        Point::new(body.center().x, body.bottom() - BACK_Y),
+    ]
 }
 
 /// Lo que se pulsa de cada flecha (izquierda, derecha).
@@ -356,6 +389,11 @@ pub fn page_icon(p: PageKind) -> Icon {
 /// Dibuja la cabecera, los puntos (o la barra de iconos) y las flechas, y
 /// pide el cambio de página que el usuario haya pulsado.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
+    st.ui.header.row_at = None;
+    crate::demo::stage(st, |st| draw_header(ui, st, body, lyrics));
+}
+
+fn draw_header(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
     let page = st.page;
     // Solo las páginas encendidas en los ajustes (D105).
     let pages = crate::pages::enabled_pages(&st.settings.pages);
@@ -442,7 +480,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
     let h = &mut st.ui.header;
     let hover_zone = dots_hover_zone(body, pages.len());
     let hovered = ui.hovered(hover_zone);
-    h.reveal.set_target(if hovered { 1.0 } else { 0.0 });
+    let shown = std::mem::take(&mut h.unfold);
+    h.reveal.set_target(if hovered || shown { 1.0 } else { 0.0 });
     h.reveal.step(dt);
     for (i, s) in h.dots.iter_mut().enumerate() {
         s.set_target(if i == page.index() { DOT_ACTIVE } else { DOT });
@@ -572,7 +611,7 @@ fn status_bar(ui: &mut Ui, st: &mut AppState, body: Rect, cy: f32, shift: f32, p
 
 /// Solo la fila: sobre un panel, o aparte mientras se cambia.
 pub fn draw_row(ui: &mut Ui, st: &mut AppState, body: Rect) {
-    taskbar_row(ui, st, body, body.y + TOP_Y);
+    crate::demo::stage(st, |st| taskbar_row(ui, st, body, body.y + TOP_Y));
 }
 
 /// La fila de la barra de tareas en su lugar; los dispositivos
@@ -584,6 +623,9 @@ fn taskbar_row(ui: &mut Ui, st: &mut AppState, body: Rect, cy: f32) {
     let mut wave = st.ui.header.row;
     let l = crate::pages::taskbar::draw(ui, st, body, cy, &mut wave);
     st.ui.header.row = wave;
+    let first = l.buttons.first().map_or(l.clock, |b| b.1);
+    let all = Rect::new(l.start.x, cy - 13.0, l.bell.right() - l.start.x, 26.0);
+    st.ui.header.row_at = Some((all, first));
     let mut right = l.chevron.x;
     if st.settings.dnd {
         let r = Rect::new(right - MOON, cy - MOON / 2.0, MOON, MOON);

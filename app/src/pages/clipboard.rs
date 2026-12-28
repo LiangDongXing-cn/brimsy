@@ -70,10 +70,10 @@ const TAB_S: f64 = 0.2;
 /// Lo que se corre el contenido al cambiar de uno a otro.
 const TAB_SHIFT: f32 = 14.0;
 /// La imagen llena el ancho de su tarjeta (las del Shelf), menos este borde.
-const PIC_IN: f32 = 4.0;
-const PIC_H: f32 = 47.0;
+pub const PIC_IN: f32 = 4.0;
+pub const PIC_H: f32 = 47.0;
 const CARD_R: f32 = 10.0;
-const PIC_R: f32 = 7.0;
+pub const PIC_R: f32 = 7.0;
 const SELECT_S: f64 = 0.14;
 /// Lo que ocupa una imagen en la tarjeta más ancha: su miniatura cubre tanto.
 pub const PIC_MAX: f32 = 74.0;

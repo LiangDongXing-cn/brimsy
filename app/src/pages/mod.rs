@@ -13,6 +13,7 @@ pub mod panels;
 pub mod planner;
 pub mod pomodoro;
 pub mod shelf;
+pub mod stage;
 pub mod stopclock;
 pub mod taskbar;
 pub mod todo;
@@ -142,8 +143,9 @@ pub const PLANNER_H: f32 = 460.0;
 
 /// Lo que la página `p` alarga el notch ahora mismo.
 pub fn extra(p: PageKind, st: &AppState) -> f32 {
-    match p {
-        PageKind::Clipboard => st.ui.clipboard.extra(),
+    match (p, &st.demo) {
+        (PageKind::Clipboard, Some(d)) => d.extra(),
+        (PageKind::Clipboard, None) => st.ui.clipboard.extra(),
         _ => 0.0,
     }
 }
@@ -157,6 +159,30 @@ pub fn height(_kind: PageKind, _st: &AppState) -> f32 {
 /// Dibuja la página y atiende su entrada. Cada una dibuja sobre el cuerpo
 /// entero con su disposición en constantes: en un notch más ancho, centrada.
 pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
+    let dip = std::mem::replace(&mut st.page_dip, 1.0);
+    let alpha = ui.c.alpha();
+    ui.c.set_alpha(alpha * dip);
+    nudged(ui, st, body, |ui, st| crate::demo::stage(st, |st| draw_page(kind, ui, st, body)));
+    ui.c.set_alpha(alpha);
+    st.page_dip = dip;
+}
+
+/// En la visita guiada, lo de encima se deja llevar un poco por los dedos del
+/// ejemplo.
+pub fn nudged(ui: &mut Ui, st: &mut AppState, body: Rect, f: impl FnOnce(&mut Ui, &mut AppState)) {
+    let (dx, dy) = st.ui.tour.nudge();
+    if (dx, dy) == (0.0, 0.0) {
+        return f(ui, st);
+    }
+    ui.c.clip(body);
+    let still = ui.c.save_transform();
+    ui.c.translate(dx, dy);
+    f(ui, st);
+    ui.c.restore_transform(still);
+    ui.c.unclip();
+}
+
+fn draw_page(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
     let body = Rect::new(body.center().x - PAGE_W / 2.0, body.y, PAGE_W, body.h);
     match kind {
         PageKind::Music => music::draw(ui, st, body, false),

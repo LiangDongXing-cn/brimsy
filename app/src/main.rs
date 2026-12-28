@@ -21,6 +21,8 @@ mod battery;
 mod clock;
 mod commands;
 mod crowd;
+mod demo;
+mod dim;
 mod dragdrop;
 mod events;
 mod gfx;

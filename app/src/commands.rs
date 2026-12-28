@@ -27,6 +27,8 @@ pub enum TourCmd {
     Turn(bool),
     /// Se pulsó el icono de una página.
     Jumped,
+    /// Que la mascota haga el recorte.
+    Snap,
     /// Si la fila de la barra de tareas se queda.
     Keep(bool),
     Face(notchi_core::settings::MascotKind),

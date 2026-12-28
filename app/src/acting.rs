@@ -125,7 +125,7 @@ fn draw_drop(ui: &mut Ui, face: Point, d: Thing) {
 
 /// La descarga, una hoja que cae desde el borde de arriba: a la boca o, si no
 /// cabe, encima de la cabeza.
-fn draw_parcel(ui: &mut Ui, body: Rect, face: Point, pose: &Pose, play: Play, p: Thing) {
+pub fn draw_parcel(ui: &mut Ui, body: Rect, face: Point, pose: &Pose, play: Play, p: Thing) {
     const SIZE: (f32, f32) = (9.0, 11.0);
     let (top, mouth) = crown_and_mouth();
     let to = if play == Play::Loaded {

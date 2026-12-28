@@ -241,6 +241,10 @@ pub fn foot(st: &AppState) -> f32 {
 
 /// Dibuja el panel `kind` (la fila de arriba, aparte) y atiende su entrada.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, kind: Kind) {
+    super::nudged(ui, st, body, |ui, st| draw_panel(ui, st, body, kind));
+}
+
+fn draw_panel(ui: &mut Ui, st: &mut AppState, body: Rect, kind: Kind) {
     let area = Rect::new(body.x + SIDE, body.y + TOP, body.w - 2.0 * SIDE, body.h - TOP - BOTTOM - foot(st));
     match kind {
         Kind::More => more::draw(ui, st, area),

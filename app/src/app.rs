@@ -127,6 +127,8 @@ const ASIDE_MS: u32 = 30;
 const TIMER_SNIP: usize = 29;
 /// La visita guiada pasa a lo siguiente, tras el "¡Bien!".
 const TIMER_TOUR: usize = 34;
+/// La penumbra de la visita, que se pone o se quita.
+const TIMER_DIM: usize = 35;
 const SNIP_MS: u32 = 200;
 /// Lo que tarda el puntero, como mucho, en notar que el notch encogió (s).
 const SHRANK_S: f64 = 1.0;
@@ -703,6 +705,11 @@ pub struct App {
     tour_due: bool,
     /// La fila de la barra de tareas se ve de prueba, por la visita guiada.
     row_lent: bool,
+    /// Desde cuándo la página cambia los datos de ejemplo por los de verdad.
+    dip: Option<f64>,
+    /// La pantalla en penumbra tras el notch; en una prueba, solo si se pide.
+    dim: crate::dim::Dim,
+    dim_in_test: bool,
     /// Lo que la tira de la visita alarga el notch; si se queda quieta mientras
     /// cambia lo de encima; si ya se va; y desde cuándo está o no está.
     coach_shown: f32,
@@ -874,6 +881,9 @@ impl App {
             notchi_links: Default::default(),
             tour_due: false,
             row_lent: false,
+            dip: None,
+            dim: Default::default(),
+            dim_in_test: false,
             coach_shown: 0.0,
             coach_steady: false,
             coach_leaves: false,
@@ -2009,6 +2019,7 @@ impl App {
                 self.aside.key &= self.st.settings.aside.keys().any(down) && !win_held();
                 self.aside_step();
             }
+            TIMER_DIM => self.sync_dim(),
             TIMER_TOUR => {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_TOUR);
@@ -2339,6 +2350,7 @@ impl App {
             }
             AppEvent::ClipImage { w, h, hash, name } => self.add_clip_image(w, h, hash, &name),
             AppEvent::ClipImageLost => {
+                self.photo_is_lost();
                 if self.peek == Some(PeekKind::Snip) && self.st.snip.clip.is_none() {
                     self.end_peek();
                 }
@@ -2482,6 +2494,10 @@ impl App {
                 }
             }
             AppEvent::GuideDone => self.guide_done(),
+            AppEvent::SimDim(on) => {
+                self.dim_in_test = on;
+                self.sync_dim();
+            }
             AppEvent::SimTour(n, helpers, part) => self.sim_tour(n, helpers, part),
             AppEvent::SimVisit(m) => self.offer_visit(m),
             AppEvent::UpdateDue(s) => {
@@ -3062,6 +3078,10 @@ impl App {
         self.st.drop_zone = None;
         let n = self.st.store.shelf.add(&paths, clock::local_now());
         pinfo!("shelf: added {n}");
+        // En la visita también se ve entre lo de ejemplo.
+        if let Some(d) = &mut self.st.demo {
+            d.add_files(&paths, clock::local_now());
+        }
         self.refresh_shelf();
         self.store_changed();
         self.island.gulp();
@@ -3379,7 +3399,7 @@ impl App {
             self.planner_open,
             self.st.page,
             // Con la letra desplegada no hay fila que enseñar.
-            self.st.settings.lyrics_mode && !self.st.ui.tour.lends_row(),
+            self.st.settings.lyrics_mode && !self.st.ui.tour.staged(),
             self.st.media.is_some(),
             self.peek.as_ref(),
             self.hud.as_ref(),
@@ -3449,6 +3469,7 @@ impl App {
             self.st.mascot_look = self.pointer_look();
             self.st.visits.look = self.st.mascot_look;
         }
+        self.step_dip(now);
         let target = self.target_mode();
         let mut retarget = false;
         let coached = self.coach_shown > 0.0;
@@ -3745,12 +3766,18 @@ impl App {
                 let out = match coach {
                     Some((r, alpha, true)) => {
                         let (input, st) = (&mut self.input, &mut self.st);
-                        let mut strip = |c: &mut Canvas| draw_with(c, input, &mut hits, now, |ui| pages::coach::draw(ui, st, r, true));
+                        pages::coach::tell(st, now);
+                        let mut strip = |c: &mut Canvas| {
+                            draw_with(c, input, &mut hits, now, |ui| {
+                                pages::stage::draw(ui, st, lay, true);
+                                pages::coach::draw(ui, st, r);
+                            })
+                        };
                         let still = windows::Foundation::Numerics::Matrix3x2::identity();
                         both(
                             out,
                             if alpha < 1.0 {
-                                canvas.layered(r, alpha, still, strip)
+                                canvas.layered(union_rect(lay, r), alpha, still, strip)
                             } else {
                                 strip(&mut canvas)
                             },
@@ -3759,10 +3786,12 @@ impl App {
                     Some((r, alpha, false)) => {
                         let st = &mut self.st;
                         let still = windows::Foundation::Numerics::Matrix3x2::identity();
-                        canvas.layered(r, alpha, still, |c| {
+                        canvas.layered(union_rect(lay, r), alpha, still, |c| {
                             let mut ghost_input = Input::default();
                             let mut ghost_hits = Vec::new();
-                            pages::coach::draw(&mut Ui::new(c, &mut ghost_input, &mut ghost_hits, now), st, r, false);
+                            let mut ghost = Ui::new(c, &mut ghost_input, &mut ghost_hits, now);
+                            pages::stage::draw(&mut ghost, st, lay, false);
+                            pages::coach::draw(&mut ghost, st, r);
                         });
                         out
                     }
@@ -3906,6 +3935,7 @@ impl App {
             || self.outgoing.is_some()
             || self.slide.is_some()
             || glass_fading
+            || self.dip.is_some()
             || self.gliding();
         let moving = motion || renderer_changed;
         // Ambiental: la barra de progreso abierta a ~30 fps, el ecualizador
@@ -4860,6 +4890,7 @@ impl App {
         self.fullscreen = on;
         services::windows_hud::set_active(!on);
         self.sync_win_key();
+        self.sync_dim();
         if on {
             if self.planner_open {
                 self.close_planner(false);
@@ -5046,6 +5077,7 @@ impl App {
         if self.peek == Some(PeekKind::Snip) && self.st.snip.clip.is_none() {
             self.picture_of_snip(id);
         }
+        self.photo_is(id);
         if self.expanded && self.st.page == PageKind::Clipboard {
             self.request_frame();
         }
@@ -5056,6 +5088,9 @@ impl App {
     fn offer_snip(&mut self, clip: Option<u64>) -> bool {
         // Hay programas que copian el mismo recorte dos veces seguidas.
         const SAME_S: f64 = 2.0;
+        if self.tour_takes_snip(clip) {
+            return true;
+        }
         if self.peek == Some(PeekKind::Snip) && clock::mono() - self.st.snip.at < SAME_S {
             return true;
         }
@@ -5868,6 +5903,7 @@ impl App {
             }
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
         }
+        self.dim.stay_under(self.hwnd);
     }
 
     /// Un recordatorio que vence ahora espera su turno (D75, D88).

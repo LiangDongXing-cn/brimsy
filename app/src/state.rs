@@ -421,6 +421,10 @@ pub struct AppState {
     /// El historial del portapapeles (D142): en memoria; en `clipboard.json`
     /// solo con `keep_clipboard`.
     pub clips: notchi_core::cliphist::ClipHistory,
+    /// Los datos de ejemplo de la visita guiada, mientras se practica.
+    pub demo: Option<Box<crate::demo::Demo>>,
+    /// Lo que se ve de la página mientras se cambian por los de verdad (0 a 1).
+    pub page_dip: f32,
 }
 
 impl AppState {
@@ -547,6 +551,8 @@ impl AppState {
             seats: Default::default(),
             devices_round_s: None,
             shelf_thumbs: std::collections::HashMap::new(),
+            demo: None,
+            page_dip: 1.0,
             clips: Default::default(),
         }
     }
