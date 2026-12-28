@@ -66,6 +66,7 @@ pub fn draw(ui: &mut Ui, c: Point, extra: Extra, t: f32, shown: f32) {
             ui.c.arc(at, 3.8, 0.0, 1.0, ink, 1.6);
             ui.c.line(Point::new(at.x + 2.8, at.y + 2.8), Point::new(at.x + 6.0, at.y + 6.0), ink, 2.0);
         }
+        Extra::Moon => icon(ui, Icon::MoonFill, c.x + 27.0, c.y - 8.0, 9.0, palette::PURPLE),
         Extra::Question => {
             let st = TextStyle::new(15.0).weight(Weight::Semibold);
             let st = st.color(palette::ORANGE.with_alpha(alpha)).center();

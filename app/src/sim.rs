@@ -126,6 +126,22 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if v.get("water").is_some() {
         return Some(AppEvent::SimWater);
     }
+    // {"task":1}: el aviso de esa tarea.
+    if let Some(id) = v.get("task") {
+        return id.as_u64().map(AppEvent::SimTask);
+    }
+    // {"drop":true}: archivos encima del notch; {"drop":false}, recién soltados.
+    if let Some(d) = v.get("drop") {
+        return d.as_bool().map(AppEvent::SimDrop);
+    }
+    // {"volume":95,"muted":false}, como si lo cambiara el usuario.
+    if let Some(n) = v.get("volume") {
+        return Some(AppEvent::Volume {
+            level: f32::from(byte(n)?) / 100.0,
+            muted: v.get("muted").and_then(Value::as_bool).unwrap_or(false),
+            user: true,
+        });
+    }
     if let Some(d) = v.get("download") {
         return Some(AppEvent::SimDownload {
             name: d.get("name")?.as_str()?.to_string(),
@@ -320,6 +336,8 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimAppointment(_) => "appointment",
         AppEvent::CapsLock(_) => "caps",
         AppEvent::SimWater => "water",
+        AppEvent::SimTask(_) => "task",
+        AppEvent::SimDrop(_) => "drop",
         AppEvent::SimDownload { .. } => "download",
         AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",

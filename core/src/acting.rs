@@ -4,6 +4,7 @@
 //! pide más fotogramas.
 
 use crate::mascot::{hops, Pose, Wear, MORPH_S};
+use crate::scenes::Prop;
 use crate::settings::Settings;
 
 /// Lo que espera a que el aviso se abra.
@@ -14,6 +15,8 @@ const FALL_S: f32 = 0.6;
 /// mucho los ojos.
 pub const BRIGHT: u8 = 90;
 pub const DARK: u8 = 15;
+/// Con este volumen o más, el altavoz la despeina.
+pub const LOUD: u8 = 90;
 
 /// Qué escena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +27,7 @@ pub enum Play {
     Loaded,
     /// Hora de beber: mira la gota que no alcanza.
     Thirsty,
-    /// Se fue Internet, y volvió.
+    /// Se fue Internet, y volvió (esta y las que siguen a `Dusk`, en `scenes`).
     Offline,
     Online,
     /// Un ayudante de IA se paró por un error.
@@ -37,6 +40,35 @@ pub enum Play {
     /// El brillo pasa a ser mucho, gafas de sol; o muy poco, ojos como platos.
     Dazzled,
     Dusk,
+    /// Llegó un mando.
+    Pad,
+    /// El cargador; y la batería llena, o en su límite.
+    Charge,
+    Guard,
+    /// Un aparato con poca batería.
+    Tired,
+    /// Brimsy se actualizó, o hay una versión nueva.
+    Party,
+    Gift,
+    /// Un ayudante de IA espera, o acabó.
+    Nudge,
+    Cheer,
+    /// Una tarea a su hora; pospuesta, y hecha.
+    Alarm,
+    Later,
+    Ticked,
+    /// Una pregunta con No y Sí.
+    Ask,
+    /// El volumen casi al máximo, y silencio.
+    Blast,
+    Mute,
+    /// "No molestar", activado y no.
+    Mask,
+    Fresh,
+    /// El Pomodoro: a concentrarse, a descansar, en pausa.
+    Focus,
+    Break,
+    Pause,
 }
 
 /// Lo que cae sobre la mascota, o la gota que mira.
@@ -48,7 +80,7 @@ pub struct Thing {
 }
 
 impl Play {
-    pub const ALL: [Play; 11] = [
+    pub const ALL: [Play; 30] = [
         Play::Catch,
         Play::Loaded,
         Play::Thirsty,
@@ -60,6 +92,25 @@ impl Play {
         Play::Calm,
         Play::Dazzled,
         Play::Dusk,
+        Play::Pad,
+        Play::Charge,
+        Play::Guard,
+        Play::Tired,
+        Play::Party,
+        Play::Gift,
+        Play::Nudge,
+        Play::Cheer,
+        Play::Alarm,
+        Play::Later,
+        Play::Ticked,
+        Play::Ask,
+        Play::Blast,
+        Play::Mute,
+        Play::Mask,
+        Play::Fresh,
+        Play::Focus,
+        Play::Break,
+        Play::Pause,
     ];
 
     /// Lo que se mueve; después se queda como acabó.
@@ -68,23 +119,25 @@ impl Play {
             Play::Catch => 1.3,
             Play::Loaded => 1.5,
             Play::Thirsty => 2.0,
-            Play::Offline => 2.1,
-            Play::Online => 1.2,
             Play::Oops => 1.9,
             Play::Listen => 2.15,
             Play::Shout => 0.9,
             Play::Calm => 0.7,
             Play::Dazzled | Play::Dusk => 1.9,
+            p => crate::scenes::secs(p),
         }
     }
 
     /// Si le toca salir: en los avisos y en los HUDs manda lo que el usuario
     /// deja que haga; estos contestan a una tecla y salen a menudo. El
-    /// error lo cuenta la del ayudante, tenga el carácter que tenga.
+    /// error lo cuenta la del ayudante, tenga el carácter que tenga; y al
+    /// activar "No molestar" enseña por qué deja de salir.
     pub fn comes(self, s: &Settings) -> bool {
         match self {
-            Play::Oops => true,
-            Play::Shout | Play::Calm | Play::Dazzled | Play::Dusk => plays_along(s),
+            Play::Oops | Play::Nudge | Play::Cheer => true,
+            Play::Shout | Play::Calm | Play::Dazzled | Play::Dusk | Play::Blast | Play::Mute => plays_along(s),
+            Play::Mask => s.mascot && s.antics().notices,
+            Play::Charge | Play::Guard | Play::Tired => around(s) && s.antics().worries,
             _ => around(s) && s.antics().notices,
         }
     }
@@ -142,34 +195,6 @@ impl Play {
                     stretch,
                     ..awake
                 }
-            }
-            // Busca a un lado y a otro, y acaba cabizbaja.
-            Play::Offline => {
-                let on = smooth(t / 0.25);
-                let hunt = on * smooth((end - t) / 0.6);
-                let side = (t * 4.2).sin();
-                Pose {
-                    open: blink(t - 1.4),
-                    brow: 0.85 * on,
-                    wide: 0.35 * hunt,
-                    look: 0.95 * hunt * side,
-                    look_y: 0.6 * (on - hunt) - 0.3 * hunt,
-                    tilt: 8.0 * hunt * side,
-                    sway: hunt * side,
-                    cheeks: 0.75 - 0.3 * on,
-                    ..awake
-                }
-            }
-            Play::Online => {
-                let k = smooth(t / 0.12);
-                let seen = Pose {
-                    wide: 0.5 * k,
-                    look_y: -0.4 * k,
-                    ..awake
-                };
-                let after = t - 0.24;
-                let (bob, stretch) = hops(after, 0.42, 4.0, 2);
-                seen.toward(Pose { bob, stretch, ..happy }, after / morph)
             }
             // Un susto, y se encoge.
             Play::Oops => {
@@ -249,7 +274,13 @@ impl Play {
                     ..awake
                 }
             }
+            p => crate::scenes::pose(p, t),
         }
+    }
+
+    /// Lo que hay a su lado a los `t` segundos.
+    pub fn prop(self, t: f64) -> Option<Prop> {
+        crate::scenes::prop(self, (t.max(0.0) as f32).min(self.secs() as f32))
     }
 
     /// Lo que la acompaña a los `t` segundos: la descarga, hasta que se la
@@ -296,9 +327,15 @@ pub fn light_play(from: u8, to: u8) -> Option<Play> {
     }
 }
 
-/// 1 abiertos; se cierran y se abren alrededor de `t` = 0.
-fn blink(t: f32) -> f32 {
-    ((t / (crate::mascot::BLINK_S as f32 / 2.0)).abs()).min(1.0)
+/// La de un volumen que pasa de `from` a `to`, con silencio (`true`) o sin
+/// él: al quedarse callado, y al cruzar el límite hacia arriba.
+pub fn sound_play(from: (u8, bool), to: (u8, bool)) -> Option<Play> {
+    let quiet = |(level, muted): (u8, bool)| muted || level == 0;
+    match (quiet(from), quiet(to)) {
+        (false, true) => Some(Play::Mute),
+        (false, false) if from.0 < LOUD && to.0 >= LOUD => Some(Play::Blast),
+        _ => None,
+    }
 }
 
 fn smooth(t: f32) -> f32 {
@@ -343,12 +380,17 @@ mod tests {
                 }
                 t += STEP;
             }
-            // Un aviso del sistema dura 2,5 s: acaba antes de que se vaya.
-            assert!(LEAD_S + play.secs() < 2.4, "{play:?}");
+            // El aviso espera a que acabe, así que no puede ser larga.
+            assert!(play.secs() > 0.5 && play.secs() <= 5.0, "{play:?}");
             let end = play.pose(play.secs());
             assert_eq!(end, play.pose(1e9), "{play:?}");
             assert_eq!(play.thing(play.secs()), play.thing(1e9), "{play:?}");
-            assert!(end.tilt.abs() < 6.0 && end.sway.abs() < 0.01, "{play:?} no acaba recta: {end:?}");
+            assert_eq!(play.prop(play.secs()), play.prop(1e9), "{play:?}");
+            let unseen = end.hidden > 0.99;
+            assert!(
+                unseen || end.tilt.abs() <= 7.0 && end.sway.abs() < 0.01,
+                "{play:?} no acaba recta: {end:?}"
+            );
         }
     }
 
@@ -375,9 +417,21 @@ mod tests {
         assert!(Play::Thirsty.comes(&s) && Play::Shout.comes(&s) && plays_along(&s));
         s.dnd = true;
         assert!(!Play::Thirsty.comes(&s) && !Play::Calm.comes(&s), "No molestar la calla");
+        assert!(Play::Mask.comes(&s) && !Play::Fresh.comes(&s), "pero antes se despide");
         s.dnd = false;
         s.mascot = false;
         assert!(!Play::Listen.comes(&s) && !plays_along(&s));
+    }
+
+    #[test]
+    fn the_sound_only_counts_when_it_crosses_the_line() {
+        assert_eq!(sound_play((80, false), (92, false)), Some(Play::Blast));
+        assert_eq!(sound_play((92, false), (98, false)), None, "ya estaba alto");
+        assert_eq!(sound_play((40, true), (40, false)), None, "vuelve el sonido");
+        assert_eq!(sound_play((40, false), (40, true)), Some(Play::Mute));
+        assert_eq!(sound_play((2, false), (0, false)), Some(Play::Mute));
+        assert_eq!(sound_play((0, false), (0, true)), None, "ya no se oía");
+        assert_eq!((Play::Blast.pose(0.0).hidden, Play::Blast.pose(9.0).hidden), (1.0, 1.0));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::gfx::{Canvas, Image, TextStyle};
 use crate::icons::Icon;
 use crate::state::AppState;
 use crate::ui::{wid, wid_n, CursorKind, PillStyle, Ui};
-use notchi_core::geom::{palette, Color, Rect};
+use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
 use notchi_core::shelf::{drop_label, fmt_size, path_name, title_and_kind, DropVerdict, ItemKind, PathInfo, Selection, ShelfItem};
 use notchi_core::shelf_layout::{card_rect, close_rect, max_scroll, scroll_by, thumb_rect, visible_range, STRIP, TOP_ROW, VISIBLE};
@@ -217,8 +217,18 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // Un arrastre de archivos encima: solo la zona de soltar, con lo que
     // pasaría al soltar (D83).
     if let Some(v) = st.drop_zone {
-        draw_drop_zone(ui, at(DROP_ZONE), v);
+        draw_drop_zone(ui, st, at(DROP_ZONE), v);
         return;
+    }
+    // Recién soltados: la mascota se los traga, y salen las tarjetas.
+    if let Some(at_s) = st.gulp_at {
+        let t = (now - at_s) as f32;
+        if (0.0..notchi_core::scenes::GULP_S as f32).contains(&t) {
+            draw_gulp(ui, at(DROP_ZONE), t);
+            ui.request_live();
+            return;
+        }
+        st.gulp_at = None;
     }
 
     let n = order.len();
@@ -492,7 +502,7 @@ fn tools(ui: &mut Ui, left: &mut f32, row: Rect, ids: Vec<u64>, zipping: bool) -
 }
 
 /// La zona de soltar: violeta si cabe, naranja si no.
-fn draw_drop_zone(ui: &mut Ui, zone: Rect, v: DropVerdict) {
+fn draw_drop_zone(ui: &mut Ui, st: &AppState, zone: Rect, v: DropVerdict) {
     let color = if matches!(v, DropVerdict::Keep(_)) {
         ACCENT
     } else {
@@ -500,17 +510,63 @@ fn draw_drop_zone(ui: &mut Ui, zone: Rect, v: DropVerdict) {
     };
     ui.c.fill_rrect(zone, DROP_RADIUS, color.with_alpha(0.10));
     ui.c.stroke_rrect(zone, DROP_RADIUS, color.mul_alpha(0.8), 1.5);
-    let icon = Rect::new(
-        zone.center().x - EMPTY_ICON / 2.0,
-        zone.center().y - EMPTY_ICON,
-        EMPTY_ICON,
-        EMPTY_ICON,
-    );
-    ui.c.icon(Icon::Tray, icon, color);
+    let fits = matches!(v, DropVerdict::Keep(_));
+    let mut label_y = zone.center().y + 4.0;
+    if fits && notchi_core::acting::Play::Catch.comes(&st.settings) {
+        // La mascota, con la boca abierta y mirando la caja.
+        let t = if ui.input.calm { 9.0 } else { (ui.now - st.drop_since) as f32 };
+        let face = mouth_of(zone);
+        let pose = notchi_core::scenes::catching(t, (0.35, -0.85));
+        draw_hungry(ui, face, pose);
+        let (up, turn) = notchi_core::scenes::dangling(t);
+        let shown = (t / 0.14).clamp(0.0, 0.95);
+        crate::props::draw_box(ui, Point::new(face.x + 42.0, face.y - 2.0 + up), 0.86, turn, shown);
+        if t < 6.0 {
+            ui.request_live();
+        }
+        label_y = zone.bottom() - 26.0;
+    } else {
+        let icon = Rect::new(
+            zone.center().x - EMPTY_ICON / 2.0,
+            zone.center().y - EMPTY_ICON,
+            EMPTY_ICON,
+            EMPTY_ICON,
+        );
+        ui.c.icon(Icon::Tray, icon, color);
+    }
     if let Some(label) = drop_label(v) {
-        let text = Rect::new(zone.x, icon.bottom() + 4.0, zone.w, 16.0);
+        let text = Rect::new(zone.x, label_y, zone.w, 16.0);
         ui.c.text(&label, text, &TextStyle::new(DROP_SIZE).color(color).center());
     }
+}
+
+/// Dónde está su cara en la zona de soltar, y lo grande que es.
+fn mouth_of(zone: Rect) -> Point {
+    Point::new(zone.center().x, zone.y + 36.0)
+}
+const HUNGRY_K: f32 = 1.2;
+
+fn draw_hungry(ui: &mut Ui, face: Point, pose: notchi_core::mascot::Pose) {
+    crate::props::placed(ui, face, 0.0, HUNGRY_K, |ui| {
+        let room = Rect::from_center(Point::new(0.0, 0.0), 80.0, 40.0);
+        crate::mascot::draw_mascot(ui, room, pose);
+    });
+}
+
+/// La caja cae en su boca y ella salta. Al final se funde todo.
+fn draw_gulp(ui: &mut Ui, zone: Rect, t: f32) {
+    let out = ((notchi_core::scenes::GULP_S as f32 - t) / 0.18).clamp(0.0, 1.0);
+    let face = mouth_of(zone);
+    let (pose, fall) = notchi_core::scenes::gulped(t);
+    crate::props::faded(ui, out, |ui| {
+        ui.c.fill_rrect(zone, DROP_RADIUS, ACCENT.with_alpha(0.10));
+        ui.c.stroke_rrect(zone, DROP_RADIUS, ACCENT.mul_alpha(0.8), 1.5);
+        draw_hungry(ui, face, pose);
+        let from = zone.y - 4.0;
+        let at = Point::new(face.x, from + (face.y + 5.0 - from) * fall);
+        let shown = 1.0 - ((t - 0.18) / 0.08).clamp(0.0, 1.0);
+        crate::props::draw_box(ui, at, 0.9 * (1.0 - 0.4 * fall), 0.0, shown);
+    });
 }
 
 /// Cuántas tarjetas hay elegidas: "1 elegido", "3 elegidos".

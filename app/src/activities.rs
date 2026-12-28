@@ -201,6 +201,14 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             (title.to_string(), sub.join(" · "))
         }
         PeekKind::Update(v) => (notchi_core::tf!("Ha salido Brimsy {}", "Brimsy {} is out", v), update_text()),
+        PeekKind::TaskTold { title, done } => {
+            let sub = if *done {
+                t!("Una menos", "One less to do")
+            } else {
+                t!("Pospuesta", "Snoozed")
+            };
+            (title.clone(), sub.to_string())
+        }
         PeekKind::Snip
         | PeekKind::Water
         | PeekKind::Task(_)
@@ -276,6 +284,12 @@ pub fn peek_battery(kind: &PeekKind, pc: &PowerState) -> Option<PowerState> {
 /// 310×60: su icono, título y subtítulo, y a la derecha la batería de la que
 /// habla, como la quiera el usuario.
 pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind) {
+    // Si la mascota ocupa el centro, el texto sale cuando ella se va.
+    let words = crate::acting::draw_stage(ui, st, body, kind);
+    crate::props::faded(ui, words, |ui| draw_told(ui, st, body, kind));
+}
+
+fn draw_told(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
     let icon_c = Point::new(body.x + 32.0, body.y + 30.0);
     let mut title_w = 190.0;
@@ -335,6 +349,7 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
         PeekKind::Snip
         | PeekKind::Water
         | PeekKind::Task(_)
+        | PeekKind::TaskTold { .. }
         | PeekKind::Move
         | PeekKind::AskAutostart
         | PeekKind::Tour
@@ -347,7 +362,16 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
         battery::draw_numbered(ui, &p, style, Point::new(body.x + RIGHT - w / 2.0, body.y + 30.0));
         title_w = RIGHT - w - 10.0 - 56.0;
     }
-    let (title, sub) = system_peek_text(kind);
+    let (title, sub) = match kind {
+        PeekKind::Charger {
+            charging: true,
+            percent: Some(p),
+        } if battery::held(&st.power, *p) => (
+            t!("Límite de carga alcanzado", "Charge limit reached").to_string(),
+            tf!("Se queda en el {} %", "Stays at {}%", p),
+        ),
+        _ => system_peek_text(kind),
+    };
     // Un título solo va a media altura.
     let title_y = if sub.is_empty() { 21.0 } else { 14.0 };
     ui.c.text(
@@ -457,6 +481,9 @@ pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
             let (icon, fill) = match k {
                 HudKind::Brightness(_) => (Icon::Sun, palette::YELLOW),
                 _ if muted => (Icon::VolumeMute, Color::white(0.35)),
+                _ if *level >= notchi_core::acting::LOUD && notchi_core::acting::plays_along(&st.settings) => {
+                    (Icon::Volume, palette::ORANGE)
+                }
                 _ => (Icon::Volume, Color::white(0.96)),
             };
             ui.c.icon(icon, Rect::from_center(Point::new(body.x + 22.0, cy), 16.0, 16.0), palette::TEXT);
@@ -489,7 +516,7 @@ pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
             }
             ui.c.text(&value, Rect::new(x0 + SIP_W + SIP_GAP, body.y, tw + 2.0, body.h), &style);
         }
-        HudKind::CapsLock(_) if crate::acting::draw_keys(ui, st, body, k, &value) => {}
+        HudKind::CapsLock(_) | HudKind::Did(_) if crate::acting::draw_keys(ui, st, body, k, &value) => {}
         HudKind::CapsLock(_) | HudKind::Did(_) => {
             let (icon, lit) = match k {
                 HudKind::Did(Did::Dnd(on)) => (if *on { Icon::MoonFill } else { Icon::Moon }, on.then_some(palette::PURPLE)),
@@ -548,18 +575,32 @@ pub fn draw_task_peek(ui: &mut Ui, st: &mut AppState, body: Rect, id: u64) {
         return;
     };
     let color = todo.list(task.list).color.color();
-    ui.c.icon(Icon::Clock, at(21.0, 20.0, 20.0, 20.0), color);
+    let x = if crate::acting::draw_side(ui, st, body, &PeekKind::Task(id), (0.0, 0.0)) {
+        crate::acting::TASK_X
+    } else {
+        ui.c.icon(Icon::Clock, at(21.0, 20.0, 20.0, 20.0), color);
+        52.0
+    };
+    // Los botones, a la derecha, mida lo que mida.
+    let (snooze_x, done_x) = (body.w - 126.0, body.w - 56.0);
+    let w = snooze_x - 4.0 - x;
     let title = TextStyle::new(13.0).weight(Weight::Semibold);
-    ui.c.text(&task.title, at(52.0, 12.0, 128.0, 18.0), &title);
+    ui.c.text(&task.title, at(x, 12.0, w, 18.0), &title);
     let sub = times_up_label(task);
-    ui.c.text(&sub, at(52.0, 31.0, 128.0, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
-    let snooze = ui.pill(wid("peek.snooze"), at(184.0, 19.0, 66.0, 22.0), &SNOOZE, None, PillStyle::Neutral);
+    ui.c.text(&sub, at(x, 31.0, w, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
+    let snooze = ui.pill(
+        wid("peek.snooze"),
+        at(snooze_x, 19.0, 66.0, 22.0),
+        &SNOOZE,
+        None,
+        PillStyle::Neutral,
+    );
     if snooze.clicked {
         st.cmds.push(Command::Todo(TodoCmd::Snooze(id)));
     }
     let done = ui.pill(
         wid("peek.done"),
-        at(254.0, 19.0, 46.0, 22.0),
+        at(done_x, 19.0, 46.0, 22.0),
         &DONE,
         None,
         PillStyle::Primary(color),
@@ -567,6 +608,19 @@ pub fn draw_task_peek(ui: &mut Ui, st: &mut AppState, body: Rect, id: u64) {
     if done.clicked {
         st.cmds.push(Command::Todo(TodoCmd::Check(id)));
     }
+}
+
+/// Lo que se contestó a una tarea: ella lo celebra o bosteza, y se va sola.
+pub fn draw_task_told(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind) {
+    crate::acting::draw_side(ui, st, body, k, (0.0, 0.0));
+    let line = |y: f32, h: f32| Rect::new(body.x + crate::acting::TASK_X, body.y + y, body.w - crate::acting::TASK_X - 18.0, h);
+    let (title, sub) = system_peek_text(k);
+    let ink = match k {
+        PeekKind::TaskTold { done: true, .. } => palette::GREEN,
+        _ => palette::TEXT_DIM,
+    };
+    ui.c.text(&title, line(12.0, 18.0), &TextStyle::new(13.0).weight(Weight::Semibold));
+    ui.c.text(&sub, line(31.0, 14.0), &TextStyle::new(11.5).color(ink));
 }
 
 const ASK_TITLE: Text = Text::new("¿Iniciar con Windows?", "Start with Windows?");
@@ -580,38 +634,43 @@ const ASK_YES: Text = Text::new("Sí", "Yes");
 /// el rayo, la pregunta y No y Sí. Nada se escribe en la clave Run hasta que
 /// el usuario pulsa Sí.
 pub fn draw_autostart_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
-    if let Some(yes) = draw_question(ui, body, Icon::Bolt, &ASK_TITLE, &ASK_SUB) {
+    if let Some(yes) = draw_question(ui, st, body, &PeekKind::AskAutostart, &ASK_TITLE, &ASK_SUB) {
         st.cmds.push(Command::AnswerAutostart(yes));
     }
 }
 
 /// La de los ayudantes de IA que estaban conectados a Notchi.
 pub fn draw_links_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
-    if let Some(yes) = draw_question(ui, body, Icon::Sparkle, &LINKS_TITLE, &LINKS_SUB) {
+    if let Some(yes) = draw_question(ui, st, body, &PeekKind::AskLinks, &LINKS_TITLE, &LINKS_SUB) {
         st.cmds.push(Command::AnswerLinks(yes));
     }
 }
 
-/// Un icono, la pregunta y No y Sí; devuelve la respuesta.
-fn draw_question(ui: &mut Ui, body: Rect, icon: Icon, ask: &str, sub: &str) -> Option<bool> {
+/// La mascota, a la que se le nota en la cara a qué botón se va, o un icono; la
+/// pregunta y No y Sí. Devuelve la respuesta.
+fn draw_question(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind, ask: &str, sub: &str) -> Option<bool> {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
-    ui.c.icon(icon, at(21.0, 20.0, 20.0, 20.0), palette::TEXT);
+    let no_at = at(body.w - 96.0, 19.0, 40.0, 22.0);
+    let yes_at = at(body.w - 52.0, 19.0, 42.0, 22.0);
+    let mut near = |key: &str, r: Rect| {
+        let to = if ui.hovered(r) { 1.0 } else { 0.0 };
+        ui.ease(wid(key), 0.0, to, 0.18)
+    };
+    let lean = (near("peek.ask_yes.near", yes_at), near("peek.ask_no.near", no_at));
+    let x = if crate::acting::draw_side(ui, st, body, k, lean) {
+        crate::acting::ASK_X
+    } else {
+        let icon = if *k == PeekKind::AskLinks { Icon::Sparkle } else { Icon::Bolt };
+        ui.c.icon(icon, at(21.0, 20.0, 20.0, 20.0), palette::TEXT);
+        50.0
+    };
     let title = TextStyle::new(12.5).weight(Weight::Semibold);
-    ui.c.text(ask, at(50.0, 12.0, 160.0, 18.0), &title);
-    ui.c.text(sub, at(50.0, 31.0, 160.0, 14.0), &TextStyle::new(11.0).color(palette::TEXT_DIM));
-    if ui
-        .pill(wid("peek.ask_no"), at(214.0, 19.0, 40.0, 22.0), &ASK_NO, None, PillStyle::Neutral)
-        .clicked
-    {
+    ui.c.text(ask, at(x, 12.0, 160.0, 18.0), &title);
+    ui.c.text(sub, at(x, 31.0, 160.0, 14.0), &TextStyle::new(11.0).color(palette::TEXT_DIM));
+    if ui.pill(wid("peek.ask_no"), no_at, &ASK_NO, None, PillStyle::Neutral).clicked {
         return Some(false);
     }
-    let yes = ui.pill(
-        wid("peek.ask_yes"),
-        at(258.0, 19.0, 42.0, 22.0),
-        &ASK_YES,
-        None,
-        PillStyle::Primary(palette::BLUE),
-    );
+    let yes = ui.pill(wid("peek.ask_yes"), yes_at, &ASK_YES, None, PillStyle::Primary(palette::BLUE));
     yes.clicked.then_some(true)
 }
 

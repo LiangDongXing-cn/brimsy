@@ -170,6 +170,8 @@ const LATE_NOTE_S: f64 = 600.0;
 const EARLY_NOTES: usize = 16;
 /// Lo que queda como mínimo al quitar el puntero de encima del aviso.
 const PEEK_LEAVE_S: f64 = 3.0;
+/// Con el PC dormido más que esto, la mascota vuelve bostezando.
+const LONG_SLEEP_S: f64 = 30.0 * 60.0;
 
 /// Los muelles de crecimiento sobrepasan un 3 %; la superficie deja un 5 %.
 const OVERSHOOT: f32 = 1.05;
@@ -683,6 +685,12 @@ pub struct App {
     charger_changed_at: Option<f64>,
     /// Cuándo volvió el PC de suspensión por última vez (D89).
     resumed_at: Option<f64>,
+    /// Ya se sabe qué usa la cámara y el micrófono.
+    in_use_known: bool,
+    /// Cuándo se durmió el PC (hora de pared), y si al desbloquearlo toca
+    /// desperezarse.
+    slept_at: Option<f64>,
+    long_sleep: bool,
     /// Los aparatos que ya se sabe que están.
     gear: notchi_core::devices::news::GearWatch,
     /// Hasta cuándo lo que sale al leer las baterías ya estaba.
@@ -873,6 +881,9 @@ impl App {
             lang: None,
             charger_changed_at: None,
             resumed_at: None,
+            in_use_known: false,
+            slept_at: None,
+            long_sleep: false,
             upcoming: Vec::new(),
             appointment_again: None,
             gear: Default::default(),
@@ -1758,6 +1769,7 @@ impl App {
                     }
                     WTS_SESSION_UNLOCK => {
                         self.locked = false;
+                        self.stretch_awake();
                         self.check_appointments();
                         self.request_frame();
                     }
@@ -1766,6 +1778,9 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_POWERBROADCAST => {
+                if wp.0 == PBT_APMSUSPEND as usize {
+                    self.slept_at = Some(clock::wall());
+                }
                 if wp.0 == PBT_APMRESUMEAUTOMATIC as usize {
                     self.on_event(AppEvent::Resumed);
                 }
@@ -2056,7 +2071,10 @@ impl App {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_PEEK);
                 }
-                let on_peek = self.peek.is_some() && self.cursor_on_target();
+                // Lo que se contestó a una tarea se va aunque el puntero siga
+                // donde estaba el botón.
+                let told = matches!(self.peek, Some(PeekKind::TaskTold { .. }));
+                let on_peek = self.peek.is_some() && !told && self.cursor_on_target();
                 match peek_expiry(self.peek.is_some(), self.expanded, on_peek, self.peek_held) {
                     // Uno reenviado cuando ya no hay aviso (el notch se abrió).
                     PeekExpiry::Ignore => {}
@@ -2377,6 +2395,7 @@ impl App {
                 // Al log solo los saltos de 5 % (o de silencio) desde lo último anotado.
                 let v = &mut self.st.volume;
                 let known = v.known;
+                let before = ((v.level * 100.0).round() as u8, v.muted);
                 if !v.known || (self.volume_logged - level).abs() >= 0.05 || v.muted != muted {
                     pinfo!("volume: {:.2}{}", level, if muted { " (muted)" } else { "" });
                     self.volume_logged = level;
@@ -2385,7 +2404,11 @@ impl App {
                 // El primer valor y el de un dispositivo nuevo no sacan el HUD.
                 if user && known {
                     let level = (level * 100.0).round() as u8;
-                    self.offer_hud(HudKind::Volume { level, muted });
+                    let hud = HudKind::Volume { level, muted };
+                    if hud_allowed(&hud, &self.st.settings) {
+                        self.crosses(&hud, notchi_core::acting::sound_play(before, (level, muted)));
+                    }
+                    self.offer_hud(hud);
                 }
             }
             // Sus fuentes llegan en las tareas siguientes del plan A.
@@ -2405,7 +2428,7 @@ impl App {
                 if let Some(b) = before.filter(|b| *b != n && !calm) {
                     // Sin el aviso no hay dónde verla.
                     if hud_allowed(&HudKind::Brightness(n), &self.st.settings) {
-                        self.light_crosses(b, n);
+                        self.crosses(&HudKind::Brightness(n), notchi_core::acting::light_play(b, n));
                     }
                     self.offer_hud(HudKind::Brightness(n));
                 }
@@ -2496,6 +2519,18 @@ impl App {
                     self.show_peek(PeekKind::Water, false);
                 }
             }
+            AppEvent::SimDrop(over) => {
+                self.st.drop_zone = over.then_some(notchi_core::shelf::DropVerdict::Keep(2));
+                self.st.drop_since = clock::mono();
+                self.st.gulp_at = (!over).then(clock::mono);
+                self.request_frame();
+            }
+            AppEvent::SimTask(id) => {
+                if arrive(self.covered(), self.showing(), Incoming::System) == Verdict::Show {
+                    self.dismiss_peek();
+                    self.show_peek(PeekKind::Task(id), false);
+                }
+            }
             AppEvent::SimSnip(path) => {
                 self.offer_snip(None);
                 clip_images::grab_file(path, self.sink.clone());
@@ -2569,6 +2604,10 @@ impl App {
                 // El temporizador no cuenta lo dormido.
                 self.schedule_update();
                 self.resumed_at = Some(clock::mono());
+                if self.slept_at.take().is_some_and(|at| clock::wall() - at > LONG_SLEEP_S) {
+                    self.long_sleep = true;
+                    self.stretch_awake();
+                }
                 // Al despertar, una ronda de batería (spec de dispositivos, 5.3).
                 if let Some(s) = &self.services {
                     s.refresh_devices();
@@ -2627,7 +2666,17 @@ impl App {
                 self.request_frame();
             }
             AppEvent::InUse(who) => {
-                self.st.in_use = who;
+                let before = std::mem::replace(&mut self.st.in_use, who);
+                // Lo que ya estaba en uso al arrancar no es noticia.
+                if self.in_use_known {
+                    let now = &self.st.in_use;
+                    if before.camera.is_empty() && !now.camera.is_empty() {
+                        self.offer_visit(Moment::OnCamera);
+                    } else if before.microphone.is_empty() && !now.microphone.is_empty() {
+                        self.offer_visit(Moment::OnMic);
+                    }
+                }
+                self.in_use_known = true;
                 self.sync_mic();
                 self.check_rest();
                 self.request_frame();
@@ -3086,6 +3135,7 @@ impl App {
         }
         self.set_page(PageKind::Shelf);
         self.st.drop_zone = Some(v);
+        self.st.drop_since = clock::mono();
         // Abrirse así cuenta como abrirlo con el ratón (avisos, hover).
         self.expand();
         accept
@@ -3110,6 +3160,8 @@ impl App {
         }
         self.refresh_shelf();
         self.store_changed();
+        let hungry = n > 0 && !self.input.calm && notchi_core::acting::Play::Catch.comes(&self.st.settings);
+        self.st.gulp_at = hungry.then(clock::mono);
         self.island.gulp();
         if !self.cursor_on_target() {
             self.let_go();
@@ -4175,6 +4227,8 @@ impl App {
         let now = clock::local_now();
         // Done o Snooze sobre una tarea cuyo aviso se ve: se va y sale el siguiente.
         let mut peek_done = None;
+        // El día de la que se acaba de hacer.
+        let mut checked = None;
         let todo = &mut self.st.store.todo;
         let (changed, note) = match c {
             TodoCmd::Add { title, date } => match todo.add(&title, date, now) {
@@ -4188,6 +4242,7 @@ impl App {
             },
             TodoCmd::Check(id) => {
                 peek_done = Some(id);
+                checked = todo.task(id).map(|t| t.date);
                 (todo.check(id, now), Some(("done", id)))
             }
             TodoCmd::Snooze(id) => {
@@ -4241,8 +4296,24 @@ impl App {
         self.store_changed();
         if let Some(id) = peek_done.filter(|id| self.peek == Some(PeekKind::Task(*id))) {
             self.task_alerts.remove(id);
-            self.end_peek();
+            self.task_told(id, checked.is_some());
         }
+        if checked.is_some_and(|due| self.st.store.todo.day_is_done(due, Date::of(&now))) {
+            self.offer_visit(Moment::AllDone);
+        }
+    }
+
+    /// Lo que se contestó al aviso de una tarea: la mascota lo celebra, o
+    /// bosteza, y se va; sin ella, se va ya.
+    fn task_told(&mut self, id: u64, done: bool) {
+        let title = self.st.store.todo.task(id).map(|t| t.title.clone()).unwrap_or_default();
+        let told = PeekKind::TaskTold { title, done };
+        let play = crate::acting::of_peek(&told, &self.st.power);
+        if self.input.calm || !play.is_some_and(|p| p.comes(&self.st.settings)) {
+            return self.end_peek();
+        }
+        self.dismiss_peek();
+        self.show_peek(told, false);
     }
 
     /// Si toca recordar beber (D46): con el notch cerrado sale el aviso; abierto,
@@ -4380,11 +4451,11 @@ impl App {
 
     /// Un HUD: sale ya (sustituye a un aviso del sistema o a otro HUD), se
     /// reinicia si es del mismo tipo, o se pierde (D88, D92).
-    /// La mascota se asoma si el brillo cruza el límite; una que ya está fuera
-    /// no vuelve a empezar.
-    fn light_crosses(&mut self, from: u8, to: u8) {
-        let play = notchi_core::acting::light_play(from, to).filter(|p| p.comes(&self.st.settings));
-        let same = play.is_some() && self.st.scene.map(|s| s.0) == play && crate::acting::light_left(self.st.scene) > 0.0;
+    /// La mascota se asoma si el brillo o el volumen cruzan el límite; una que ya
+    /// está fuera no vuelve a empezar.
+    fn crosses(&mut self, k: &HudKind, play: Option<notchi_core::acting::Play>) {
+        let play = play.filter(|p| p.comes(&self.st.settings));
+        let same = play.is_some() && self.st.scene.map(|s| s.0) == play && crate::acting::left(k, self.st.scene) > 0.0;
         if play.is_some() && !same {
             self.st.scene = crate::acting::starting(play, self.input.calm);
         }
@@ -4402,15 +4473,15 @@ impl App {
                 }
                 self.dismiss_peek();
                 // El trago de la mascota se ve entero.
+                if !matches!(k, HudKind::Brightness(_) | HudKind::Volume { .. }) {
+                    let play = crate::acting::of_hud(&k, self.st.pomodoro.phase);
+                    self.st.scene = crate::acting::starting(play, self.input.calm);
+                }
                 let secs = match (&k, &self.st.sip) {
                     (HudKind::Did(Did::Drank(..)), Some(v)) => (v.until() - clock::mono() + 0.3).max(HUD_S),
-                    // La que se asoma por el brillo, también.
-                    (HudKind::Brightness(_), _) => (crate::acting::light_left(self.st.scene) + 0.4).max(HUD_S),
-                    _ => HUD_S,
+                    // Sus otras escenas, también.
+                    _ => crate::acting::hud_secs(&k, self.st.scene, &self.st.settings, HUD_S),
                 };
-                if !matches!(k, HudKind::Brightness(_)) {
-                    self.st.scene = crate::acting::starting(crate::acting::of_hud(&k), self.input.calm);
-                }
                 self.hud = Some(k);
                 unsafe {
                     SetTimer(self.hwnd, TIMER_HUD, (secs * 1000.0) as u32, None);
@@ -5761,7 +5832,8 @@ impl App {
         let now = clock::mono();
         let seed = (clock::wall() * 1000.0) as u64 as u32;
         let sleep_after = notchi_core::mascot::sleep_after_at(self.sleep_after, clock::local_now().hour);
-        self.st.mascot = Some(Mascot::new(now, seed, sleep_after));
+        let late = notchi_core::mascot::late_at(clock::local_now().hour);
+        self.st.mascot = Some(Mascot::new(now, seed, sleep_after).late(late));
         self.asleep_logged = false;
         pinfo!("rest: on");
         self.arm_mascot();
@@ -5835,6 +5907,13 @@ impl App {
     /// El notch está cerrado y sin nada que enseñar.
     fn free_for_visit(&self) -> bool {
         !self.covered() && self.peek.is_none() && self.hud.is_none() && self.st.drop_zone.is_none()
+    }
+
+    /// Tras dormir mucho rato, la mascota se despereza: cuando ya se la ve.
+    fn stretch_awake(&mut self) {
+        if !self.locked && std::mem::take(&mut self.long_sleep) {
+            self.offer_visit(Moment::WakeUp);
+        }
     }
 
     /// Pasó algo que puede traer a la mascota.
@@ -6483,7 +6562,9 @@ impl App {
             // El rato que se pidió es para verlo, no para la foto.
             secs += notchi_core::snapshot::SCENE_S;
         }
-        self.st.scene = crate::acting::starting(crate::acting::of_peek(&kind), self.input.calm);
+        let play = crate::acting::of_peek(&kind, &self.st.power);
+        secs = crate::acting::peek_secs(play, &self.st.settings, self.input.calm, secs);
+        self.st.scene = crate::acting::starting(play, self.input.calm);
         self.peek = Some(kind);
         self.peek_held = false;
         self.peek_until = clock::mono() + secs;
@@ -6613,9 +6694,11 @@ impl App {
             PomodoroAction::Alert => self.pomodoro_alert(),
             PomodoroAction::Defer => self.pomodoro_pending = true,
         }
+        // Sale cuando se cierre el notch que abre el aviso.
         if e.ended == notchi_core::pomodoro::Phase::Focus {
-            // Sale cuando se cierre el notch que abre el aviso.
-            self.offer_visit(Moment::Proud);
+            self.offer_visit(Moment::Break);
+        } else if e.auto_started {
+            self.offer_visit(Moment::Focus);
         }
     }
 
@@ -7086,6 +7169,7 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Peek(PeekKind::Tour) => pages::tour::draw_hello(ui, st, body),
         Mode::Peek(PeekKind::Water) => activities::draw_water_peek(ui, st, body),
         Mode::Peek(PeekKind::Task(id)) => activities::draw_task_peek(ui, st, body, *id),
+        Mode::Peek(k @ PeekKind::TaskTold { .. }) => activities::draw_task_told(ui, st, body, k),
         Mode::Peek(PeekKind::Move) => crate::move_peek::draw(ui, st, body),
         Mode::Peek(PeekKind::Snip) => crate::snip_peek::draw(ui, st, body),
         Mode::Peek(PeekKind::AskLinks) => activities::draw_links_peek(ui, st, body),
@@ -7123,7 +7207,13 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
             if let Some(v) = st.visits.showing() {
                 let now = clock::mono();
                 let pose = v.pose(now, st.mascot_look);
-                crate::mascot::draw_mascot(ui, body, pose);
+                // A un lado si trae algo: la taza, o la luz a la que mira.
+                let aside = match v.moment {
+                    Moment::Break | Moment::OnCamera | Moment::OnMic => -8.0,
+                    _ => 0.0,
+                };
+                crate::mascot::draw_mascot(ui, body.offset(aside, 0.0), pose);
+                crate::acting::draw_visit_prop(ui, st, body, &v, &pose);
                 if v.stays() && !v.changing(now) && pose.hidden == 0.0 {
                     ui.request_live_fps(notchi_core::visit::STAY_FPS);
                 } else if v.moment == Moment::Sip {
@@ -7493,6 +7583,8 @@ fn peek_secs(kind: &PeekKind, notes: notchi_core::panels::NoteTime) -> f64 {
         PeekKind::Agent(_) | PeekKind::Note(_) | PeekKind::Download { .. } | PeekKind::Zip { .. } | PeekKind::Snip
     ) {
         notes.seconds()
+    } else if matches!(kind, PeekKind::TaskTold { .. }) {
+        notchi_core::scenes::REPLY_S + 0.15
     } else if matches!(kind, PeekKind::Updated | PeekKind::Update(_)) {
         UPDATE_PEEK_S
     } else if is_reminder(kind) {
@@ -7518,6 +7610,8 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Network { online: true, .. } => "network back",
         PeekKind::Water => "water",
         PeekKind::Task(_) => "task",
+        PeekKind::TaskTold { done: true, .. } => "task done",
+        PeekKind::TaskTold { .. } => "task snoozed",
         PeekKind::Appointment(_) => "appointment",
         PeekKind::Move => "move",
         PeekKind::AskAutostart => "autostart question",
@@ -7547,7 +7641,7 @@ fn is_reminder(kind: &PeekKind) -> bool {
 /// usuario: nadie.
 fn caller_of(kind: &PeekKind) -> Option<Caller> {
     Some(match kind {
-        PeekKind::Snip | PeekKind::Zip { .. } => return None,
+        PeekKind::Snip | PeekKind::Zip { .. } | PeekKind::TaskTold { .. } => return None,
         PeekKind::Water | PeekKind::Task(_) | PeekKind::Appointment(_) | PeekKind::Move => Caller::Reminders,
         PeekKind::Agent(_) => Caller::Helpers,
         PeekKind::Note(n) => note_caller(n),
@@ -7752,7 +7846,7 @@ fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Appointment(_) => s.appointment_notice > 0,
         PeekKind::Move => s.moves.on,
         PeekKind::Download { .. } => shelf_takes_downloads(s),
-        PeekKind::Zip { .. } => true,
+        PeekKind::Zip { .. } | PeekKind::TaskTold { .. } => true,
         PeekKind::Snip => s.snip_notice && s.pages.clipboard && s.clip_images,
         PeekKind::AskAutostart | PeekKind::Tour | PeekKind::AskLinks => true,
         PeekKind::Update(_) => s.update_check,

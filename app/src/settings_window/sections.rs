@@ -1689,14 +1689,14 @@ fn mascot_visits(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
 fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.header(ui, ctl, t!("Mientras usa el PC", "While you use your PC"));
     let mut a = s.antics();
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 7]);
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 8]);
     let all = [
         (
             "set.does.celebrates",
             t!("Bebe y celebra con usted", "Drinks and celebrates with you"),
             t!(
-                "Al apuntar agua, acabar una concentración o un ayudante de IA",
-                "When you log water, finish a focus session, or an AI helper is done"
+                "Agua, descansos, la última tarea, un ayudante de IA que acaba",
+                "Water, breaks, the last task of the day, an AI helper that is done"
             ),
             &mut a.celebrates,
         ),
@@ -1704,8 +1704,8 @@ fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "set.does.worries",
             t!("Se preocupa por la batería", "Worries about the battery"),
             t!(
-                "Cuando queda poca, y se alivia con el cargador",
-                "When it runs low, and is relieved once you plug in"
+                "La del PC y la de sus aparatos, y se alivia con el cargador",
+                "Your PC's and your devices', and is relieved once you plug in"
             ),
             &mut a.worries,
         ),
@@ -1713,8 +1713,8 @@ fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "set.does.notices",
             t!("Actúa en los avisos", "Acts in the notices"),
             t!(
-                "Come descargas, busca la red, se pone auriculares y pide agua",
-                "Eats downloads, puts on headphones, asks for water"
+                "Come descargas, suelta el enchufe, abre regalos y pide agua",
+                "Eats downloads, unplugs, unwraps updates, asks for water"
             ),
             &mut a.notices,
         ),
@@ -1722,8 +1722,8 @@ fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "set.does.lingers",
             t!("Se queda al volver usted", "Stays when you come back"),
             t!(
-                "Tras saludar, mira el puntero un momento",
-                "After its hello it watches the pointer for a moment"
+                "Mira el puntero un momento, y bosteza si el PC durmió mucho",
+                "Watches the pointer, and yawns after your PC slept long"
             ),
             &mut a.lingers,
         ),
@@ -1747,12 +1747,24 @@ fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         ),
         (
             "set.does.keys",
-            t!("Contesta a Bloq Mayús y al brillo", "Reacts to Caps Lock and brightness"),
             t!(
-                "Grita; gafas de sol con mucha luz y ojos enormes a oscuras",
-                "It shouts; sunglasses when bright, huge eyes when dark"
+                "Contesta a Bloq Mayús, brillo y volumen",
+                "Reacts to Caps Lock, brightness and volume"
+            ),
+            t!(
+                "Grita, se pone gafas de sol, y el volumen alto la despeina",
+                "It shouts, wears sunglasses, and loud sound blows it back"
             ),
             &mut a.keys,
+        ),
+        (
+            "set.does.calls",
+            t!("Se fija en la cámara y el micrófono", "Notices the camera and microphone"),
+            t!(
+                "Un guiño cuando un programa empieza a usarlos",
+                "A wink when a program starts using them"
+            ),
+            &mut a.calls,
         ),
     ];
     for (r, (key, title, sub, on)) in rows.into_iter().zip(all) {

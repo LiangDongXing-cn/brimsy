@@ -53,13 +53,15 @@ pub fn draw(ui: &mut Ui, st: &AppState, body: Rect, n: &Notice) -> bool {
     };
     let awake = Pose::awake();
     let (pose, icon, color) = match n.kind {
-        NoticeKind::Done(_) => (Pose::happy(), Icon::CheckCircle, palette::GREEN),
-        NoticeKind::Wait => (Pose { wide: 0.6, ..awake }, Icon::Bell, palette::ORANGE),
+        NoticeKind::Done(_) => (crate::acting::pose(ui, st, Play::Cheer), Icon::CheckCircle, palette::GREEN),
+        NoticeKind::Wait => (crate::acting::pose(ui, st, Play::Nudge), Icon::Bell, palette::ORANGE),
         NoticeKind::Full(_) => (Pose { brow: 0.6, ..awake }, Icon::Info, palette::ORANGE),
         _ => (crate::acting::pose(ui, st, Play::Oops), Icon::Info, palette::RED),
     };
     let cy = body.y + 30.0;
-    let face = Rect::from_center(Point::new(body.x + 42.0, cy), 60.0, 30.0);
+    // El signo de interrogación, entre ella y el texto.
+    let x = if n.kind == NoticeKind::Wait { 36.0 } else { 42.0 };
+    let face = Rect::from_center(Point::new(body.x + x, cy), 60.0, 30.0);
     crate::mascot::draw_look(ui, face, pose, look.kind, look.tint);
     ui.c.icon(icon, Rect::from_center(Point::new(body.right() - 26.0, cy), 18.0, 18.0), color);
     let (title, sub) = told(n, &look.name);

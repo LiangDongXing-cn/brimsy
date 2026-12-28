@@ -38,6 +38,7 @@ mod move_peek;
 mod pages;
 mod paths;
 mod pc;
+mod props;
 mod rows;
 mod saver;
 mod services;

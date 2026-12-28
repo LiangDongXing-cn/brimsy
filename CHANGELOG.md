@@ -2,6 +2,15 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
+## Unreleased
+
+### New
+- Your mascot has many more scenes, each with something in its hands or on its head. It plays with your controller when it connects, lights up when you plug in the charger, and holds a shield when the battery reaches its charge limit. After an update it wears a party hat, a new version comes as a present, and when the internet is gone it looks at a pulled plug, which clicks together again when you are back online.
+- It answers what you do. A task that is due brings an alarm clock: *Done* makes it wink with stars, *Snooze* makes it yawn. When Brimsy asks you something, its face follows your mouse to *Yes* or *No*. Files you drag to the Shelf fall into its open mouth.
+- It reacts to more keys when it is *Playful*: very loud sound blows it back, muting makes it close its eyes and mouth. *Do not disturb* puts on a sleep mask, and the timer brings a serious look for focus and a coffee for a break.
+- In the closed notch it winks at the camera and listens to the microphone when a program starts using them, yawns when your PC wakes up after more than half an hour, celebrates the last task of the day, and gets sleepy with a small moon late at night.
+- Switch these on or off per kind in *Settings → Mascot → Character*, with a new row for the camera and microphone.
+
 ## 0.10.0
 
 ### New

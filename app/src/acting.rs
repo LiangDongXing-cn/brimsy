@@ -8,13 +8,18 @@ use crate::clock;
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::mascot::{crown_and_mouth, draw_mascot};
-use crate::state::{AppState, HudKind, PeekKind};
+use crate::props::{self, faded};
+use crate::state::{AppState, Did, HudKind, PeekKind, PowerState};
 use crate::ui::Ui;
 use notchi_core::acting::{Play, Thing, LEAD_S};
 use notchi_core::devices::DeviceKind;
 use notchi_core::geom::{palette, Color, Point, Rect};
+use notchi_core::i18n::Text;
 use notchi_core::mascot::Pose;
+use notchi_core::pomodoro::Phase;
+use notchi_core::scenes::{self, Prop};
 use notchi_core::settings::Settings;
+use notchi_core::visit::{Moment, Visit};
 
 /// El centro de la cara en un aviso, y dónde empieza el texto a su lado.
 const FACE: Point = Point::new(42.0, 31.0);
@@ -23,14 +28,24 @@ pub const TEXT_X: f32 = 80.0;
 const ROOM: (f32, f32) = (60.0, 30.0);
 /// El aviso de beber: a su texto y su botón les hace falta lo que ocupa ella.
 const WATER_W: f32 = 334.0;
-/// Un HUD, y lo que crece el del brillo mientras sale ella.
+/// Lo mismo en una pregunta y en una tarea, con su despertador.
+const ASK_W: f32 = 334.0;
+const TASK_W: f32 = 340.0;
+/// La cara junto a unos botones, y su tamaño.
+const SIDE_FACE: Point = Point::new(36.0, 31.0);
+const SIDE_K: f32 = 0.94;
+const ALARM_X: f32 = 67.0;
+/// Dónde empieza el texto con ella delante: en una tarea, tras el despertador.
+pub const TASK_X: f32 = 86.0;
+pub const ASK_X: f32 = 78.0;
+/// Un HUD, y lo que crece el del brillo o el volumen mientras sale ella.
 const HUD_W: f32 = 220.0;
 const LIGHT_W: f32 = 54.0;
 /// Contesta a lo que acaba de pasar y dura poco.
 const FPS: f64 = 60.0;
 
 /// La escena de un aviso, si tiene una.
-pub fn of_peek(k: &PeekKind) -> Option<Play> {
+pub fn of_peek(k: &PeekKind, power: &PowerState) -> Option<Play> {
     use notchi_core::agent::NoticeKind;
     Some(match k {
         PeekKind::Download { kept: true, .. } => Play::Catch,
@@ -41,16 +56,64 @@ pub fn of_peek(k: &PeekKind) -> Option<Play> {
         PeekKind::Gear {
             kind: DeviceKind::Headset, ..
         } => Play::Listen,
-        PeekKind::Agent(n) if n.kind == NoticeKind::Fail => Play::Oops,
+        PeekKind::Gear {
+            kind: DeviceKind::Gamepad, ..
+        } => Play::Pad,
+        PeekKind::Charger { charging: true, percent } => match percent {
+            Some(p) if *p >= 100 || battery::held(power, *p) => Play::Guard,
+            _ => Play::Charge,
+        },
+        PeekKind::LowBattery { .. } => Play::Tired,
+        PeekKind::Updated => Play::Party,
+        PeekKind::Update(_) => Play::Gift,
+        PeekKind::Task(_) => Play::Alarm,
+        PeekKind::TaskTold { done: true, .. } => Play::Ticked,
+        PeekKind::TaskTold { done: false, .. } => Play::Later,
+        PeekKind::AskAutostart | PeekKind::AskLinks => Play::Ask,
+        PeekKind::Agent(n) => match n.kind {
+            NoticeKind::Fail => Play::Oops,
+            NoticeKind::Wait => Play::Nudge,
+            NoticeKind::Done(_) => Play::Cheer,
+            _ => return None,
+        },
         _ => return None,
     })
 }
 
-pub fn of_hud(k: &HudKind) -> Option<Play> {
-    match k {
-        HudKind::CapsLock(true) => Some(Play::Shout),
-        HudKind::CapsLock(false) => Some(Play::Calm),
-        _ => None,
+/// La de un HUD; `phase`, la del Pomodoro. La del brillo y la del volumen solo
+/// salen al cruzar su límite (`watch_light`).
+pub fn of_hud(k: &HudKind, phase: Phase) -> Option<Play> {
+    Some(match k {
+        HudKind::CapsLock(true) => Play::Shout,
+        HudKind::CapsLock(false) => Play::Calm,
+        HudKind::Did(Did::Dnd(true)) => Play::Mask,
+        HudKind::Did(Did::Dnd(false)) => Play::Fresh,
+        HudKind::Did(Did::Timer(false)) => Play::Pause,
+        HudKind::Did(Did::Timer(true)) if phase == Phase::Focus => Play::Focus,
+        HudKind::Did(Did::Timer(true)) => Play::Break,
+        _ => return None,
+    })
+}
+
+/// Los segundos que le hacen falta a un aviso de `secs` con su escena: si ella
+/// ocupa el centro, el texto dura lo mismo que sin ella.
+pub fn peek_secs(play: Option<Play>, s: &Settings, calm: bool, secs: f64) -> f64 {
+    match play.filter(|p| !calm && p.comes(s)) {
+        Some(p) => match scenes::stage(p) {
+            Some(stage) => secs + LEAD_S + stage.words as f64,
+            None if p == Play::Tired => secs.max(LEAD_S + p.secs() + 0.3),
+            None => secs,
+        },
+        None => secs,
+    }
+}
+
+/// Lo mismo con un HUD.
+pub fn hud_secs(k: &HudKind, scene: Option<(Play, f64)>, s: &Settings, secs: f64) -> f64 {
+    match (k, scene) {
+        _ if peeks_in(k) => (left(k, scene) + 0.4).max(secs),
+        (HudKind::Did(_), Some((p, _))) if p.comes(s) => (LEAD_S + p.secs() + 0.3).max(secs),
+        _ => secs,
     }
 }
 
@@ -61,25 +124,36 @@ pub fn starting(play: Option<Play>, calm: bool) -> Option<(Play, f64)> {
 }
 
 pub fn peek_width(k: &PeekKind, s: &Settings) -> f32 {
-    if *k == PeekKind::Water && Play::Thirsty.comes(s) {
-        WATER_W
-    } else if *k == PeekKind::Tour {
-        crate::pages::tour::HELLO_W
-    } else {
-        310.0
+    match k {
+        PeekKind::Tour => crate::pages::tour::HELLO_W,
+        PeekKind::Water if Play::Thirsty.comes(s) => WATER_W,
+        PeekKind::Task(_) | PeekKind::TaskTold { .. } if Play::Alarm.comes(s) => TASK_W,
+        PeekKind::AskAutostart | PeekKind::AskLinks if Play::Ask.comes(s) => ASK_W,
+        _ => 310.0,
     }
 }
 
-pub fn hud_width(k: &HudKind, scene: Option<(Play, f64)>) -> f32 {
-    let watched = matches!(k, HudKind::Brightness(_)) && light_left(scene) > 0.0;
-    HUD_W + if watched { LIGHT_W } else { 0.0 }
+/// Si en ese HUD ella solo se asoma al cruzar un límite.
+fn peeks_in(k: &HudKind) -> bool {
+    matches!(k, HudKind::Brightness(_) | HudKind::Volume { .. })
 }
 
-/// Lo que le queda a la que se asoma por el brillo (s).
-pub fn light_left(scene: Option<(Play, f64)>) -> f64 {
-    match scene {
-        Some((p @ (Play::Dazzled | Play::Dusk), at)) => at + LEAD_S + p.secs() - clock::mono(),
-        _ => 0.0,
+pub fn hud_width(k: &HudKind, scene: Option<(Play, f64)>) -> f32 {
+    HUD_W + if left(k, scene) > 0.0 { LIGHT_W } else { 0.0 }
+}
+
+/// Lo que le queda a la que se asoma por el brillo o el volumen (s).
+pub fn left(k: &HudKind, scene: Option<(Play, f64)>) -> f64 {
+    let Some((p, at)) = scene else { return 0.0 };
+    let its = match k {
+        HudKind::Brightness(_) => matches!(p, Play::Dazzled | Play::Dusk),
+        HudKind::Volume { .. } => matches!(p, Play::Blast | Play::Mute),
+        _ => false,
+    };
+    if its {
+        at + LEAD_S + p.secs() - clock::mono()
+    } else {
+        0.0
     }
 }
 
@@ -102,9 +176,85 @@ pub fn pose(ui: &mut Ui, st: &AppState, play: Play) -> Pose {
     play.pose(t)
 }
 
+/// Ella a escala `k`, con la cara en `face`, asomada al borde de `body`.
+fn draw_scaled(ui: &mut Ui, body: Rect, face: Point, k: f32, pose: Pose) {
+    ui.c.clip(body);
+    props::placed(ui, face, 0.0, k, |ui| {
+        let room = Rect::from_center(Point::new(0.0, 0.0), body.w / k, body.h / k);
+        draw_mascot(ui, room, pose);
+    });
+    ui.c.unclip();
+}
+
+/// La escena que ocurre en el centro de un aviso, antes que su texto. Devuelve
+/// cuánto se ve ya este.
+pub fn draw_stage(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind) -> f32 {
+    let Some(play) = of_peek(k, &st.power).filter(|p| p.comes(&st.settings)) else {
+        return 1.0;
+    };
+    let Some(stage) = scenes::stage(play) else {
+        return 1.0;
+    };
+    let t = since(ui, st, play);
+    if t < play.secs() {
+        let c = body.center();
+        let pose = play.pose(t);
+        draw_scaled(ui, body, Point::new(c.x + stage.at.0, c.y + stage.at.1), stage.scale, pose);
+        if let Some(prop) = play.prop(t) {
+            ui.c.clip(body);
+            props::draw(ui, c, prop, &pose, body.h);
+            ui.c.unclip();
+        }
+    }
+    scenes::words(play, t)
+}
+
+/// La de un aviso con botones, a la izquierda: el despertador de una tarea, o
+/// una pregunta, donde `yes` y `no` dicen lo cerca que se está de cada
+/// respuesta. `false` si no sale.
+pub fn draw_side(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind, (yes, no): (f32, f32)) -> bool {
+    let Some(play) = of_peek(k, &st.power).filter(|p| p.comes(&st.settings)) else {
+        return false;
+    };
+    let t = since(ui, st, play);
+    let pose = match play {
+        Play::Ask => scenes::asked(t.clamp(0.0, play.secs()) as f32, yes, no),
+        _ => play.pose(t),
+    };
+    let face = Point::new(body.x + SIDE_FACE.x, body.y + SIDE_FACE.y);
+    draw_scaled(ui, body, face, SIDE_K, pose);
+    if let Some(prop) = play.prop(t) {
+        props::draw(ui, Point::new(body.x + ALARM_X, body.center().y), prop, &pose, body.h);
+    }
+    true
+}
+
+/// Lo que hay junto a una visita en el notch cerrado: el café de un descanso, o
+/// la luz de la cámara o del micrófono a la que mira.
+pub fn draw_visit_prop(ui: &mut Ui, st: &AppState, body: Rect, v: &Visit, pose: &Pose) {
+    let t = v.at(ui.now);
+    let shown = 1.0 - pose.hidden;
+    let c = body.center();
+    match v.moment {
+        Moment::Break => {
+            if let Some(cup @ Prop::Coffee { .. }) = Play::Break.prop(t) {
+                faded(ui, shown, |ui| {
+                    props::draw(ui, Point::new(c.x + 37.0, c.y + 1.0), cup, pose, body.h);
+                });
+            }
+        }
+        Moment::OnCamera | Moment::OnMic if st.settings.in_use_dot => {
+            let at = Point::new(body.right() - 18.0, c.y);
+            props::draw_on_air(ui, at, v.moment == Moment::OnCamera, t as f32, 1.0);
+        }
+        _ => {}
+    }
+}
+
 /// La mascota de un aviso con su escena, a la izquierda. `false` si no sale.
 pub fn draw_actor(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind) -> bool {
-    let Some(play) = of_peek(k).filter(|p| p.comes(&st.settings)) else {
+    let play = of_peek(k, &st.power).filter(|p| p.comes(&st.settings) && scenes::stage(*p).is_none());
+    let Some(play) = play else {
         return false;
     };
     let t = since(ui, st, play);
@@ -168,8 +318,6 @@ pub fn draw_peek(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind) -> bool {
     }
     let cy = body.y + 30.0;
     let icon = match k {
-        PeekKind::Network { online: true, .. } => Some((Icon::Wifi, palette::GREEN)),
-        PeekKind::Network { .. } => Some((Icon::WifiOff, palette::ORANGE)),
         PeekKind::Download { .. } => Some((Icon::Tray, Color::hex(0xFF9F0A))),
         _ => None,
     };
@@ -186,45 +334,82 @@ pub fn draw_peek(ui: &mut Ui, st: &AppState, body: Rect, k: &PeekKind) -> bool {
     let (title, sub) = system_peek_text(k);
     let line = |y: f32, h: f32| Rect::new(body.x + TEXT_X, body.y + y, right - body.x - TEXT_X, h);
     ui.c.text(&title, line(14.0, 18.0), &TextStyle::new(13.0).weight(Weight::Semibold));
-    ui.c.text(&sub, line(32.0, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
+    let ink = match k {
+        PeekKind::LowBattery { .. } => palette::ORANGE,
+        _ => palette::TEXT_DIM,
+    };
+    ui.c.text(&sub, line(32.0, 14.0), &TextStyle::new(11.5).color(ink));
     true
 }
 
-/// Bloq Mayús con la mascota: grita o se calma, y al lado lo que hay. `false`
-/// si no sale, o si con ella no cabe el texto.
+const FOCUS_ON: Text = Text::new("A concentrarse", "Focus started");
+const BREAK_ON: Text = Text::new("Hora de descansar", "Time for a break");
+
+/// Lo que contesta la mascota a un atajo: grita con Bloq Mayús, se pone el
+/// antifaz con "No molestar", se toma un café en el descanso. Al lado, lo que
+/// hay. `false` si no sale, o si con ella no cabe el texto.
 pub fn draw_keys(ui: &mut Ui, st: &AppState, body: Rect, k: &HudKind, value: &str) -> bool {
     const GAP: f32 = 8.0;
     const EDGE: f32 = 6.0;
-    let Some(play) = of_hud(k).filter(|p| p.comes(&st.settings)) else {
+    let Some(play) = of_hud(k, st.pomodoro.phase).filter(|p| p.comes(&st.settings)) else {
         return false;
     };
-    let style = TextStyle::new(13.0).weight(Weight::Semibold);
+    // Lo que se dice en su color, y lo que ocupa ella: con la taza, más.
+    let (value, ink, k, room) = match play {
+        Play::Shout | Play::Calm => (value, palette::TEXT, 1.0, ROOM.0),
+        Play::Mask => (value, palette::PURPLE, KEY_K, KEY_ROOM),
+        Play::Focus => (&*FOCUS_ON, palette::FOCUS, KEY_K, KEY_ROOM),
+        Play::Break => (&*BREAK_ON, palette::GREEN, KEY_K, KEY_ROOM + CUP_W),
+        Play::Pause => (value, palette::TEXT_DIM, KEY_K, KEY_ROOM),
+        _ => (value, palette::TEXT, KEY_K, KEY_ROOM),
+    };
+    let style = TextStyle::new(13.0).weight(Weight::Semibold).color(ink);
     let (tw, _) = ui.c.measure(value, &style, body.w);
-    let w = ROOM.0 + GAP + tw;
+    let w = room + GAP + tw;
     if w > body.w - 2.0 * EDGE {
         return false;
     }
     let x = body.x + (body.w - w) / 2.0;
-    let pose = pose(ui, st, play);
-    let face = Point::new(x + ROOM.0 / 2.0, body.center().y);
-    draw_mascot(ui, Rect::from_center(face, ROOM.0, ROOM.1), pose);
-    ui.c.text(value, Rect::new(x + ROOM.0 + GAP, body.y, tw + 2.0, body.h), &style);
+    let t = since(ui, st, play);
+    let pose = play.pose(t);
+    if k == 1.0 {
+        let face = Point::new(x + ROOM.0 / 2.0, body.center().y);
+        draw_mascot(ui, Rect::from_center(face, ROOM.0, ROOM.1), pose);
+    } else {
+        let face = Point::new(x + KEY_ROOM / 2.0, body.center().y);
+        draw_scaled(ui, body, face, k, pose);
+        if let Some(cup) = play.prop(t) {
+            let at = Point::new(face.x + KEY_ROOM / 2.0 + CUP_W / 2.0, face.y + 2.0);
+            props::draw(ui, at, cup, &pose, body.h);
+        }
+    }
+    ui.c.text(value, Rect::new(x + room + GAP, body.y, tw + 2.0, body.h), &style);
     true
 }
 
-/// La que se asoma junto a la barra cuando el brillo cruza el límite. Devuelve
+/// En un HUD es más pequeña: lo que mide y lo que ocupan ella y la taza.
+const KEY_K: f32 = 0.74;
+const KEY_ROOM: f32 = 48.0;
+const CUP_W: f32 = 16.0;
+
+/// La que se asoma junto a la barra cuando el brillo o el volumen cruzan el
+/// límite. Devuelve
 /// el sitio de la barra, que no cambia de tamaño mientras el HUD crece y
 /// encoge.
 pub fn watch_light(ui: &mut Ui, st: &AppState, body: Rect, k: &HudKind) -> Rect {
-    if !matches!(k, HudKind::Brightness(_)) {
+    if !peeks_in(k) {
         return body;
     }
     let bar = Rect::new(body.x, body.y, body.w.min(HUD_W), body.h);
-    if let Some((play, _)) = st.scene.filter(|s| light_left(Some(*s)) > 0.0) {
-        let pose = pose(ui, st, play);
+    if let Some((play, _)) = st.scene.filter(|s| left(k, Some(*s)) > 0.0) {
+        let t = since(ui, st, play);
+        let pose = play.pose(t);
         let face = Point::new(bar.right() + LIGHT_W / 2.0 - 5.0, body.center().y);
         ui.c.clip(body);
         draw_mascot(ui, Rect::from_center(face, ROOM.0, ROOM.1), pose);
+        if let Some(wind) = play.prop(t) {
+            props::draw(ui, face, wind, &pose, body.h);
+        }
         ui.c.unclip();
     }
     bar
@@ -255,6 +440,9 @@ mod tests {
         assert_eq!(hud_width(&bar, Some((Play::Dazzled, now))), HUD_W + LIGHT_W);
         assert_eq!(hud_width(&bar, Some((Play::Dazzled, now - 5.0))), HUD_W, "ya se fue");
         assert_eq!(hud_width(&HudKind::CapsLock(true), Some((Play::Dazzled, now))), HUD_W);
+        let loud = HudKind::Volume { level: 95, muted: false };
+        assert_eq!(hud_width(&loud, Some((Play::Blast, now))), HUD_W + LIGHT_W);
+        assert_eq!(hud_width(&loud, Some((Play::Dazzled, now))), HUD_W, "cada uno con lo suyo");
     }
 
     #[test]
@@ -264,8 +452,48 @@ mod tests {
             kind,
             battery: None,
         };
-        assert_eq!(of_peek(&gear(DeviceKind::Headset)), Some(Play::Listen));
-        assert_eq!(of_peek(&gear(DeviceKind::Mouse)), None);
-        assert_eq!(of_peek(&PeekKind::Move), None);
+        let of = |k| of_peek(&k, &PowerState::default());
+        assert_eq!(of(gear(DeviceKind::Headset)), Some(Play::Listen));
+        assert_eq!(of(gear(DeviceKind::Gamepad)), Some(Play::Pad));
+        assert_eq!(of(gear(DeviceKind::Mouse)), None);
+        assert_eq!(of(PeekKind::Move), None);
+    }
+
+    #[test]
+    fn the_shield_is_for_a_battery_that_takes_no_more() {
+        let limited = PowerState {
+            limited: true,
+            ac_online: true,
+            charging: true,
+            ..PowerState::default()
+        };
+        let plugged = |p, power: &PowerState| {
+            let charging = true;
+            of_peek(
+                &PeekKind::Charger {
+                    charging,
+                    percent: Some(p),
+                },
+                power,
+            )
+        };
+        assert_eq!(plugged(64, &limited), Some(Play::Charge));
+        assert_eq!(plugged(80, &limited), Some(Play::Guard));
+        assert_eq!(plugged(80, &PowerState::default()), Some(Play::Charge));
+        assert_eq!(plugged(100, &PowerState::default()), Some(Play::Guard));
+    }
+
+    #[test]
+    fn the_words_get_their_time_after_the_mascot() {
+        let mut s = Settings {
+            mascot: true,
+            mascot_mood: MascotMood::Playful,
+            ..Settings::default()
+        };
+        assert!(peek_secs(Some(Play::Pad), &s, false, 2.5) > 3.8);
+        assert_eq!(peek_secs(Some(Play::Pad), &s, true, 2.5), 2.5, "sin animación no hay escena");
+        assert_eq!(peek_secs(Some(Play::Nudge), &s, false, 4.0), 4.0);
+        s.mascot_mood = MascotMood::Quiet;
+        assert_eq!(peek_secs(Some(Play::Pad), &s, false, 2.5), 2.5);
     }
 }

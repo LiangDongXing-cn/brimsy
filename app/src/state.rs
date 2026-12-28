@@ -44,6 +44,9 @@ pub enum PeekKind {
     Water,
     /// "Time's up" de una tarea (spec 6.4, D75): Snooze y Done.
     Task(u64),
+    /// Lo que se contestó a ese aviso, que la mascota celebra o bosteza
+    /// (`notchi_core::scenes`): su título, y si está hecha.
+    TaskTold { title: String, done: bool },
     /// Una cita está al caer: un clic enseña su día en el calendario.
     Appointment(notchi_core::ical::Occurrence),
     /// Toca moverse un poco (`notchi_core::moves`): con botón Vale.
@@ -389,6 +392,10 @@ pub struct AppState {
     /// Un arrastre de archivos está sobre el notch: lo que pasaría al
     /// soltarlo (la página Shelf enseña la zona de soltar, D83).
     pub drop_zone: Option<notchi_core::shelf::DropVerdict>,
+    /// Desde cuándo, y cuándo se soltaron los últimos: la mascota se los traga
+    /// (`notchi_core::scenes::gulped`).
+    pub drop_since: f64,
+    pub gulp_at: Option<f64>,
     /// Los ayudantes de IA que trabajan ahora.
     pub agents: notchi_core::agent::Agents,
     /// Sus sesiones, cada una con su figura y su nombre.
@@ -535,6 +542,8 @@ impl AppState {
             shelf_info: std::collections::HashMap::new(),
             moves: Default::default(),
             drop_zone: None,
+            drop_since: 0.0,
+            gulp_at: None,
             mascot: None,
             visits: Default::default(),
             sip: None,

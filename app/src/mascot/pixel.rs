@@ -10,12 +10,12 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
     let screen = accent(tint);
     let head = Rect::from_center(Point::new(c.x, cy), 42.0, 18.0);
     ui.c.stroke_rrect(head, 6.0, white, 1.6);
-    let light = match pose.extra {
+    let light = match pose.extra.filter(|_| pose.lamp.is_none()) {
         Some((Extra::Question, _)) => palette::ORANGE,
         Some((Extra::Heart, _)) => Color::hex(0xFF375F),
         Some((Extra::Sweat, _)) => palette::RED,
         Some((Extra::Bolt | Extra::Prompt, _)) => Color::hex(0x30D158),
-        _ => screen,
+        _ => pose.lamp.map_or(screen, Color::hex),
     };
     let tip = Point::new(c.x - pose.look * 1.2, head.y - 3.6);
     ui.c.line(Point::new(c.x, head.y), tip, white, 1.4);

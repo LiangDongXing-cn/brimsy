@@ -28,9 +28,12 @@ pub struct Antics {
     /// Se mece cuando empieza la música.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub music: bool,
-    /// Contesta a Bloq Mayús y al brillo.
+    /// Contesta a Bloq Mayús, al brillo y al volumen.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub keys: bool,
+    /// Se entera de que un programa empieza a usar la cámara o el micrófono.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub calls: bool,
 }
 
 impl Default for Antics {
@@ -51,6 +54,7 @@ impl From<MascotMood> for Antics {
             petted: normal,
             music: playful,
             keys: playful,
+            calls: playful,
         }
     }
 }
@@ -66,6 +70,7 @@ impl Antics {
             self.petted,
             self.music,
             self.keys,
+            self.calls,
         ];
         (all.iter().filter(|on| **on).count(), all.len())
     }
@@ -82,6 +87,7 @@ impl Antics {
             .or(new(self.lingers, old.lingers, Moment::Curious))
             .or(new(self.petted, old.petted, Moment::Petted))
             .or(new(self.music, old.music, Moment::Music))
+            .or(new(self.calls, old.calls, Moment::OnCamera))
     }
 
     /// El carácter que hace justo esto, si hay uno.
@@ -117,9 +123,9 @@ mod tests {
         for m in [MascotMood::Quiet, MascotMood::Normal, MascotMood::Playful] {
             assert_eq!(Antics::from(m).mood(), Some(m));
         }
-        assert_eq!(Antics::from(MascotMood::Quiet).count(), (0, 7));
-        assert_eq!(Antics::from(MascotMood::Normal).count(), (5, 7));
-        assert_eq!(Antics::from(MascotMood::Playful).count(), (7, 7));
+        assert_eq!(Antics::from(MascotMood::Quiet).count(), (0, 8));
+        assert_eq!(Antics::from(MascotMood::Normal).count(), (5, 8));
+        assert_eq!(Antics::from(MascotMood::Playful).count(), (8, 8));
     }
 
     #[test]

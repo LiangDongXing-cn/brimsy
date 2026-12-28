@@ -1,4 +1,5 @@
-//! Lo que se pone la mascota: unas gafas de sol o unos auriculares. Cada una
+//! Lo que se pone la mascota: unas gafas de sol, unos auriculares, un antifaz o
+//! un gorro de fiesta. Cada una
 //! tiene los ojos y la cabeza en su sitio, y de ahí salen sus medidas.
 
 use super::*;
@@ -65,7 +66,51 @@ pub fn draw(ui: &mut Ui, c: Point, pose: &Pose, kind: MascotKind, (wear, k): (We
             draw_band(ui, c, &f, lift, shown);
             draw_cups(ui, c, &f, shown);
         }
+        Wear::SleepMask => draw_mask(ui, Point::new(c.x, c.y + f.eye.1), mask_size(kind, &f), shown),
+        Wear::PartyHat => draw_hat(ui, Point::new(c.x + 2.0, c.y + f.top - hat_up(kind)), shown),
     }
+}
+
+/// El antifaz, lo que mide: tapa los dos ojos.
+fn mask_size(kind: MascotKind, f: &Frame) -> (f32, f32) {
+    match kind {
+        MascotKind::Bolitas | MascotKind::Michi | MascotKind::Pixel => (34.0, 11.5),
+        MascotKind::Kero => (33.0, 11.5),
+        _ => (2.0 * (f.eye.0 + f.lens.0) + 2.0, 8.5),
+    }
+}
+
+fn draw_mask(ui: &mut Ui, c: Point, (w, h): (f32, f32), shown: f32) {
+    let strap = Color::hex(0xBF5AF2).with_alpha(0.7 * shown);
+    let half = w / 2.0 + 3.0;
+    ui.c.line(Point::new(c.x - half, c.y), Point::new(c.x + half, c.y), strap, 1.8);
+    let r = Rect::from_center(c, w, h);
+    ui.c.fill_rrect(r, h / 2.3, Color::hex(0x6E38B8).with_alpha(shown));
+    ui.c.stroke_rrect(r, h / 2.3, Color::hex(0xC59AFF).with_alpha(shown), 1.0);
+    let moon = Rect::from_center(c, 0.63 * h, 0.63 * h);
+    ui.c.icon(Icon::MoonFill, moon, Color::hex(0xFFD60A).with_alpha(shown));
+}
+
+/// Lo que sube el gorro sobre la cabeza: entre las orejas de Michi y detrás de
+/// la antena de Pixel, más.
+fn hat_up(kind: MascotKind) -> f32 {
+    match kind {
+        MascotKind::Michi => 2.9,
+        MascotKind::Pixel => 2.4,
+        _ => 0.2,
+    }
+}
+
+/// El gorro, ladeado; `at` es el centro de su borde.
+fn draw_hat(ui: &mut Ui, at: Point, shown: f32) {
+    // Quien lo lleva salta a mayor tamaño: aquí es algo menor.
+    crate::props::placed(ui, at, 0.16, 0.87, |ui| {
+        let cone = [Seg::MoveTo(-7.0, 2.0), Seg::LineTo(0.0, -13.0), Seg::LineTo(7.0, 2.0), Seg::Close];
+        ui.c.path(&cone, Some(palette::BLUE.with_alpha(shown)), Some((Color::white(shown), 0.8)));
+        let band = Color::hex(0xFFD60A).with_alpha(shown);
+        ui.c.line(Point::new(-4.0, -3.0), Point::new(4.0, -3.0), band, 1.6);
+        ui.c.fill_circle(Point::new(0.0, -13.5), 2.5, palette::FOCUS.with_alpha(shown));
+    });
 }
 
 fn draw_shades(ui: &mut Ui, c: Point, f: &Frame, shown: f32, light: bool) {
