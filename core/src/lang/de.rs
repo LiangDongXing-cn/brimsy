@@ -1039,6 +1039,6 @@ pub static TABLE: &[Entry] = &[
     ("¿Se queda la fila?", "Keep this row?", "Diese Reihe behalten?"),
     ("Mantenga {} y me aparto. Suelte, aléjese y vuelva aquí.", "Hold {} and I step aside. Let go, move away and come back.", "{} halten: Ich weiche aus. Loslassen, weggehen, wiederkommen."),
     ("Ahora los ajustes: señale los puntos y pulse el engranaje.", "Now the settings: point at the dots and click the gear.", "Nun die Einstellungen: Auf die Punkte zeigen, Zahnrad anklicken."),
-    ("¡Eso es todo! Esta visita está en Configuración > Acerca de.", "That's it! This tour is in Settings > About.", "Das war’s! Den Rundgang finden Sie unter Einstellungen > Info."),
+    ("¡Eso es todo! Esta visita está en Configuración\u{a0}> Acerca de.", "That's it! This tour is in Settings\u{a0}> About.", "Das war’s! Den Rundgang finden Sie unter Einstellungen\u{a0}> Info."),
     ("Dejarla", "Keep", "Behalten"),
 ];

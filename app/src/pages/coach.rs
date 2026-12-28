@@ -188,8 +188,8 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<&str>) -> Option<L
         )),
         Task::Done => Line::new(
             t!(
-                "¡Eso es todo! Esta visita está en Configuración > Acerca de.",
-                "That's it! This tour is in Settings > About."
+                "¡Eso es todo! Esta visita está en Configuración\u{a0}> Acerca de.",
+                "That's it! This tour is in Settings\u{a0}> About."
             ),
             Button::Done,
         ),

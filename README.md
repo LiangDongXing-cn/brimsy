@@ -170,7 +170,7 @@ Prefer no installer? Unzip the `.zip` where you want to keep it and open `brimsy
 Get-FileHash .\brimsy-* -Algorithm SHA256
 ```
 
-**The first time**, your mascot offers a short tour in the notch. You can take it again from Settings → About.
+**The first time**, your mascot offers a two-minute tour in which you try everything yourself, in the notch and in Settings. You can take it again from Settings → About.
 
 **Updating** is one click: **Update** in Settings → About, when there is a new version. What changed is in the [changelog](CHANGELOG.md).
 

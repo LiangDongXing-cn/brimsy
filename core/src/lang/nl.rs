@@ -1033,10 +1033,10 @@ pub static TABLE: &[Entry] = &[
     ("Deslice hacia arriba para volver.", "Swipe up to go back.", "Veeg omhoog om terug te gaan."),
     ("Pulse la flecha de abajo para volver.", "Click the arrow below to go back.", "Klik op de pijl onderaan om terug te gaan."),
     ("Pulse su icono otra vez para volver.", "Click its icon again to go back.", "Klik nog eens op het pictogram om terug te gaan."),
-    ("¿Se queda la fila? La tecla de Windows abrirá su Inicio.", "Keep this row? The Windows key will open its Start.", "Deze rij houden? De Windows-toets opent dan haar Start."),
+    ("¿Se queda la fila? La tecla de Windows abrirá su Inicio.", "Keep this row? The Windows key will open its Start.", "Deze rij houden? De Windows-toets opent dan Start hier."),
     ("¿Se queda la fila?", "Keep this row?", "Deze rij houden?"),
     ("Mantenga {} y me aparto. Suelte, aléjese y vuelva aquí.", "Hold {} and I step aside. Let go, move away and come back.", "Houd {} ingedrukt: ik ga opzij. Laat los, ga weg en kom terug."),
     ("Ahora los ajustes: señale los puntos y pulse el engranaje.", "Now the settings: point at the dots and click the gear.", "Nu de instellingen: wijs de stipjes aan en klik op het tandwiel."),
-    ("¡Eso es todo! Esta visita está en Configuración > Acerca de.", "That's it! This tour is in Settings > About.", "Dat was het! Je vindt dit terug in Instellingen > Over."),
+    ("¡Eso es todo! Esta visita está en Configuración\u{a0}> Acerca de.", "That's it! This tour is in Settings\u{a0}> About.", "Dat was het! Je vindt dit terug in Instellingen\u{a0}> Over."),
     ("Dejarla", "Keep", "Houden"),
 ];

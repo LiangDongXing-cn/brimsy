@@ -170,7 +170,7 @@ Todo se aplica al momento, **Ctrl+F** busca en los ajustes, una flechita explica
 Get-FileHash .\brimsy-* -Algorithm SHA256
 ```
 
-**La primera vez**, su mascota le ofrece una visita breve en el notch. Puede repetirla desde Configuración → Acerca de.
+**La primera vez**, su mascota le ofrece una visita de dos minutos en la que lo prueba todo usted mismo, en el notch y en Configuración. Puede repetirla desde Configuración → Acerca de.
 
 **Actualizar** es un clic: **Actualizar** en Configuración → Acerca de, cuando haya una versión nueva. Lo que cambia está en el [registro de cambios](CHANGELOG.md) (en inglés).
 
