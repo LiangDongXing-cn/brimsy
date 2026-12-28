@@ -115,6 +115,10 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if v.get("move").is_some() {
         return Some(AppEvent::SimMove);
     }
+    // {"appointment":{"day":"2026-12-28","time":900,"title":"Dentist","place":"Main street 4"}}
+    if let Some(a) = v.get("appointment") {
+        return serde_json::from_value(a.clone()).ok().map(AppEvent::SimAppointment);
+    }
     if let Some(on) = v.get("caps") {
         return on.as_bool().map(AppEvent::CapsLock);
     }
@@ -283,6 +287,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::Microphone { .. } => "mic",
         AppEvent::Resumed => "resume",
         AppEvent::SimMove => "move",
+        AppEvent::SimAppointment(_) => "appointment",
         AppEvent::CapsLock(_) => "caps",
         AppEvent::SimWater => "water",
         AppEvent::SimDownload { .. } => "download",
@@ -347,6 +352,10 @@ mod tests {
         }
         assert!(matches!(parse(r#"{"brightness":70}"#), Some(AppEvent::Brightness(70))));
         assert!(matches!(parse(r#"{"resume":true}"#), Some(AppEvent::Resumed)));
+        match parse(r#"{"appointment":{"day":"2026-12-28","time":900,"title":"Dentist"}}"#) {
+            Some(AppEvent::SimAppointment(a)) => assert_eq!((a.time, a.title.as_str(), a.place.as_str()), (Some(900), "Dentist", "")),
+            other => panic!("{other:?}"),
+        }
         assert!(matches!(parse(r#"{"ask_autostart":true}"#), Some(AppEvent::SimAskAutostart)));
         assert!(parse(r#"{"nada":1}"#).is_none());
         assert!(parse("no es json").is_none());

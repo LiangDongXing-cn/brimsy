@@ -182,6 +182,8 @@ pub enum Command {
     },
     /// Abre el planificador en este día.
     PlanDay(notchi_core::datetime::Date),
+    /// Abre el panel del calendario en este día.
+    OpenCalendar(notchi_core::datetime::Date),
     Todo(TodoCmd),
     Shelf(ShelfCmd),
     /// Abre el planificador, con esta tarea en el editor si se da.

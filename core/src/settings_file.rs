@@ -69,6 +69,7 @@ const TRAVELS: &[&str] = &[
     "time_format",
     "aside",
     "date_format",
+    "appointment_notice",
     "todo",
     "moves",
     "style",

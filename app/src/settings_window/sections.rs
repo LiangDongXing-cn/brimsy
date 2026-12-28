@@ -12,6 +12,7 @@ use notchi_core::t;
 
 mod about;
 mod agents;
+pub(super) mod calendar;
 mod general;
 mod news;
 pub mod reset;
@@ -295,6 +296,7 @@ pub fn draw(
         Section::Pomodoro => pomodoro(ui, ctl, &mut p, &mut s),
         Section::Water => water(ui, ctl, &mut p, &mut s),
         Section::Todo => todo(ui, ctl, &mut p, &mut s),
+        Section::Calendar => calendar::calendar(ui, ctl, &mut p, &mut s),
         Section::About => about::about(ui, ctl, &mut p, &mut s),
     }
     let content_h = p.y + scroll - CARD_GAP + PAD;

@@ -29,6 +29,7 @@ const GROUPS: [&[Section]; 6] = [
         Section::Pomodoro,
         Section::Water,
         Section::Todo,
+        Section::Calendar,
         Section::Devices,
     ],
     &[Section::Notices],

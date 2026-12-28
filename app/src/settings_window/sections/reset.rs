@@ -81,6 +81,8 @@ fn keys(s: Section) -> &'static [&'static str] {
         Section::Pomodoro => &["pomodoro"],
         Section::Water => &["water"],
         Section::Todo => &["todo"],
+        // Los calendarios no están en los ajustes: se quitan uno a uno.
+        Section::Calendar => &["appointment_notice"],
         Section::About | Section::News => &[],
     }
 }

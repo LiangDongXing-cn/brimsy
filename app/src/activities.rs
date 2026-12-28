@@ -193,6 +193,12 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             };
             (title.clone(), sub)
         }
+        PeekKind::Appointment(a) => {
+            let title = if a.title.is_empty() { t!("Ocupado", "Busy") } else { &a.title };
+            let parts = [a.time.map(fmt_time).unwrap_or_default(), a.place.clone()];
+            let sub: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+            (title.to_string(), sub.join(" · "))
+        }
         PeekKind::Update(v) => (notchi_core::tf!("Ha salido Brimsy {}", "Brimsy {} is out", v), update_text()),
         PeekKind::Snip | PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => {
             (String::new(), String::new())
@@ -313,6 +319,10 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
             title_w = 238.0;
             ui.c.icon(Icon::Sparkle, Rect::from_center(icon_c, 22.0, 22.0), palette::BLUE);
         }
+        PeekKind::Appointment(_) => {
+            title_w = 238.0;
+            ui.c.icon(Icon::Calendar, Rect::from_center(icon_c, 22.0, 22.0), crate::pages::panels::AGENDA);
+        }
         PeekKind::Update(_) => {
             title_w = 238.0;
             ui.c.icon(Icon::Info, Rect::from_center(icon_c, 22.0, 22.0), palette::BLUE);
@@ -345,7 +355,8 @@ pub fn whole_click(ui: &mut Ui, body: Rect) -> bool {
     resp.clicked
 }
 
-/// Los avisos que se pulsan enteros: el de un programa y el de la versión nueva.
+/// Los avisos que se pulsan enteros: el de un programa, el de una cita y el de
+/// la versión nueva.
 pub fn draw_click_peek(ui: &mut Ui, st: &mut AppState, body: Rect, kind: &PeekKind) {
     let clicked = whole_click(ui, body);
     if let PeekKind::Note(n) = kind {
@@ -362,6 +373,10 @@ pub fn draw_click_peek(ui: &mut Ui, st: &mut AppState, body: Rect, kind: &PeekKi
                 id: n.id,
                 app: n.app_id.clone(),
             });
+        }
+    } else if let PeekKind::Appointment(a) = kind {
+        if clicked {
+            st.cmd(Command::OpenCalendar(a.day));
         }
     } else if clicked {
         // Sin poder instalarla aquí, se abre Ajustes.
@@ -969,6 +984,24 @@ mod tests {
         assert_eq!((p.percent, p.limited), (Some(80), false), "el límite es del PC");
         assert!(of(buds(None)).is_none());
         assert!(of(PeekKind::Updated).is_none());
+    }
+
+    #[test]
+    fn an_appointment_says_when_and_where() {
+        let text = |time, title: &str, place: &str| {
+            system_peek_text(&PeekKind::Appointment(notchi_core::ical::Occurrence {
+                day: notchi_core::datetime::Date::from_days(20_000),
+                time,
+                title: title.into(),
+                place: place.into(),
+            }))
+        };
+        assert_eq!(
+            text(Some(900), "Dentist", "Main street 4"),
+            ("Dentist".into(), "15:00 · Main street 4".into())
+        );
+        assert_eq!(text(Some(545), "Call", "").1, "09:05");
+        assert_eq!(text(Some(545), "", "").0, "Ocupado", "uno privado no trae nombre");
     }
 
     #[test]
