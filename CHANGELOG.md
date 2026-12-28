@@ -11,6 +11,9 @@ What changed for the people who use Brimsy. The newest version is on top.
 - In the closed notch it winks at the camera and listens to the microphone when a program starts using them, yawns when your PC wakes up after more than half an hour, celebrates the last task of the day, and gets sleepy with a small moon late at night.
 - Switch these on or off per kind in *Settings → Mascot → Character*, with a new row for the camera and microphone.
 
+### Better
+- *What's new* in Settings shows the main things as four coloured tiles, and the rest as short lines under *New*, *Changed* and *Fixed*. A click takes you to the setting itself and marks it. It now speaks your language too; every detail stays in this list on GitHub.
+
 ## 0.10.0
 
 ### New

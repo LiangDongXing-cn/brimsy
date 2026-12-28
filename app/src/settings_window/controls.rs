@@ -124,6 +124,13 @@ pub enum Own {
     Solid(notchi_core::style_presets::SolidPrefs),
 }
 
+/// Una fila, por su sección y su título; sin título, la sección entera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub section: super::Section,
+    pub row: Option<&'static str>,
+}
+
 #[derive(Default)]
 pub struct Ctl {
     /// Las filas que se dibujan ahora no hacen nada (`enable`).
@@ -167,6 +174,10 @@ pub struct Ctl {
     pub preview: Option<notchi_core::settings::Settings>,
     /// La sección a la que lleva el botón que se acaba de pulsar.
     pub go: Option<super::Section>,
+    /// Lo mismo, a una de sus filas.
+    pub find: Option<Target>,
+    /// La lista elegida en Novedades.
+    pub news: usize,
     /// La melodía del sonido elegido que se oyó la última.
     pub tune: usize,
     /// La casilla que escucha, si hay.

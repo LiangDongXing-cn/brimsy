@@ -1143,6 +1143,18 @@ impl SettingsWindow {
                     self.sidebar.reveal(to, now);
                     go = Some((to, 0.0));
                 }
+                // Desde Novedades, a la fila misma, que se queda marcada.
+                if let Some(to) = self.ctl.find.take() {
+                    self.sidebar.reveal(to.section, now);
+                    go = Some((to.section, 0.0));
+                    if let Some(row) = self.search.locate(&mut ui, c, &page, to) {
+                        go = Some((row.section, row.scroll));
+                        self.ctl.fold_all();
+                        if let Some(fold) = row.fold {
+                            self.ctl.unfold(fold);
+                        }
+                    }
+                }
                 // Un deslizador del cristal que se arrastra: la app lo enseña ya (D133).
                 self.preview = self.ctl.preview.take();
                 // Si el foco del teclado cayó fuera de la vista, el panel baja o sube hasta él.

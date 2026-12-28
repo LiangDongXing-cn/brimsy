@@ -14,7 +14,7 @@ mod about;
 mod agents;
 pub(super) mod calendar;
 mod general;
-mod news;
+pub(super) mod news;
 pub mod reset;
 pub mod shortcuts;
 mod style_controls;
@@ -283,7 +283,7 @@ pub fn draw(
         Section::Appearance => appearance(ui, ctl, &mut p, &mut s),
         Section::Shape => shape(ui, ctl, &mut p, &mut s),
         Section::Taskbar => taskbar::taskbar(ui, ctl, &mut p, &mut s),
-        Section::News => news::news(ui, ctl, &mut p),
+        Section::News => news::news(ui, ctl, &mut p, &s),
         Section::Clock => clock(ui, ctl, &mut p, &mut s),
         Section::Hiding => hiding(ui, ctl, &mut p, &mut s),
         Section::Pages => pages(ui, ctl, &mut p, &mut s),

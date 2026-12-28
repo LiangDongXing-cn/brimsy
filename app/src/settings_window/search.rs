@@ -4,7 +4,7 @@
 //! No hay una lista aparte de los ajustes: al buscar, cada sección se dibuja
 //! una vez sin que se vea y sus filas se apuntan (`note`).
 
-use super::controls::Ctl;
+use super::controls::{Ctl, Target};
 use super::{sections, Section, SIDEBAR_W};
 use crate::gfx::TextStyle;
 use crate::ui::{wid, wid_n, CursorKind, FieldEdit, FieldLook, Input, Ui, WidgetId};
@@ -267,22 +267,18 @@ impl Search {
         if !self.active() {
             return;
         }
-        let area = Rect::new(SIDEBAR_W, 0.0, page.size.0 - SIDEBAR_W, page.size.1);
         let mut found = Vec::new();
-        ui.c.clip(Rect::new(0.0, 0.0, 0.0, 0.0));
         for section in Section::ALL {
-            let (mut input, mut hits) = (Input::default(), Vec::new());
-            let mut apart = Ui::new(ui.c, &mut input, &mut hits, ui.now);
-            let mut ctl = Ctl::default();
-            ctl.begin(c, ui.now, page.size);
-            NOTED.set(Some(Vec::new()));
-            let (_, content_h) = sections::draw(&mut apart, &mut ctl, area, 0.0, section, page.settings, page.displays, page.devices);
-            let noted = NOTED.take().unwrap_or_default();
+            let (mut noted, content_h) = rows_of(ui, c, page, section);
+            // Lo que cuenta Novedades está en su sección de verdad.
+            if section == Section::News {
+                noted.clear();
+            }
             // La sección misma, y sus filas.
             let whole = Noted {
                 title: section.title().to_string(),
                 detail: String::new(),
-                rect: Rect::new(area.x, 0.0, 0.0, 0.0),
+                rect: Rect::new(SIDEBAR_W, 0.0, 0.0, 0.0),
                 fold: None,
             };
             let from = found.len();
@@ -306,11 +302,24 @@ impl Search {
                 ));
             }
         }
-        ui.c.unclip();
         // Estable: a igual rango, el orden de las secciones.
         found.sort_by_key(|(rank, _)| *rank);
         self.found = found.into_iter().map(|(_, f)| f).collect();
         self.cursor = self.cursor.min(self.found.len().saturating_sub(1));
+    }
+
+    /// Dónde está una fila que se conoce por su título, y la deja marcada.
+    /// `None` si ahora no está: un ayudante sin conectar esconde las suyas.
+    pub fn locate(&mut self, ui: &mut Ui, c: &'static SettingsColors, page: &Page, to: Target) -> Option<Jump> {
+        let title = to.row?;
+        let (noted, content_h) = rows_of(ui, c, page, to.section);
+        let n = noted.into_iter().find(|n| n.title == title)?;
+        self.lit = Some((to.section, n.rect, ui.now));
+        Some(Jump {
+            section: to.section,
+            scroll: clamp_scroll(n.rect.y - page.view * 0.3, content_h, page.view),
+            fold: n.fold,
+        })
     }
 
     /// La marca de la fila encontrada; `scroll` dice cuánto se ha desplazado
@@ -327,6 +336,21 @@ impl Search {
         ui.c.stroke_rrect(r, 8.0, c.selected.with_alpha(left), 2.0);
         ui.request_anim();
     }
+}
+
+/// Las filas de una sección con todo plegado, y su alto: la dibuja donde no se
+/// ve.
+fn rows_of(ui: &mut Ui, c: &'static SettingsColors, page: &Page, section: Section) -> (Vec<Noted>, f32) {
+    let area = Rect::new(SIDEBAR_W, 0.0, page.size.0 - SIDEBAR_W, page.size.1);
+    let (mut input, mut hits) = (Input::default(), Vec::new());
+    ui.c.clip(Rect::new(0.0, 0.0, 0.0, 0.0));
+    let mut apart = Ui::new(ui.c, &mut input, &mut hits, ui.now);
+    let mut ctl = Ctl::default();
+    ctl.begin(c, ui.now, page.size);
+    NOTED.set(Some(Vec::new()));
+    let (_, content_h) = sections::draw(&mut apart, &mut ctl, area, 0.0, section, page.settings, page.displays, page.devices);
+    ui.c.unclip();
+    (NOTED.take().unwrap_or_default(), content_h)
 }
 
 #[cfg(test)]
@@ -353,6 +377,37 @@ mod tests {
     use crate::gfx::Gfx;
     use notchi_core::i18n::{scoped, Lang};
     use windows::Win32::Foundation::{HWND, RECT};
+
+    /// Lo que cuenta Novedades lleva a una fila que existe, se hable lo que se
+    /// hable.
+    #[test]
+    fn every_link_of_the_news_finds_its_row() {
+        let mut gfx = Gfx::software(96.0, HWND::default()).unwrap();
+        gfx.set_surface(200, 200).unwrap();
+        let mut canvas = gfx.begin(RECT::default()).unwrap();
+        let mut settings = Settings::default();
+        *settings.agent_links.at(notchi_core::agent_hooks::Helper::Claude) = true;
+        let page = Page {
+            size: (super::super::SIZE.0 - 16.0, super::super::SIZE.1),
+            view: 600.0,
+            settings: &settings,
+            displays: &[],
+            devices: &[],
+        };
+        let mut lost = Vec::new();
+        for l in Lang::ALL {
+            let _l = scoped(l);
+            for to in sections::news::targets().into_iter().filter(|t| t.row.is_some()) {
+                let (mut input, mut hits) = (Input::default(), Vec::new());
+                let mut ui = Ui::new(&mut canvas, &mut input, &mut hits, 1.0);
+                let c = &notchi_core::settings_theme::DARK;
+                if Search::default().locate(&mut ui, c, &page, to).is_none() {
+                    lost.push((l, to));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{lost:#?}");
+    }
 
     /// Una frase cortada no explica nada. A lo ancho que se abre la ventana.
     #[test]

@@ -11,7 +11,6 @@ pub mod alerts;
 pub mod antics;
 pub mod appointments;
 pub mod calc;
-pub mod changelog;
 pub mod chime;
 pub mod clip_search;
 pub mod cliphist;
