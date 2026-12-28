@@ -255,20 +255,31 @@ fn change(f: impl FnOnce(&mut Vec<Entry>) + Send + 'static) {
             let Some(mut list) = read_list() else {
                 return ask(Order::Changed);
             };
-            let before: Vec<u64> = list.iter().map(Entry::id).collect();
             f(&mut list);
             if let Err(e) = save_list(&list) {
                 crate::pwarn!("calendars: the list was not saved ({e})");
             }
-            for id in before.into_iter().filter(|id| list.iter().all(|e| e.id() != *id)) {
-                let _ = std::fs::remove_file(copy_path(id));
-            }
+            sweep(&list);
             crate::pinfo!("calendars: {} added by the user", list.len());
         }
         ask(Order::Changed);
     };
     if let Err(e) = std::thread::Builder::new().name("calendar-list".into()).spawn(work) {
         crate::pwarn!("calendars: no thread ({e})");
+    }
+}
+
+/// Borra lo que no es de ningún calendario de la lista: la copia del que se
+/// quitó, la que antes no se dejó borrar y la que quedó a medias.
+fn sweep(list: &[Entry]) {
+    let ours: Vec<PathBuf> = list.iter().map(|e| copy_path(e.id())).chain([list_path()]).collect();
+    let Ok(all) = std::fs::read_dir(folder()) else { return };
+    let mut left = 0;
+    for f in all.flatten().map(|f| f.path()).filter(|p| !ours.contains(p)) {
+        left += std::fs::remove_file(f).is_err() as usize;
+    }
+    if left > 0 {
+        crate::pwarn!("calendars: {left} old copies could not be removed");
     }
 }
 
@@ -672,7 +683,9 @@ mod tests {
         w.publish();
         assert!(state(State::Failed { copy: true })());
         assert_eq!(events().len(), 1);
-        // Quitado, no queda ni la dirección ni la copia, ni el hilo.
+        // Quitado, no queda ni la dirección ni la copia, ni el hilo; tampoco
+        // una copia suelta de antes.
+        std::fs::write(folder().join("0000000000000001.part"), "old").unwrap();
         remove(id_of(address));
         assert!(rows().is_empty());
         assert!(soon(|| std::fs::read_dir(folder()).unwrap().next().is_none()));
