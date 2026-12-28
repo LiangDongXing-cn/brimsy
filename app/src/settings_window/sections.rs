@@ -358,7 +358,9 @@ fn stepper_row(
 fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
     let c = ctl.c();
     let list: Vec<(String, String, bool)> = displays.iter().map(|d| (d.id.clone(), d.name.clone(), d.primary)).collect();
-    let chosen = choose_monitor(&s.monitor, &list).map(|d| d.0.clone());
+    // Siguiendo al usuario no hay una elegida.
+    let following = notchi_core::follow::follows(s).is_some();
+    let chosen = choose_monitor(&s.monitor, &list).filter(|_| !following).map(|d| d.0.clone());
     let area = p.free_card(ui, ctl, MONITORS_H);
     let rects: Vec<(i32, i32, i32, i32)> = displays
         .iter()
@@ -400,32 +402,54 @@ fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays
         ),
     );
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-    let mut main = s.monitor == MonitorChoice::Primary;
-    switch_row(
-        ui,
-        ctl,
-        rows[0],
-        "set.monitor.main",
-        None,
-        t!("Seguir a la pantalla principal", "Follow the main display"),
-        Some(t!(
+    let at = match s.monitor {
+        MonitorChoice::Named(_) | MonitorChoice::Device { .. } => 0,
+        MonitorChoice::Primary => 1,
+        MonitorChoice::Mouse => 2,
+        MonitorChoice::Work => 3,
+    };
+    let sub = match at {
+        0 => t!("Se queda en la que pulsó arriba", "It stays on the one you clicked above"),
+        1 => t!(
             "Si cambia la principal, el notch se va con ella",
             "If the main display changes, the notch moves with it"
-        )),
-        &mut main,
+        ),
+        _ if !following => t!(
+            "En la principal mientras use la barra completa",
+            "On the main display while you use the full-width bar"
+        ),
+        2 => t!("Sigue al puntero a otra pantalla", "Follows the pointer to another display"),
+        _ => t!("Sigue a la ventana que usa", "Follows the window you use"),
+    };
+    let slot = row(
+        ui,
+        rows[0],
+        None,
+        t!("El notch está en", "The notch is on"),
+        Some(sub),
+        SEGMENTED_W,
+        c,
     );
-    if main != (s.monitor == MonitorChoice::Primary) {
-        s.monitor = if main {
-            MonitorChoice::Primary
-        } else {
-            displays
-                .iter()
-                .find(|d| Some(d.id.as_str()) == chosen.as_deref())
-                .map_or(MonitorChoice::Primary, |d| MonitorChoice::Device {
-                    id: d.id.clone(),
-                    name: d.name.clone(),
-                })
-        };
+    let names = [
+        t!("Siempre la misma", "Always the same"),
+        t!("La principal", "The main display"),
+        t!("Donde está el ratón", "Where the mouse is"),
+        t!("Donde trabaja", "Where you work"),
+    ];
+    match dropdown(ui, ctl, wid("set.monitor.follow"), slot, &names, at) {
+        // La que está marcada, o la principal: en el mapa se elige otra.
+        Some(0) => {
+            if let Some(d) = choose_monitor(&s.monitor, &list) {
+                s.monitor = MonitorChoice::Device {
+                    id: d.0.clone(),
+                    name: d.1.clone(),
+                };
+            }
+        }
+        Some(1) => s.monitor = MonitorChoice::Primary,
+        Some(2) => s.monitor = MonitorChoice::Mouse,
+        Some(_) => s.monitor = MonitorChoice::Work,
+        None => {}
     }
 }
 

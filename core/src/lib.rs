@@ -21,6 +21,7 @@ pub mod devices;
 pub mod downloads;
 pub mod equalizer;
 pub mod fade;
+pub mod follow;
 pub mod frametime;
 pub mod geom;
 pub mod glass;

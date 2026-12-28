@@ -218,6 +218,15 @@ pub enum AppEvent {
     Fullscreen(bool),
     /// Otra ventana pasó a primer plano en un monitor sin pantalla completa.
     Foreground,
+    /// Con el notch siguiendo a la ventana activa: puede estar en otra pantalla.
+    WorkMoved,
+    /// Solo pruebas: la pantalla principal partida en dos, con estos ppp a la
+    /// derecha (0, entera), y en cuál está el usuario (1 o 2; sin decir, donde
+    /// esté de verdad).
+    SimScreens {
+        dpi: u32,
+        on: Option<usize>,
+    },
     /// El PC volvió de suspensión.
     Resumed,
     /// Cuántos segundos faltan para preguntar por una versión nueva.

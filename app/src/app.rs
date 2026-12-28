@@ -2,6 +2,8 @@
 //! servicios; enruta mensajes de ventana, eventos de servicio y comandos de
 //! las páginas.
 
+mod follow;
+
 use crate::activities;
 use crate::clock;
 use crate::commands::{ClipCmd, ClockCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, SnipCmd, TodoCmd};
@@ -39,7 +41,7 @@ use notchi_core::microphone::{Dot, State};
 use notchi_core::pageslide::{is_forward, PageSlide};
 use notchi_core::pull::Pull;
 use notchi_core::seats::Guise;
-use notchi_core::settings::{needs, next_monitor, RightClick, Settings};
+use notchi_core::settings::{needs, next_monitor, MonitorChoice, RightClick, Settings};
 use notchi_core::shelf::PathInfo;
 use notchi_core::shortcuts::Action;
 use notchi_core::stopclock::{earliest, Choice, Seen};
@@ -467,6 +469,8 @@ pub struct App {
     ime_caret: Option<Rect>,
     prev_foreground: HWND,
     monitor: MonitorInfo,
+    /// Lo que hace falta para seguir al usuario a otra pantalla.
+    follow: follow::Following,
     clock: FrameClock,
     /// El último frame tuvo movimiento real (contorno, animación, comandos).
     last_motion: bool,
@@ -695,7 +699,7 @@ impl App {
         settings_writable: bool,
         store_writable: bool,
     ) -> Result<Self> {
-        let monitor = window::pick_monitor(&settings.monitor);
+        let (monitor, here) = follow::home(&settings, "", None);
         // El tamaño del notch de los ajustes multiplica la escala del monitor.
         let gfx = Gfx::new(monitor.dpi as f32 * settings.scale, hwnd)?;
         let rest_after = settings.mascot_after_s as f64;
@@ -732,6 +736,7 @@ impl App {
             ime_caret: None,
             prev_foreground: HWND::default(),
             monitor,
+            follow: follow::Following::on(here),
             clock,
             last_motion: false,
             gpu_idle_armed: false,
@@ -845,6 +850,7 @@ impl App {
 
     fn start(&mut self) {
         self.layout_surface();
+        self.sync_follow();
         self.refresh_skin();
         // Suelto y sin Rusty Files no hay carpeta que vigilar; si llega después,
         // se mira cada vez que se abre el notch.
@@ -984,7 +990,15 @@ impl App {
             RightClick::Minimal => self.set_minimal(!self.st.settings.minimal, "click"),
             RightClick::NextMonitor => {
                 let list: Vec<(String, String, bool)> = window::displays().into_iter().map(|d| (d.id, d.name, d.primary)).collect();
-                match next_monitor(&self.st.settings.monitor, &list) {
+                // Siguiendo al usuario, desde donde esté; y allí se queda.
+                let now = match notchi_core::follow::follows(&self.st.settings) {
+                    Some(_) => MonitorChoice::Device {
+                        id: self.follow.here.clone(),
+                        name: String::new(),
+                    },
+                    None => self.st.settings.monitor.clone(),
+                };
+                match next_monitor(&now, &list) {
                     Some(m) => {
                         pinfo!("click: next monitor");
                         let mut s = self.st.settings.clone();
@@ -1027,6 +1041,7 @@ impl App {
     fn shutdown(&mut self) -> i32 {
         self.leave_windows_alone();
         dragdrop::revoke(self.hwnd);
+        self.follow.watch = None;
         // Devuelve el sitio que reservaba.
         self.bar = None;
         self.glass.stop(self.hwnd, &mut self.gfx);
@@ -1645,6 +1660,10 @@ impl App {
             self.try_add_tray();
             return Some(LRESULT(0));
         }
+        if self.follow.watch.as_ref().is_some_and(|w| w.is_monitor_change(msg, wp)) {
+            self.follow_soon();
+            return Some(LRESULT(0));
+        }
         match msg {
             WM_APP_TRAY => {
                 let ev = (lp.0 & 0xffff) as u32;
@@ -1773,14 +1792,18 @@ impl App {
                 if news.is_none() && self.fullscreen {
                     self.look_again_soon();
                 }
+                // Pudo quedar libre la pantalla a la que no se podía ir.
+                self.follow_soon();
                 Some(LRESULT(0))
             }
             WM_INPUT => {
-                // Raw Input solo está apuntado en reposo: el primer ratón o
-                // tecla despierta a la mascota. Los datos no se leen (D101).
-                if self.st.mascot.is_some() {
+                // Raw Input solo está apuntado en reposo, o para seguir al
+                // ratón: el primer ratón o tecla despierta a la mascota. Los
+                // datos no se leen (D101).
+                if self.follow.resting && self.st.mascot.is_some() {
                     self.leave_rest(RestExit::Input);
                 }
+                self.follow_mouse();
                 None
             }
             WM_QUERYENDSESSION => Some(LRESULT(1)),
@@ -1999,6 +2022,18 @@ impl App {
                     self.arm_mascot();
                 }
             }
+            follow::TIMER_FOLLOW => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, follow::TIMER_FOLLOW);
+                }
+                self.follow_step();
+            }
+            follow::TIMER_FOLLOW_NAP => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, follow::TIMER_FOLLOW_NAP);
+                }
+                self.follow_nap_over();
+            }
             TIMER_VISIT => self.arm_visit(),
             TIMER_AGENT => {
                 unsafe {
@@ -2062,8 +2097,11 @@ impl App {
             _ => {}
         }
         // Guardar no cambia nada que se vea: sin frame (O32). Mirar el puntero
-        // tampoco: si se aparta o vuelve, lo pide `set_aside`.
-        if !matches!(id, TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES | TIMER_ASIDE) {
+        // tampoco: si se aparta, vuelve o se muda, lo pide quien lo hace.
+        if !matches!(
+            id,
+            TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES | TIMER_ASIDE | follow::TIMER_FOLLOW | follow::TIMER_FOLLOW_NAP
+        ) {
             self.request_frame();
         }
     }
@@ -2319,6 +2357,12 @@ impl App {
                         SetTimer(self.hwnd, TIMER_GLASS_AGAIN, GLASS_AGAIN_MS, None);
                     }
                 }
+            }
+            AppEvent::WorkMoved => self.follow_soon(),
+            AppEvent::SimScreens { dpi, on } => {
+                window::split_primary(dpi);
+                self.follow.pretend = on.and_then(|n| window::displays().get(n - 1).map(|d| d.screen()));
+                self.refresh_monitor();
             }
             AppEvent::Backdrop => {
                 // Una copia nueva de la pantalla (o la copia se paró): el
@@ -3155,15 +3199,10 @@ impl App {
     // ------------------------------------------------------------ monitor y ratón
 
     fn refresh_monitor(&mut self) {
-        let m = window::pick_monitor(&self.st.settings.monitor);
-        if m != self.monitor {
-            pinfo!("monitor: {:?} dpi {}", m.rect, m.dpi);
-            self.monitor = m;
-            self.set_dpi(m.dpi);
-            self.layout_surface();
-        }
-        // La frecuencia también puede haber cambiado (60 <-> 144 Hz).
-        self.clock.set_monitor(m.handle);
+        let (m, here) = follow::home(&self.st.settings, &self.follow.here, self.follow.pretend);
+        self.follow.here = here;
+        self.put_on(m);
+        self.sync_follow();
         self.request_frame();
     }
 
@@ -3251,7 +3290,7 @@ impl App {
         if self.aside.away() {
             return Geom::new(ASIDE_GEOM.0, ASIDE_GEOM.1, ASIDE_GEOM.2);
         }
-        geom_for_mode(m, &self.st, self.hovering && !self.expanded)
+        self.glide_geom(geom_for_mode(m, &self.st, self.hovering && !self.expanded))
     }
 
     // ------------------------------------------------------------ frame
@@ -3279,7 +3318,8 @@ impl App {
         let taller = self.taller_page();
         self.big_surface |= taller;
         // La ventana crece o encoge justo antes de un frame entero, nunca
-        // entre dos (D62).
+        // entre dos (D62), y así cambia de pantalla.
+        self.glide_step();
         self.layout_surface();
         // El frame se marca con el vblank tras el que se mostrará, así cada
         // paso de animación es un número entero de periodos de refresco.
@@ -3389,7 +3429,7 @@ impl App {
                 let tgt = self.island.target();
                 Rect::new(body.center().x - tgt.w / 2.0, body.y, tgt.w, tgt.h)
             }
-            _ => body,
+            _ => self.closed_lay(&mode, body),
         };
         let wheel_in = self.input.wheel;
         let mut wheel_left = 0.0;
@@ -3701,8 +3741,14 @@ impl App {
         // frecuencia completa; el ambiental (ecualizador) cada n refrescos.
         // Movimiento de verdad: ni el redibujado por cambiar de renderer ni
         // los frames ambientales (`ui_live`, el ecualizador) cuentan.
-        let motion =
-            !self.island.settled() || anim || repaint || had_cmds || self.outgoing.is_some() || self.slide.is_some() || glass_fading;
+        let motion = !self.island.settled()
+            || anim
+            || repaint
+            || had_cmds
+            || self.outgoing.is_some()
+            || self.slide.is_some()
+            || glass_fading
+            || self.gliding();
         let moving = motion || renderer_changed;
         // Ambiental: la barra de progreso abierta a ~30 fps, el ecualizador
         // cerrado a ~8 fps (D39).
@@ -3746,6 +3792,7 @@ impl App {
             self.st.panels.forget_texts();
             self.request_frame();
         }
+        self.follow_after_frame();
     }
 
     /// Renderer GPU: mantener la máscara de clics invisible sobre el notch.
@@ -4641,6 +4688,7 @@ impl App {
             self.hovering = false;
             self.input.mouse = None;
             // Sin animar escondido: al volver ya está cerrado.
+            self.follow.stop_glide();
             let g = self.geom_for(&Mode::Closed);
             self.island.snap(g);
             self.mode = Mode::Closed;
@@ -4656,12 +4704,15 @@ impl App {
             self.fullscreen_rechecks = 0;
             self.arm_fullscreen_recheck();
         } else {
-            unsafe {
-                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            // Recién mudado aún está en la otra: lo enseña el frame que lo lleva.
+            if !self.follow.unseen {
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                }
+                self.gfx.set_shown(true);
+                self.shown = true;
+                self.raise();
             }
-            self.gfx.set_shown(true);
-            self.shown = true;
-            self.raise();
             pinfo!("fullscreen: notch shown");
             self.release_pomodoro();
             self.show_next_alert();
@@ -5292,7 +5343,8 @@ impl App {
             // frame siguiente (D113).
             self.glass.stop(self.hwnd, &mut self.gfx);
         }
-        if e.monitor_changed {
+        // La barra a lo ancho también decide si se sigue al usuario.
+        if e.monitor_changed || notchi_core::follow::follows(&old) != notchi_core::follow::follows(&new) {
             self.refresh_monitor();
         }
         if e.scale_changed {
@@ -5394,7 +5446,9 @@ impl App {
     /// movimiento o tecla (D101).
     fn enter_rest(&mut self) {
         // Sin Raw Input no se sabría cuándo vuelve el usuario: sin reposo.
-        if !raw_input_sink(self.helper, true) {
+        self.follow.resting = true;
+        if !self.listen_input() {
+            self.stop_rest_input();
             return;
         }
         let now = clock::mono();
@@ -5414,17 +5468,17 @@ impl App {
         let now = clock::mono();
         if why == RestExit::Input && !m.greeting_done(now) {
             if !m.greeting() {
-                raw_input_sink(self.helper, false);
                 m.greet(now);
                 if self.st.settings.mascot_mood != notchi_core::settings::MascotMood::Quiet {
                     m.stay();
                 }
+                self.stop_rest_input();
                 pinfo!("rest: off (input)");
             }
             self.arm_mascot();
         } else {
             if !m.greeting() {
-                raw_input_sink(self.helper, false);
+                self.stop_rest_input();
                 pinfo!("rest: off ({})", why.label());
             }
             self.st.mascot = None;
@@ -7237,26 +7291,25 @@ fn idle_seconds() -> f64 {
     now.wrapping_sub(info.dwTime) as f64 / 1000.0
 }
 
-/// Apunta (o quita) Raw Input de ratón y teclado en `hwnd` con
-/// `RIDEV_INPUTSINK`, para saber del primer movimiento o tecla en reposo.
-/// Devuelve si lo consiguió.
-fn raw_input_sink(hwnd: HWND, on: bool) -> bool {
+/// Apunta (o quita) Raw Input del ratón (`usage` 2) o del teclado (6) en
+/// `hwnd` con `RIDEV_INPUTSINK`, para saber de él sin estar delante. Devuelve
+/// si lo consiguió.
+fn raw_input_sink(hwnd: HWND, usage: u16, on: bool) -> bool {
     let (flags, target) = if on {
         (RIDEV_INPUTSINK, hwnd)
     } else {
         (RIDEV_REMOVE, HWND::default())
     };
-    let dev = |usage: u16| RAWINPUTDEVICE {
+    let device = RAWINPUTDEVICE {
         usUsagePage: 1,
         usUsage: usage,
         dwFlags: flags,
         hwndTarget: target,
     };
-    let devices = [dev(2), dev(6)];
-    match unsafe { RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32) } {
+    match unsafe { RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32) } {
         Ok(()) => true,
         Err(e) => {
-            pwarn!("rest: raw input {} failed ({e})", if on { "register" } else { "remove" });
+            pwarn!("raw input: {} failed ({e})", if on { "register" } else { "remove" });
             false
         }
     }

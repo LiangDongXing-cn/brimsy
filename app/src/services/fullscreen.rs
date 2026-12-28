@@ -245,8 +245,17 @@ impl FullscreenWatcher {
     ///
     /// Devuelve cómo está ahora, haya cambiado o no.
     pub fn recheck(&self) -> Option<bool> {
+        self.recheck_on(None)
+    }
+
+    /// Lo mismo recién mudado el notch a `monitor`: su ventana aún no está allí.
+    pub fn recheck_at(&self, monitor: isize) -> Option<bool> {
+        self.recheck_on(Some(HMONITOR(monitor as *mut core::ffi::c_void)))
+    }
+
+    fn recheck_on(&self, hint: Option<HMONITOR>) -> Option<bool> {
         let w = current()?;
-        if let Some(on) = reevaluate(&w, None) {
+        if let Some(on) = reevaluate(&w, hint) {
             // Detrás de lo que siga en la cola, como en el AppBar.
             w.sink.send(AppEvent::Fullscreen(on));
         }
@@ -612,6 +621,42 @@ fn evaluate(w: &Watch, hint: Option<HMONITOR>) -> Verdict {
     }
     w.culprit.set(Tracked::NONE);
     Verdict::off()
+}
+
+/// Si algo cubre otra pantalla, `monitor`: allí el notch no se vería. Mira la
+/// ventana en primer plano y la que hay en el centro de esa pantalla (un vídeo
+/// a pantalla completa mientras se trabaja en otra). Sin vigilancia, nada cubre.
+pub fn covers(monitor: isize) -> bool {
+    let mon = HMONITOR(monitor as *mut core::ffi::c_void);
+    let (Some(w), Some(rect)) = (current(), monitor_rect(mon)) else {
+        return false;
+    };
+    let quns = unsafe { SHQueryUserNotificationState() }.unwrap_or(QUERY_USER_NOTIFICATION_STATE(0));
+    let fg = track(&w, unsafe { GetForegroundWindow() }, mon, Some(&rect));
+    if fg.covers || quns == QUNS_PRESENTATION_MODE {
+        return true;
+    }
+    if fg.spans && fg.on_island_monitor && (quns == QUNS_BUSY || quns == QUNS_RUNNING_D3D_FULL_SCREEN) {
+        return true;
+    }
+    let middle = POINT {
+        x: (rect.left + rect.right) / 2,
+        y: (rect.top + rect.bottom) / 2,
+    };
+    let there = unsafe { GetAncestor(WindowFromPoint(middle), GA_ROOT) };
+    !there.is_invalid() && track(&w, there, mon, Some(&rect)).covers
+}
+
+/// La ventana en la que se trabaja: la de primer plano, si es de un programa y
+/// se ve. El escritorio, la barra de tareas, Inicio y los menús no dicen nada.
+pub fn app_in_front() -> Option<HWND> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_invalid() || !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() || is_cloaked(hwnd) {
+        return None;
+    }
+    let class = class_name(hwnd);
+    let shell = SHELL_CLASSES.contains(&class.as_str()) || POPUP_CLASSES.contains(&class.as_str());
+    (!shell).then_some(hwnd)
 }
 
 fn track(w: &Watch, hwnd: HWND, mon: HMONITOR, rect: Option<&RECT>) -> Tracked {

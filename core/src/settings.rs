@@ -93,6 +93,11 @@ pub enum MonitorChoice {
     /// Un monitor por su identificador de dispositivo, que no cambia al
     /// reconectarlo, y su nombre de entonces como respaldo (D103).
     Device { id: String, name: String },
+    /// La pantalla donde está el puntero (`follow`). Un Brimsy más viejo lee
+    /// esta y la siguiente como la principal (`lenient`).
+    Mouse,
+    /// La de la ventana activa.
+    Work,
 }
 
 /// El idioma de la interfaz (D147); vive en `i18n`.
@@ -1467,7 +1472,8 @@ pub fn needs(s: &Settings) -> ServiceNeeds {
 pub fn choose_monitor<'a>(choice: &MonitorChoice, connected: &'a [(String, String, bool)]) -> Option<&'a (String, String, bool)> {
     let primary = || connected.iter().find(|d| d.2).or_else(|| connected.first());
     match choice {
-        MonitorChoice::Primary => primary(),
+        // Quien sigue al usuario está donde esté; sin más, en la principal.
+        MonitorChoice::Primary | MonitorChoice::Mouse | MonitorChoice::Work => primary(),
         MonitorChoice::Named(name) => connected.iter().find(|d| &d.1 == name).or_else(primary),
         MonitorChoice::Device { id, name } => connected
             .iter()
@@ -2087,6 +2093,22 @@ b	c"
         assert_eq!(choose_monitor(&named, &both).unwrap().0, "A");
         assert_eq!(choose_monitor(&MonitorChoice::Primary, &both).unwrap().0, "B");
         assert!(choose_monitor(&MonitorChoice::Primary, &[]).is_none());
+        assert_eq!(choose_monitor(&MonitorChoice::Mouse, &both).unwrap().0, "B");
+    }
+
+    #[test]
+    fn following_is_saved_by_name_and_an_unknown_choice_is_the_main_display() {
+        for (choice, saved) in [
+            (MonitorChoice::Mouse, r#"{"monitor":"Mouse"}"#),
+            (MonitorChoice::Work, r#"{"monitor":"Work"}"#),
+        ] {
+            let s: Settings = serde_json::from_str(saved).unwrap();
+            assert_eq!(s.monitor, choice);
+            assert_eq!(serde_json::to_value(&s).unwrap()["monitor"], serde_json::to_value(&choice).unwrap());
+        }
+        // Lo que hace un Brimsy que aún no conoce una elección; lo demás, igual.
+        let s: Settings = serde_json::from_str(r#"{"monitor":"Moon","minimal":true}"#).unwrap();
+        assert!(s.monitor == MonitorChoice::Primary && s.minimal);
     }
 
     #[test]
