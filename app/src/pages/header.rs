@@ -200,7 +200,7 @@ pub struct HeaderUi {
     panel_arrows_y: Glide,
     /// Y en la fila de la barra de tareas.
     row: Wave,
-    /// Dónde quedó la fila, y su primer botón (la visita los señala).
+    /// Dónde quedó la fila, y el botón de la red (la visita los señala).
     pub row_at: Option<(Rect, Rect)>,
     /// La visita enseña los iconos, aunque el puntero no esté: en este frame.
     pub unfold: bool,
@@ -623,9 +623,12 @@ fn taskbar_row(ui: &mut Ui, st: &mut AppState, body: Rect, cy: f32) {
     let mut wave = st.ui.header.row;
     let l = crate::pages::taskbar::draw(ui, st, body, cy, &mut wave);
     st.ui.header.row = wave;
-    let first = l.buttons.first().map_or(l.clock, |b| b.1);
+    // Lo que la visita pide pulsar: la red, que todos conocen y se abre en el
+    // notch. Un dock puede no llevarla.
+    let network = l.buttons.iter().find(|b| b.0 == notchi_core::taskbar_row::Button::Network);
+    let shown = network.or(l.buttons.first()).map_or(l.clock, |b| b.1);
     let all = Rect::new(l.start.x, cy - 13.0, l.bell.right() - l.start.x, 26.0);
-    st.ui.header.row_at = Some((all, first));
+    st.ui.header.row_at = Some((all, shown));
     let mut right = l.chevron.x;
     if st.settings.dnd {
         let r = Rect::new(right - MOON, cy - MOON / 2.0, MOON, MOON);
