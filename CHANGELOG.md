@@ -2,7 +2,7 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## Unreleased
+## 0.10.0
 
 ### New
 - Six new mascots in *Settings → Mascot*: Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Each has its own colours, or the one you give it, and does everything the others do.
