@@ -840,7 +840,7 @@ pub static TABLE: &[Entry] = &[
     ("No se pudo leer; se ve la última copia", "Could not be read; showing the last copy", "Kon niet worden gelezen; je ziet de laatste kopie"),
     ("No se pudo leer. ¿Es su dirección iCal?", "Could not be read. Is this its iCal address?", "Kon niet worden gelezen. Is dit het iCal-adres?"),
     ("El calendario se abre con un clic en la hora, arriba en el notch abierto.", "The calendar opens with a click on the time, at the top of the open notch.", "De kalender open je met een klik op het uur, boven in de open notch."),
-    ("Con su dirección iCal; se guarda cifrada", "With its iCal address, stored encrypted", "Met het iCal-adres; dat wordt versleuteld bewaard"),
+    ("Dirección iCal, guardada cifrada", "iCal address, stored encrypted", "iCal-adres, versleuteld bewaard"),
     ("Eso no es una dirección iCal", "That is not an iCal address", "Dat is geen iCal-adres"),
     ("Solo direcciones https o webcal", "Only https or webcal addresses", "Alleen https- of webcal-adressen"),
     ("Ese calendario ya está", "That calendar is already here", "Die kalender staat er al"),

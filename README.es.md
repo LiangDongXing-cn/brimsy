@@ -140,7 +140,7 @@ Detrás de la flecha hay más: botones rápidos para el modo oscuro, la luz noct
 </p>
 
 - **Aspecto.** Cinco estilos, del negro liso al cristal líquido, varios iconos de batería y cualquier tamaño del 80 al 160 %.
-- **Sitio.** Cualquier pantalla, sus páginas en su orden, y un notch cerrado que puede quedarse en una raya.
+- **Sitio.** Cualquier pantalla, o la pantalla donde está el ratón o la ventana que usa, sus páginas en su orden, y un notch cerrado que puede quedarse en una raya.
 - **Sonido.** Cinco juegos de sonidos de aviso, o ninguno.
 - **Teclas.** Atajos para cada página, el temporizador, un trago, una tarea nueva, el micrófono y No molestar.
 - **No estorba.** Mantenga **Mayús** cerca, o el botón adelante del ratón encima, y pulse lo de debajo. O fíjelo apartado con el botón atrás del ratón o con un atajo: desde entonces se aparta solo cada vez que el puntero se acerca. Se esconde con juegos, vídeos y presentaciones a pantalla completa, y nunca coge el teclado por su cuenta.
@@ -153,7 +153,7 @@ Todo se aplica al momento, **Ctrl+F** busca en los ajustes, una flechita explica
 [Rusty Files](https://github.com/gelenmedya/rustyfiles) es un gestor de archivos para Windows con su propio dock. Brimsy no lo necesita. Con los dos en su PC, van a juego:
 
 - **Su aspecto.** Elija el estilo Rusty Files y el notch toma sus colores, su letra, el tamaño del texto y su cristal, y con HyperGlass también la ventana de Configuración. Cámbielos allí y Brimsy le sigue al momento.
-- **Sus calendarios.** Los eventos de los calendarios que añadió a Rusty Files salen en el panel del calendario del notch, con la fila de la barra de tareas encendida. No hay que ponerlos dos veces.
+- **Sus calendarios.** Los eventos de los calendarios que añadió a Rusty Files salen en el panel del calendario del notch. No hay que ponerlos dos veces. Sin Rusty Files, pegue la dirección iCal de su calendario en Configuración → Páginas → Calendario.
 - **Su batería.** La batería del notch puede ser el símbolo que eligió para su dock.
 
 ## Instalar
@@ -169,6 +169,8 @@ Todo se aplica al momento, **Ctrl+F** busca en los ajustes, una flechita explica
 ```powershell
 Get-FileHash .\brimsy-* -Algorithm SHA256
 ```
+
+**La primera vez**, su mascota le ofrece una visita breve en el notch. Puede repetirla desde Configuración → Acerca de.
 
 **Actualizar** es un clic: **Actualizar** en Configuración → Acerca de, cuando haya una versión nueva. Lo que cambia está en el [registro de cambios](CHANGELOG.md) (en inglés).
 
@@ -187,7 +189,8 @@ Sin cuenta y sin telemetría. Sus ajustes y datos se quedan en `%APPDATA%\Brimsy
 - **Portapapeles.** Los textos se quedan en memoria; las imágenes esperan en `%LOCALAPPDATA%\Brimsy\clips`. Unos y otras desaparecen al cerrar Brimsy, salvo que encienda *Guardar el historial del portapapeles*.
 - **Teclado.** Nunca guarda lo que escribe. Para enseñar Bloq Mayús y el idioma del teclado mira cada tecla y la deja pasar; con esos dos avisos apagados, no mira el teclado.
 - **Micrófono y cámara.** El punto solo sabe qué programa los usa, por la lista del propio Windows. Brimsy nunca escucha ni mira. Pulsar el punto, o su tecla, silencia el micrófono en Windows.
-- **Los paneles de la barra de tareas** enseñan sus redes, las notificaciones de Windows y los eventos de los calendarios que Rusty Files guarda en este PC. Se leen mientras un panel está abierto y no se envían a ningún sitio. Con la fila encendida, o con los avisos de los programas en el notch, Brimsy también lleva la cuenta de las notificaciones de Windows con el notch cerrado. Al pulsar una, lee en la lista del propio Windows qué hay que abrir, y no guarda nada de ello. La contraseña de una Wi-Fi que escriba va a Windows y a nadie más.
+- **Sus calendarios.** Solo si añade uno: cada media hora Brimsy pide el calendario a la dirección que pegó, por una conexión segura. La dirección y la copia se guardan cifradas para su cuenta de Windows, y al quitar el calendario se borran las dos.
+- **Los paneles de la barra de tareas** enseñan sus redes, las notificaciones de Windows y los eventos de los calendarios que Rusty Files guarda en este PC y de los que usted añada. Se leen mientras un panel está abierto y no se envían a ningún sitio. Con la fila encendida, o con los avisos de los programas en el notch, Brimsy también lleva la cuenta de las notificaciones de Windows con el notch cerrado. Al pulsar una, lee en la lista del propio Windows qué hay que abrir, y no guarda nada de ello. La contraseña de una Wi-Fi que escriba va a Windows y a nadie más.
 - **Ayudantes de IA.** Conectar uno añade hooks a sus propios ajustes, y apagarlo los quita. De lo que entrega un hook solo se usan la clase de paso y el nombre de la carpeta. Brimsy apunta también en qué ventana trabaja el ayudante, para llevarle allí con un clic. Nada se envía a ningún sitio. Con *Avisar si está casi lleno* encendido, Brimsy lee también las cuentas de tokens del final de una conversación cada vez que Claude Code o Codex acaba una respuesta, y solo recuerda que ya ha avisado. La página Agentes está apagada hasta que la encienda. Mientras está abierta, Brimsy lee las cuentas de tokens, el modelo, la hora y el nombre de la carpeta en las conversaciones que Claude Code y Codex guardan en su PC; lo que se escribió no se usa, y nada se envía. Si varias sesiones comparten carpeta, Brimsy mira también cómo se llaman ahí, para distinguirlas en la página y en los avisos (*Nombres de las sesiones*); esos nombres no los guarda nunca. *Leer sus límites* es otro interruptor, también apagado: con la página abierta, Brimsy lanza cada cinco minutos la orden `/usage` del propio Claude Code. Es él quien pregunta a Anthropic, con su propia sesión, y Brimsy solo lee los porcentajes y cuándo vuelven a cero.
 - **Permisos de administrador.** Nunca hacen falta, salvo para cambiar el límite de carga del 80 % de algunos portátiles Acer. Windows se lo pregunta cada vez.
 - **Arrancar con Windows.** Lo pregunta una vez, en el notch. No se pone nada hasta que diga que sí.

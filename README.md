@@ -140,7 +140,7 @@ Seeing things twice? The notch can show the notifications of your apps, so they 
 </p>
 
 - **Look.** Five styles, from solid black to liquid glass, several battery icons, and any size from 80 to 160 %.
-- **Place.** Any display, your own pages in your own order, and a closed notch that can shrink to a thin line.
+- **Place.** Any display, or the one where your mouse or your window is, your own pages in your own order, and a closed notch that can shrink to a thin line.
 - **Sound.** Five sets of alert sounds, or none.
 - **Keys.** Shortcuts for every page, the timer, a drink, a new task, the microphone and Do not disturb.
 - **Out of the way.** Hold **Shift** near it, or the mouse's forward button on it, and click what is underneath. Or lock it aside with the mouse's back button or a shortcut: it then moves away by itself whenever the pointer comes close. It hides during full-screen games, videos and presentations, and never takes the keyboard on its own.
@@ -153,7 +153,7 @@ Everything changes at once, **Ctrl+F** searches the settings, a small arrow expl
 [Rusty Files](https://github.com/gelenmedya/rustyfiles) is a file manager for Windows with a dock of its own. Brimsy does not need it. With both on your PC, they go together:
 
 - **Its look.** Pick the Rusty Files style and the notch takes over its colours, font, text size and glass, and with HyperGlass so does the Settings window. Change them there and Brimsy follows at once.
-- **Its calendars.** The events of the calendars you added to Rusty Files show in the notch's calendar panel, once the taskbar row is on. Nothing to set up twice.
+- **Its calendars.** The events of the calendars you added to Rusty Files show in the notch's calendar panel. Nothing to set up twice. Without Rusty Files, paste your calendar's iCal address in Settings → Pages → Calendar.
 - **Its battery.** The battery on the notch can be the symbol you chose for its dock.
 
 ## Install
@@ -169,6 +169,8 @@ Prefer no installer? Unzip the `.zip` where you want to keep it and open `brimsy
 ```powershell
 Get-FileHash .\brimsy-* -Algorithm SHA256
 ```
+
+**The first time**, your mascot offers a short tour in the notch. You can take it again from Settings → About.
 
 **Updating** is one click: **Update** in Settings → About, when there is a new version. What changed is in the [changelog](CHANGELOG.md).
 
@@ -187,7 +189,8 @@ No account and no telemetry. Your settings and data stay in `%APPDATA%\Brimsy`.
 - **Clipboard.** Texts stay in memory; images wait in `%LOCALAPPDATA%\Brimsy\clips`. Both are gone when Brimsy closes, unless you turn on *Save clipboard history*.
 - **Keyboard.** It never records what you type. To show Caps Lock and the keyboard language it looks at each key and lets it through; with those two displays off, it doesn't look at the keyboard at all.
 - **Microphone and camera.** The dot only knows which program uses them, from Windows' own list. Brimsy never listens or looks. Clicking the dot, or its key, mutes the microphone in Windows.
-- **Taskbar panels** show your networks, Windows' notifications and the events of the calendars Rusty Files keeps on this PC. They are read while a panel is open and not sent anywhere. With the row on, or with app notifications in the notch, Brimsy also keeps count of Windows' notifications while the notch is closed. When you click one, it reads from Windows' own list what that click should open, and keeps none of it. A Wi-Fi password you type goes to Windows and nowhere else.
+- **Your calendars.** Only if you add one: every half hour Brimsy asks the address you pasted for the calendar, over a secure connection. The address and the copy are encrypted for your Windows account, and removing the calendar deletes both.
+- **Taskbar panels** show your networks, Windows' notifications and the events of the calendars Rusty Files keeps on this PC and those you add. They are read while a panel is open and not sent anywhere. With the row on, or with app notifications in the notch, Brimsy also keeps count of Windows' notifications while the notch is closed. When you click one, it reads from Windows' own list what that click should open, and keeps none of it. A Wi-Fi password you type goes to Windows and nowhere else.
 - **AI helpers.** Connecting one adds hooks to its own settings, and turning it off removes them. From what a hook hands over, only the kind of step and the folder's name are used. Brimsy also notes which window the helper runs in, so a click can take you there. Nothing is sent anywhere. With *Nearly full* on, Brimsy also reads the token counts at the end of a conversation each time Claude Code or Codex finishes an answer, and remembers only that it has warned you. The Agents page is off until you turn it on. While it is open, Brimsy reads the token counts, the model, the time and the folder's name from the conversations Claude Code and Codex keep on your PC; what was written is not used, and nothing is sent. When several sessions share a folder, Brimsy also looks up what they are called there, to tell them apart on the page and in notices (*Session names*); it never keeps those names. *Read its limits* is a second switch, also off: while the page is open, Brimsy then runs Claude Code's own `/usage` command every five minutes. Claude Code asks Anthropic with its own sign-in, and Brimsy only reads the percentages and when they start again.
 - **Administrator rights** are never needed, except to change the 80 % charge limit of some Acer laptops. Windows asks you each time.
 - **Starting with Windows.** It asks once, on the notch. Nothing is set until you say yes.

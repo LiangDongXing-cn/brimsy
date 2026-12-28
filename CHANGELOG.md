@@ -20,9 +20,15 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Do more with files on the Shelf: select them and show them in their folder, copy their path, or make a zip of them. The zip lands next to the first one and on the Shelf; nothing is overwritten.
 - Type a sum in Start's search, like 12*7.5 or 80*15%, and the answer is there. Enter copies it.
 - Save your settings to a file and load them again, on this PC or another, in *Settings → General → Behavior*. Nothing personal is in the file, and a copy of your present settings is kept first.
+- A quick tour for new users: at the first start your mascot says hello and shows you around in the notch, in under a minute. You turn a page, choose a mascot, switch on the AI helpers it finds and say whether Brimsy starts with Windows. Skip it at any step, or take it again from *Settings → About → Take the tour*.
+- See your own calendar without Rusty Files: paste the iCal address of a Google, Outlook or iCloud calendar in *Settings → Pages → Calendar*, up to five. Brimsy renews them every half hour and keeps the last copy when it can't. The addresses and the copies are stored encrypted on your PC.
+- A notice before your next appointment, with the time and place: 5, 10, 15 or 30 minutes ahead. A click opens that day in the calendar. It is off until you choose a time in *Settings → Pages → Calendar*.
+- A click on the date and time at the top of the notch opens the calendar, also with the taskbar row off.
+- The notch can follow you to another display: choose *Where the mouse is* or *Where you work* in *Settings → Display*. It moves after a moment, up out of one display and down into the other, and never while you use it, while it shows a notice, or to a display with a full-screen game or video. With the full-width bar on, it stays on the main display.
 
 ### Fixed
 - A step of your own tool that arrives just after its `done` no longer makes it look busy again.
+- An event that is in two calendars no longer shows twice when another one starts at the same time.
 
 ## 0.9.3
 

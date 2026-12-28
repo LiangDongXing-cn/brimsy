@@ -79,10 +79,7 @@ pub(super) fn calendar(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settin
 
 fn add_row(ui: &mut Ui, ctl: &mut Ctl, r: Rect, list: &[calendars::Row]) {
     let sub = match WRONG.get() {
-        None => t!(
-            "Con su dirección iCal; se guarda cifrada",
-            "With its iCal address, stored encrypted"
-        ),
+        None => t!("Dirección iCal, guardada cifrada", "iCal address, stored encrypted"),
         Some(Wrong::Address(Refusal::NotAnAddress)) => t!("Eso no es una dirección iCal", "That is not an iCal address"),
         Some(Wrong::Address(Refusal::NotSafe)) => t!("Solo direcciones https o webcal", "Only https or webcal addresses"),
         Some(Wrong::Twice) => t!("Ese calendario ya está", "That calendar is already here"),
