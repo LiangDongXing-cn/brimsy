@@ -266,6 +266,10 @@ pub enum AppEvent {
     SimAskAutostart,
     /// La visita guiada, pedida en Ajustes.
     TakeTour,
+    /// La guía de la ventana de ajustes acabó, o se dejó.
+    GuideDone,
+    /// Solo pruebas: esa guía, en este paso (del 1 al 4).
+    SimGuide(usize),
     /// Escape, mientras se ve la visita (el notch no tiene el teclado).
     Escape,
     /// Solo pruebas: la visita en este paso (1, el saludo) y con estos

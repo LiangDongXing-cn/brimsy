@@ -921,6 +921,7 @@ impl App {
         services::update::init(self.sink.clone());
         services::settings_file::init(self.sink.clone());
         tour::init(self.sink.clone());
+        crate::settings_window::guide::init(self.sink.clone());
         if !self.simulate {
             services::update::tell_if_updated();
         }
@@ -2447,6 +2448,13 @@ impl App {
             }
             AppEvent::SimAskAutostart => self.offer_system(PeekKind::AskAutostart),
             AppEvent::TakeTour => self.take_tour(),
+            AppEvent::GuideDone => pinfo!("guide: over"),
+            AppEvent::SimGuide(n) => {
+                self.open_settings();
+                if let Some(w) = &mut self.settings_win {
+                    w.guide_at(n);
+                }
+            }
             AppEvent::Escape => {
                 if self.tour_takes_escape() {
                     self.end_tour();

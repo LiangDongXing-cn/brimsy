@@ -1009,4 +1009,16 @@ pub static TABLE: &[Entry] = &[
     ("Siguiente", "Next", "Suivant"),
     ("Visita guiada", "Take the tour", "Visite guidée"),
     ("Lo básico en un minuto, en el notch", "The basics in a minute, in the notch", "L’essentiel en une minute, dans l’encoche"),
+    // settings_window/guide.rs
+    ("Abra otro grupo a la izquierda", "Open another group on the left", "Ouvrez un autre groupe à gauche"),
+    ("Los demás se recogen solos", "The others fold up by themselves", "Les autres se replient tout seuls"),
+    ("¿Busca algo? Escriba una palabra", "Looking for something? Type a word", "Vous cherchez ? Tapez un mot"),
+    ("Por ejemplo, «{}»", "For example \"{}\"", "Par exemple « {} »"),
+    ("Ahora pulse un resultado", "Now click a result", "Cliquez maintenant sur un résultat"),
+    ("Le lleva justo a ese ajuste", "It takes you right to that setting", "Il vous mène droit à ce réglage"),
+    ("Una flecha junto al nombre cuenta más", "A small arrow behind a name tells more", "Une petite flèche après un nom en dit plus"),
+    ("Pulse la fila para verlo", "Click the row to see it", "Cliquez sur la ligne pour voir"),
+    ("Todo tiene vuelta atrás", "Everything can be changed back", "Tout peut être rétabli"),
+    ("Tras un cambio, «{}» sale junto al título", "After a change, \"{}\" is beside the title", "Après un changement, « {} » est près du titre"),
+    ("¡Bien!", "Nice!", "Bravo !"),
 ];

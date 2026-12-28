@@ -82,6 +82,8 @@ struct Found {
 /// Lo que hace falta para dibujar las secciones.
 pub struct Page<'a> {
     pub size: (f32, f32),
+    /// El alto de la página que no tapa la guía.
+    pub view: f32,
     pub settings: &'a Settings,
     pub displays: &'a [Display],
     pub devices: &'a [notchi_core::devices::Device],
@@ -117,6 +119,11 @@ impl Search {
     /// Si la lista de secciones deja su sitio a los resultados.
     pub fn active(&self) -> bool {
         !self.text.trim().is_empty()
+    }
+
+    /// Si hay resultados a la vista.
+    pub fn any(&self) -> bool {
+        self.active() && !self.found.is_empty()
     }
 
     pub fn focused(&self, input: &Input) -> bool {
@@ -213,7 +220,7 @@ impl Search {
         ui.request_repaint();
         Some(Jump {
             section,
-            scroll: clamp_scroll(f.rect.y - page.size.1 * 0.3, f.content_h, page.size.1),
+            scroll: clamp_scroll(f.rect.y - page.view * 0.3, f.content_h, page.view),
             fold: f.fold,
         })
     }

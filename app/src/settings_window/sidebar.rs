@@ -79,6 +79,11 @@ pub fn page_of(s: Section) -> &'static [Section] {
     GROUPS[place(s).0]
 }
 
+/// El grupo de `s`, por su orden en la lista.
+pub fn group_of(s: Section) -> usize {
+    place(s).0
+}
+
 fn counts() -> [usize; GROUPS.len()] {
     std::array::from_fn(|g| GROUPS[g].len())
 }

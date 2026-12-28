@@ -9,6 +9,7 @@
 mod controls;
 pub mod frame;
 mod glass;
+pub mod guide;
 mod search;
 mod sections;
 mod sidebar;
@@ -58,6 +59,8 @@ const WHEEL_STEP: f32 = 48.0;
 const TIMER_ANIM: usize = 1;
 /// El de esperar al cristal de Rusty Files, mientras arranca.
 const TIMER_GLASS: usize = 2;
+/// El que acaba el elogio de la guía, una vez.
+const TIMER_GUIDE: usize = 3;
 const GLASS_MS: u32 = 15;
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE`: barra de título oscura.
 const DWMWA_DARK: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
@@ -298,6 +301,8 @@ pub struct SettingsWindow {
     /// Se está usando el teclado: con el foco en la lista de secciones, la
     /// elegida lleva el anillo. Un clic lo quita.
     keyboard: bool,
+    /// La guía, mientras se ve.
+    guide: Option<guide::Coach>,
 }
 
 impl SettingsWindow {
@@ -357,6 +362,7 @@ impl SettingsWindow {
             search: Default::default(),
             focus_moved: false,
             keyboard: false,
+            guide: None,
         };
         win.apply_title_bar();
         unsafe {
@@ -693,9 +699,9 @@ impl SettingsWindow {
                 (Some(LRESULT(0)), false)
             }
             WM_CLOSE => (Some(LRESULT(0)), true),
-            WM_TIMER if wp.0 == TIMER_ANIM => {
+            WM_TIMER if wp.0 == TIMER_ANIM || wp.0 == TIMER_GUIDE => {
                 unsafe {
-                    let _ = KillTimer(self.hwnd, TIMER_ANIM);
+                    let _ = KillTimer(self.hwnd, wp.0);
                 }
                 self.invalidate();
                 (Some(LRESULT(0)), false)
@@ -846,7 +852,7 @@ impl SettingsWindow {
     /// activan; izquierda y derecha mueven el control; arriba y abajo, sin
     /// control con el foco, cambian de sección, e izquierda y derecha recogen
     /// y despliegan su grupo. Escape cierra la lista
-    /// desplegada y, si no hay, la ventana.
+    /// desplegada; si no hay, acaba la guía, y si tampoco, cierra la ventana.
     fn key(&mut self, vk: u16) -> (Option<LRESULT>, bool) {
         use windows::Win32::UI::Input::KeyboardAndMouse::*;
         let done = (Some(LRESULT(0)), false);
@@ -892,6 +898,9 @@ impl SettingsWindow {
             if self.ctl.menu_open() {
                 self.ctl.close_menu();
                 self.invalidate();
+                return done;
+            }
+            if self.stop_guide() {
                 return done;
             }
             return (Some(LRESULT(0)), true);
@@ -999,6 +1008,7 @@ impl SettingsWindow {
             };
             let c = self.colors();
             self.hits.clear();
+            self.guide.take_if(|g| g.gone(now));
             if let Ok(mut canvas) = self.gfx.begin(full) {
                 let mut ui = Ui::new(&mut canvas, &mut self.input, &mut self.hits, now);
                 self.ctl.begin(c, now, size);
@@ -1009,15 +1019,21 @@ impl SettingsWindow {
                     ui.c.translate(0.0, bar);
                 }
                 draw_window(&mut ui, c, size, bar > 0.0);
+                // Lo que se ve de la página por encima de la guía.
+                let room = self.guide.as_mut().map_or(0.0, |g| g.begin(&mut ui, size));
+                let view = size.1 - room;
                 let ring = self.keyboard && self.ctl.focus.is_none();
                 go = self.sidebar.draw(&mut ui, c, size.1, self.section, ring).map(|s| (s, 0.0));
                 let page = search::Page {
                     size,
+                    view,
                     settings,
                     displays: &self.displays,
                     devices: &self.devices,
                 };
+                let mut found = false;
                 if let Some(to) = self.search.draw(&mut ui, c, &page) {
+                    found = true;
                     go = Some((to.section, to.scroll));
                     // El buscador mide las páginas con todo plegado.
                     self.ctl.fold_all();
@@ -1031,10 +1047,16 @@ impl SettingsWindow {
                 let wheel = ui.wheel_in(panel);
                 let mut scrolled = wheel != 0.0;
                 if scrolled {
-                    self.scroll = clamp_scroll(self.scroll - wheel * WHEEL_STEP, self.content_h, size.1);
+                    self.scroll = clamp_scroll(self.scroll - wheel * WHEEL_STEP, self.content_h, view);
                     self.going = None;
                 }
-                ui.c.clip(panel);
+                // Lo que tapa la guía no se enciende bajo el puntero.
+                let mouse = ui.input.mouse;
+                if self.guide.as_ref().is_some_and(|g| g.covers(&ui, size)) {
+                    ui.input.mouse = None;
+                }
+                let end = self.guide.as_ref().map_or(size.1, |g| g.page_end(size, now));
+                ui.c.clip(Rect::new(panel.x, panel.y, panel.w, end));
                 let shown = sidebar::page_of(self.section);
                 // En píxeles enteros: a medias, el texto tiembla al deslizarse.
                 let scroll = (self.scroll * s).round() / s;
@@ -1062,29 +1084,52 @@ impl SettingsWindow {
                 let (tops, content_h) = stack(&heights);
                 let top_of = |s: Section| shown.iter().position(|x| *x == s).map(|i| tops[i]);
                 ui.c.unclip();
+                ui.input.mouse = mouse;
+                self.search.draw_lit(&mut ui, c, |s| top_of(s).map(|top| scroll - top));
+                let in_page = self.ctl.drawn();
+                if let Some(g) = &mut self.guide {
+                    let seen = guide::Seen {
+                        size,
+                        settings,
+                        section: self.section,
+                        searching: self.search.active(),
+                        results: self.search.any(),
+                        found,
+                    };
+                    // Lo que acaba de pulsar el usuario va antes.
+                    match g.draw(&mut ui, &mut self.ctl, &seen).filter(|_| go.is_none()) {
+                        Some(guide::Go::Row(s, y)) => go = top_of(s).map(|top| (s, y + scroll - top)),
+                        Some(guide::Go::Home) => {
+                            self.sidebar.reveal(Section::General, now);
+                            go = Some((Section::General, 0.0));
+                        }
+                        None => {}
+                    }
+                }
                 self.ctl.finish(&mut ui);
                 if let Some(to) = self.ctl.go.take() {
                     self.sidebar.reveal(to, now);
                     go = Some((to, 0.0));
                 }
-                self.search.draw_lit(&mut ui, c, |s| top_of(s).map(|top| scroll - top));
                 // Un deslizador del cristal que se arrastra: la app lo enseña ya (D133).
                 self.preview = self.ctl.preview.take();
                 // Si el foco del teclado cayó fuera de la vista, el panel baja o sube hasta él.
                 let mut before = self.scroll;
                 if std::mem::take(&mut self.focus_moved) {
-                    if let Some(f) = self.ctl.focus_rect {
+                    // Los botones de la guía están siempre a la vista.
+                    let page = self.ctl.focus.is_some_and(|i| i < in_page);
+                    if let Some(f) = self.ctl.focus_rect.filter(|_| page) {
                         self.going = None;
                         scrolled = true;
                         if f.y < 12.0 {
                             self.scroll += f.y - 24.0;
-                        } else if f.bottom() > size.1 - 12.0 {
-                            self.scroll += f.bottom() - size.1 + 24.0;
+                        } else if f.bottom() > view - 12.0 {
+                            self.scroll += f.bottom() - view + 24.0;
                         }
                     }
                 }
                 if let Some((to, below, glide)) = &mut self.going {
-                    let to = clamp_scroll(top_of(*to).unwrap_or(0.0) + *below, content_h, size.1);
+                    let to = clamp_scroll(top_of(*to).unwrap_or(0.0) + *below, content_h, view);
                     let next = if sidebar::animations() {
                         glide.step(self.scroll, to, now)
                     } else {
@@ -1098,11 +1143,11 @@ impl SettingsWindow {
                     }
                 }
                 self.content_h = content_h;
-                let clamped = clamp_scroll(self.scroll, content_h, size.1);
+                let clamped = clamp_scroll(self.scroll, content_h, view);
                 again = clamped != before || ui.repaint_requested();
                 self.scroll = clamped;
                 // Al desplazarla a mano, la lista señala lo que se está leyendo.
-                let at = shown[reading(&tops, content_h, clamped, size.1)];
+                let at = shown[reading(&tops, content_h, clamped, view)];
                 if scrolled && at != self.section {
                     self.section = at;
                     self.sidebar.keep_in_view();
@@ -1152,8 +1197,14 @@ impl SettingsWindow {
         if anim {
             unsafe {
                 // Con 16, Windows da uno de cada dos y se nota al deslizarse.
-                let ms = if self.going.is_some() { 10 } else { 16 };
-                SetTimer(self.hwnd, TIMER_ANIM, ms, None);
+                let sliding = self.going.is_some() || self.guide.as_ref().is_some_and(|g| g.moving(now));
+                SetTimer(self.hwnd, TIMER_ANIM, if sliding { 10 } else { 16 }, None);
+            }
+        }
+        // Minimizada no se dibuja y no avanza: sigue al restaurarla.
+        if let Some(secs) = self.guide.as_ref().and_then(|g| g.wait(now)).filter(|s| *s > 0.0) {
+            unsafe {
+                SetTimer(self.hwnd, TIMER_GUIDE, (secs * 1000.0) as u32 + 1, None);
             }
         }
         out
@@ -1192,6 +1243,7 @@ fn cancel_press(input: &mut Input) {
 
 impl Drop for SettingsWindow {
     fn drop(&mut self) {
+        self.stop_guide();
         self.glass = None;
         sections::calendar::forget();
         unsafe {

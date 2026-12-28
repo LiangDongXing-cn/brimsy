@@ -183,6 +183,10 @@ pub struct Ctl {
     /// La sección que se dibuja: la misma explicación puede salir en dos de
     /// una página, y cada una se despliega por su cuenta.
     pub place: u64,
+    /// Las filas con flecha de este fotograma, y la que se acaba de desplegar
+    /// (para la guía).
+    pub spots: Vec<notchi_core::settings_guide::Spot>,
+    pub unfolded: Option<WidgetId>,
 }
 
 impl Ctl {
@@ -196,6 +200,8 @@ impl Ctl {
         self.focus_rect = None;
         self.popup = None;
         self.preview = None;
+        self.spots.clear();
+        self.unfolded = None;
     }
 
     pub fn c(&self) -> &'static SettingsColors {
@@ -411,6 +417,7 @@ impl Ctl {
         let (_, key) = self.focus(r, notchi_core::settings_layout::CARD_R);
         if (resp.clicked || key == Some(CtlKey::Activate)) && !self.told.remove(&id) {
             self.told.insert(id);
+            self.unfolded = Some(id);
         }
         let open = self.slide(ui, id, if self.told.contains(&id) { 1.0 } else { 0.0 });
         if resp.hovered {
@@ -460,6 +467,7 @@ impl Ctl {
         if want && !self.told.contains(&id) {
             self.told.retain(|t| !all.contains(t));
             self.told.insert(id);
+            self.unfolded = Some(id);
             // La que se cierra más arriba ya se dibujó en este fotograma.
             ui.request_anim();
         } else if !want {
@@ -483,6 +491,7 @@ impl Ctl {
         let (_, key) = self.focus(r, notchi_core::settings_layout::CARD_R);
         if (resp.clicked || key == Some(CtlKey::Activate)) && !self.told.remove(&id) {
             self.told.insert(id);
+            self.unfolded = Some(id);
         }
         let open = self.slide(ui, id, if self.told.contains(&id) { 1.0 } else { 0.0 });
         if resp.hovered {
@@ -529,6 +538,7 @@ impl Ctl {
             let (_, key) = self.focus(head, notchi_core::settings_layout::CARD_R);
             if (resp.clicked || key == Some(CtlKey::Activate)) && !self.told.remove(&id) {
                 self.told.insert(id);
+                self.unfolded = Some(id);
             }
             let open = self.slide(ui, id, if self.told.contains(&id) { 1.0 } else { 0.0 });
             let mut full = head;
@@ -545,6 +555,12 @@ impl Ctl {
             } else {
                 card_box(ui, full, c);
             }
+            self.spots.push(notchi_core::settings_guide::Spot {
+                id,
+                place: self.place,
+                at: full,
+                open: self.told.contains(&id),
+            });
             down += full.h - head.h;
             let lit = resp.hovered;
             TOLD.with_borrow_mut(|t| t.push(Told { at: head, text, open, lit }));

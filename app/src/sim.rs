@@ -143,6 +143,10 @@ pub fn parse(json: &str) -> Option<AppEvent> {
         }
         return Some(AppEvent::SimTour(n.as_u64()? as usize, found));
     }
+    // {"guide":2}: la ventana de ajustes con su guía, en ese paso.
+    if let Some(n) = v.get("guide") {
+        return Some(AppEvent::SimGuide(n.as_u64()? as usize));
+    }
     if v.get("ask_autostart").is_some() {
         return Some(AppEvent::SimAskAutostart);
     }
@@ -312,6 +316,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",
         AppEvent::SimTour(..) => "tour",
+        AppEvent::SimGuide(_) => "guide",
         AppEvent::NotchiLinks(_) => "notchi_links",
         AppEvent::SimVisit(_) => "visit",
         AppEvent::SimSettings(_) => "settings",
@@ -382,6 +387,7 @@ mod tests {
         };
         assert!(found.get(notchi_core::agent_hooks::Helper::Codex) && !found.get(notchi_core::agent_hooks::Helper::Cursor));
         assert!(parse(r#"{"tour":4,"helpers":["nobody"]}"#).is_none());
+        assert!(matches!(parse(r#"{"guide":3}"#), Some(AppEvent::SimGuide(3))));
         assert!(parse(r#"{"nada":1}"#).is_none());
         assert!(parse("no es json").is_none());
     }
