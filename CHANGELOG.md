@@ -2,7 +2,7 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## 0.9.3
+## Unreleased
 
 ### New
 - Six new mascots in *Settings → Mascot*: Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Each has its own colours, or the one you give it, and does everything the others do.
@@ -27,6 +27,20 @@ What changed for the people who use Brimsy. The newest version is on top.
 - A notice before your next appointment, with the time and place: 5, 10, 15 or 30 minutes ahead. A click opens that day in the calendar. It is off until you choose a time in *Settings → Pages → Calendar*.
 - A click on the date and time at the top of the notch opens the calendar, also with the taskbar row off.
 - The notch can follow you to another display: choose *Where the mouse is* or *Where you work* in *Settings → Display*. It moves after a moment, up out of one display and down into the other, and never while you use it, while it shows a notice, or to a display with a full-screen game or video. With the full-width bar on, it stays on the main display.
+
+### Better
+- *Notifications and HUD* in Settings has parts of its own on the left, like the other groups: *Do not disturb*, *Apps and snips*, *PC and devices*, *Sound*, *Volume and keys* and *Breaks*.
+- Every page, shortcut and choice in Settings says in a line what it is for.
+- The charger notice shows a laptop instead of a monitor.
+
+### Fixed
+- The microphone key of your keyboard shows in the notch too, like the volume keys. Before, it only showed while a program used the microphone.
+- A step of your own tool that arrives just after its `done` no longer makes it look busy again.
+- An event that is in two calendars no longer shows twice when another one starts at the same time.
+
+## 0.9.3
+
+### New
 - You choose what *Do not disturb* keeps away, like on a phone: AI helpers, the mascot, app notifications, your PC and devices, reminders, and sounds. Click its row in *Settings → Notifications and HUD*. Everything is held back until you change it.
 - Several sessions of the same AI helper are easy to tell apart: each has its own card on the Agents page, its own figure in the helper's colour, and a name. The name is the folder; when two sessions share one, it is the first words of their title, or a number.
 - Turning on an AI helper opens its own options right below it: a button to its mascot, a different figure for each session, and session names.
@@ -34,9 +48,6 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Snip a piece of the screen and the mascot takes a photo of it: your snip comes out of its camera with its size, and buttons to edit it, save it or put it on the Shelf. A click on it opens your copied images. It replaces the Snipping Tool's own notification in the notch, and has a switch in *Settings → Notifications*.
 
 ### Better
-- *Notifications and HUD* in Settings has parts of its own on the left, like the other groups: *Do not disturb*, *Apps and snips*, *PC and devices*, *Sound*, *Volume and keys* and *Breaks*.
-- Every page, shortcut and choice in Settings says in a line what it is for.
-- The charger notice shows a laptop instead of a monitor.
 - The volume and brightness bar, Caps Lock and the keyboard language show with *Do not disturb* on too: you pressed the key yourself.
 - When there are more files on the Shelf or more copied images than fit, a piece of the next one shows, so you see that there is more to scroll to.
 - The Shelf works like Explorer: one click selects a file, a double click opens it. Ctrl adds or removes one, Shift takes a whole stretch, and a click next to the files lets go. *Open* and *Remove* appear at the top.
@@ -44,11 +55,6 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Copied images work the same way, and what you select is copied at once: one click copies an image, Ctrl or Shift copies several together, a double click opens it. Their pictures are larger and sharp, and stay in place while you click.
 - Scroll down on a notice, with the wheel or two fingers, and it makes way: the notch opens right away.
 - Rest the pointer on a copied text that does not fit its line and the whole text appears below the list. Scroll a long one with the pointer on it; a click there copies it too.
-
-### Fixed
-- The microphone key of your keyboard shows in the notch too, like the volume keys. Before, it only showed while a program used the microphone.
-- A step of your own tool that arrives just after its `done` no longer makes it look busy again.
-- An event that is in two calendars no longer shows twice when another one starts at the same time.
 
 ## 0.9.2
 
