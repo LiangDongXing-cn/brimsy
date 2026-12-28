@@ -13,7 +13,7 @@ use notchi_core::mascot::Pose;
 /// La versión de la que habla esta página. Una prueba falla si se sube la del
 /// programa sin repasarla.
 #[cfg(test)]
-const FOR: &str = "0.10.0";
+const FOR: &str = "0.11.0";
 
 /// Una de las casillas.
 struct Tile {
@@ -264,8 +264,8 @@ fn head(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &Settings) {
     let version = format!("Brimsy {}", env!("CARGO_PKG_VERSION"));
     ui.c.text(&version, Rect::new(x, r.center().y - 24.0, w, 26.0), &title);
     let sub = t!(
-        "Lo principal, y debajo todo lo demás. Un clic lleva a su ajuste.",
-        "The main things first, the rest below. A click takes you to the setting."
+        "Lo nuevo de 0.10 y 0.11, lo principal primero. Un clic lleva a su ajuste.",
+        "What 0.10 and 0.11 brought, the main things first. A click takes you to the setting."
     );
     let st = TextStyle::new(12.0).color(c.text2).wrap().top();
     ui.c.text(sub, Rect::new(x, r.center().y + 4.0, w, 34.0), &st);

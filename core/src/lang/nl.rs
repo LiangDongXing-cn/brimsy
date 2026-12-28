@@ -722,7 +722,7 @@ pub static TABLE: &[Entry] = &[
     ("Cambiado", "Changed", "Gewijzigd"),
     ("Todos los detalles", "All the details", "Alle details"),
     ("Lo de cada versión, en inglés, en GitHub", "Every version, on GitHub", "Elke versie, in het Engels op GitHub"),
-    ("Lo principal, y debajo todo lo demás. Un clic lleva a su ajuste.", "The main things first, the rest below. A click takes you to the setting.", "Het belangrijkste eerst, de rest eronder. Een klik brengt je naar de instelling."),
+    ("Lo nuevo de 0.10 y 0.11, lo principal primero. Un clic lleva a su ajuste.", "What 0.10 and 0.11 brought, the main things first. A click takes you to the setting.", "Nieuw in 0.10 en 0.11, het belangrijkste eerst. Een klik brengt je naar de instelling."),
     ("Nuevo", "New", "Nieuw"),
     ("Arreglado", "Fixed", "Opgelost"),
     ("Tecla de Windows", "Windows key", "Windows-toets"),

@@ -2,7 +2,7 @@
 
 What changed for the people who use Brimsy. The newest version is on top.
 
-## Unreleased
+## 0.11.0
 
 ### New
 - Your mascot has many more scenes, each with something in its hands or on its head. It plays with your controller when it connects, lights up when you plug in the charger, and holds a shield when the battery reaches its charge limit. After an update it wears a party hat, a new version comes as a present, and when the internet is gone it looks at a pulled plug, which clicks together again when you are back online.
