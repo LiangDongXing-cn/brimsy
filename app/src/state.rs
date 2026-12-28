@@ -424,6 +424,13 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Si se ve la fila de la barra de tareas: puesta en los ajustes, o de
+    /// prueba en la visita guiada. Solo para dibujarla y abrir sus paneles; lo
+    /// que hace en el PC sale de `taskbar_row::effects`, que no sabe de pruebas.
+    pub fn row_shown(&self) -> bool {
+        self.settings.taskbar_row || self.ui.tour.lends_row()
+    }
+
     /// Lo que se enseña del micrófono, si un programa lo usa.
     pub fn mic_dot(&self) -> Option<notchi_core::microphone::Dot> {
         notchi_core::microphone::dot(!self.in_use.microphone.is_empty(), self.mic)

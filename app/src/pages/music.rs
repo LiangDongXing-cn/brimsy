@@ -154,7 +154,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         Some(m) if !lyrics_mode => song_layout(body, m.timeline.duration_s),
         _ => layout(body, lyrics_mode),
     };
-    let l = if st.settings.taskbar_row && video {
+    let l = if st.row_shown() && video {
         notchi_core::music_layout::below_row(l, body)
     } else {
         l

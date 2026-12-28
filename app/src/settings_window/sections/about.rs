@@ -19,7 +19,10 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     p.header(ui, ctl, t!("Ayuda", "Help"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine; 3]);
     let title = t!("Visita guiada", "Take the tour");
-    let sub = t!("Lo básico en un minuto, en el notch", "The basics in a minute, in the notch");
+    let sub = t!(
+        "Practique lo básico en el notch, en dos minutos",
+        "Practise the basics in the notch, in two minutes"
+    );
     if open_row(ui, ctl, rows[0], "set.about.tour", title, sub) {
         crate::app::tour::ask();
     }

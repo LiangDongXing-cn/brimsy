@@ -268,9 +268,11 @@ pub enum AppEvent {
     TakeTour,
     /// Escape, mientras se ve la visita (el notch no tiene el teclado).
     Escape,
-    /// Solo pruebas: la visita en este paso (1, el saludo) y con estos
-    /// ayudantes de IA fingidos.
-    SimTour(usize, notchi_core::agent_hooks::Links),
+    /// La guía de la ventana de ajustes acabó, o se cerró.
+    GuideDone,
+    /// Solo pruebas: la visita en este paso (1, el saludo), con estos
+    /// ayudantes de IA fingidos y por esta parte del paso (1, el principio).
+    SimTour(usize, notchi_core::agent_hooks::Links, usize),
     /// Los que Notchi tenía conectados, están en este PC y aquí no lo están.
     NotchiLinks(notchi_core::agent_hooks::Links),
     /// Solo pruebas: una visita de la mascota.

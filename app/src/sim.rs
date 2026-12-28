@@ -141,7 +141,11 @@ pub fn parse(json: &str) -> Option<AppEvent> {
         for id in ids.into_iter().flatten().filter_map(Value::as_str) {
             *found.at(Helper::ALL.into_iter().find(|h| h.id() == id)?) = true;
         }
-        return Some(AppEvent::SimTour(n.as_u64()? as usize, found));
+        let part = v.get("part").and_then(Value::as_u64).unwrap_or(1);
+        return Some(AppEvent::SimTour(n.as_u64()? as usize, found, part as usize));
+    }
+    if v.get("guide_done").is_some() {
+        return Some(AppEvent::GuideDone);
     }
     if v.get("ask_autostart").is_some() {
         return Some(AppEvent::SimAskAutostart);
@@ -312,6 +316,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",
         AppEvent::SimTour(..) => "tour",
+        AppEvent::GuideDone => "guide_done",
         AppEvent::NotchiLinks(_) => "notchi_links",
         AppEvent::SimVisit(_) => "visit",
         AppEvent::SimSettings(_) => "settings",
@@ -377,11 +382,13 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(matches!(parse(r#"{"ask_autostart":true}"#), Some(AppEvent::SimAskAutostart)));
-        let Some(AppEvent::SimTour(4, found)) = parse(r#"{"tour":4,"helpers":["claude","codex"]}"#) else {
+        let Some(AppEvent::SimTour(7, found, 1)) = parse(r#"{"tour":7,"helpers":["claude","codex"]}"#) else {
             panic!("no es la visita")
         };
         assert!(found.get(notchi_core::agent_hooks::Helper::Codex) && !found.get(notchi_core::agent_hooks::Helper::Cursor));
-        assert!(parse(r#"{"tour":4,"helpers":["nobody"]}"#).is_none());
+        assert!(parse(r#"{"tour":7,"helpers":["nobody"]}"#).is_none());
+        assert!(matches!(parse(r#"{"tour":4,"part":3}"#), Some(AppEvent::SimTour(4, _, 3))));
+        assert!(matches!(parse(r#"{"guide_done":true}"#), Some(AppEvent::GuideDone)));
         assert!(parse(r#"{"nada":1}"#).is_none());
         assert!(parse("no es json").is_none());
     }

@@ -9,6 +9,7 @@
 mod controls;
 pub mod frame;
 mod glass;
+mod guide;
 mod search;
 mod sections;
 mod sidebar;

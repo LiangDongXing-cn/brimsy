@@ -3,7 +3,7 @@
 //! derecha), puntos de página abajo que al pasar el ratón se convierten en
 //! una barra de iconos, y flechas laterales para cambiar de página.
 
-use crate::commands::Command;
+use crate::commands::{Command, TourCmd};
 use crate::gfx::TextStyle;
 use crate::icons::Icon;
 use crate::pages::PageKind;
@@ -24,10 +24,10 @@ const DOTS_X: f32 = 210.0;
 /// Lo que tardan los puntos en bajar con el borde.
 pub(super) const LOW_S: f64 = 0.24;
 /// Punto inactivo, activo y hueco entre puntos.
-pub(super) const DOT: f32 = 3.6;
-pub(super) const DOT_ACTIVE: f32 = 15.0;
+const DOT: f32 = 3.6;
+const DOT_ACTIVE: f32 = 15.0;
 pub const DOT_GAP: f32 = 4.5;
-pub(super) const DOT_H: f32 = 3.6;
+const DOT_H: f32 = 3.6;
 /// Barra de iconos (al pasar sobre los puntos): botón y hueco.
 pub const ICON_BTN: f32 = 22.0;
 pub const ICON_GAP: f32 = 8.0;
@@ -49,6 +49,8 @@ const BACK: (f32, f32) = (64.0, 20.0);
 const BACK_Y: f32 = 12.0;
 /// Lo que tardan las de los lados en bajar o subir al cambiar de panel (s).
 const ARROW_GLIDE_S: f64 = 0.24;
+/// Lo que tarda la fila de prueba en bajar en lugar de la barra de estado (s).
+const LEND_S: f64 = 0.3;
 /// Hasta dónde sienten el puntero.
 const ARROW_REACH: f32 = 30.0;
 /// Lo que la barra de estado deja libre a cada lado.
@@ -198,6 +200,8 @@ pub struct HeaderUi {
     panel_arrows_y: Glide,
     /// Y en la fila de la barra de tareas.
     row: Wave,
+    /// Cuánto se ve la que presta la visita guiada.
+    lent: Glide,
     /// El último número que llevó la campana.
     pub badge: Option<String>,
     /// Cuánto se aparta la barra de estado para la miniatura de un vídeo.
@@ -218,6 +222,7 @@ impl Default for HeaderUi {
             panel_arrows: [Wave::default(); 3],
             panel_arrows_y: Glide::default(),
             row: Wave::default(),
+            lent: Glide::default(),
             badge: None,
             shift: Spring::smooth(0.0),
             just_opened: true,
@@ -358,7 +363,24 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
     // --- barra de estado
     let cy = body.y + TOP_Y;
     // En el modo Letras no hay sitio a la izquierda (la carátula).
-    let row = st.settings.taskbar_row && !lyrics;
+    // De prueba, la barra de estado sube y la fila baja en su lugar; puesta, ya
+    // está.
+    let k = if st.settings.taskbar_row || st.row_in_bar {
+        1.0
+    } else {
+        let secs = if ui.input.calm { 0.0 } else { LEND_S };
+        let (k, moving) = st.ui.header.lent.toward(st.row_shown() as u8 as f32, secs, ui.now);
+        if moving {
+            ui.request_anim();
+        }
+        k
+    };
+    let row = k >= 0.5 && !lyrics;
+    let lift = if lyrics {
+        0.0
+    } else {
+        -2.0 * TOP_Y * (1.0 - (2.0 * k - 1.0).abs())
+    };
     let pc = pc_battery(st);
     let video = page == PageKind::Music && st.media.as_ref().is_some_and(|m| m.is_video());
     let bar = if lyrics || row { None } else { device_bar(st, video) };
@@ -383,6 +405,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
         h.step_shift(Some(to), dt);
         h.shift.value + status_shift(body.w, pc, false)
     };
+    let still = ui.c.save_transform();
+    ui.c.translate(0.0, lift);
     if row {
         if !st.row_apart {
             taskbar_row(ui, st, body, cy);
@@ -395,6 +419,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
         };
         status_bar(ui, st, Rect::new(body.x, body.y, end, body.h), cy, shift, pc, bar);
     }
+    ui.c.restore_transform(still);
 
     // --- flechas laterales
     // Dan la vuelta, como el deslizamiento: tras la última va la primera.
@@ -505,6 +530,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics: bool) {
         }
         if let Some(p) = go {
             st.cmd(Command::SetPage(p));
+            st.cmd(Command::Tour(TourCmd::Jumped));
         }
     }
 }

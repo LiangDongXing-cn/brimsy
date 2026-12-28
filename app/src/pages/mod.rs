@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod clipboard;
+pub mod coach;
 pub mod devices;
 pub mod header;
 pub mod lyrics;
@@ -200,6 +201,11 @@ pub fn ordered_pages(p: &notchi_core::settings::PageToggles) -> Vec<PageKind> {
 /// Las páginas encendidas, en el orden del usuario (D104, D128).
 pub fn enabled_pages(p: &notchi_core::settings::PageToggles) -> Vec<PageKind> {
     ordered_pages(p).into_iter().filter(|k| page_on(*k, p)).collect()
+}
+
+/// Las encendidas, un bit por cada una (`PageKind::index`).
+pub fn bits(p: &notchi_core::settings::PageToggles) -> u16 {
+    enabled_pages(p).into_iter().fold(0, |all, k| all | 1 << k.index())
 }
 
 pub fn page_on(k: PageKind, p: &notchi_core::settings::PageToggles) -> bool {

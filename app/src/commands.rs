@@ -23,15 +23,17 @@ pub enum TourCmd {
     Begin,
     /// Saltar o Hecho.
     End,
-    /// Al paso siguiente o al anterior.
+    /// Al paso siguiente, hecho o no, o a la elección anterior.
     Turn(bool),
+    /// Se pulsó el icono de una página.
+    Jumped,
+    /// Si la fila de la barra de tareas se queda.
+    Keep(bool),
     Face(notchi_core::settings::MascotKind),
     /// Conectar o desconectar un ayudante de IA.
     Link(notchi_core::agent_hooks::Helper, bool),
     /// Si arranca con Windows.
     Startup(bool),
-    /// Acabar en la ventana de ajustes.
-    Settings,
 }
 
 /// Órdenes al Pomodoro.
