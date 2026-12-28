@@ -113,7 +113,7 @@ They take the clock's place while you are away, sway to your music, get nervous 
 
 ## Your taskbar, in the notch
 
-The top row of the open notch has Start (which also does sums), search, the system icons, a clock and the notifications. Everything opens inside the notch. Swipe down on a page to open a panel, sideways to go round them and up to go back; arrows do the same without a touchpad. The Windows key can open its Start too, once you say so, and Settings → Taskbar turns the row off.
+The top row of the open notch has Start (which also does sums), search, the system icons, a clock and the notifications. Everything opens inside the notch. Swipe down on a page to open a panel, sideways to go round them and up to go back; arrows do the same without a touchpad. It is off until you want it: the tour lets you try it, and the switch is in Settings → Appearance → Taskbar. The Windows key can open its Start too, once you say so.
 
 <table>
 <tr>

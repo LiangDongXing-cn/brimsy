@@ -127,12 +127,8 @@ impl Line {
                 t!("El interruptor quita la que no use", "The switch hides one you don't use").to_string(),
             ),
             Line::Row => (
-                t!("El notch también es barra de tareas", "The notch is a taskbar too"),
-                t!(
-                    "Inicio, reloj e iconos arriba; aquí elige qué lleva",
-                    "Start, clock and icons on top; choose here what it has"
-                )
-                .to_string(),
+                t!("¿Barra de tareas en el notch?", "A taskbar in the notch?"),
+                t!("Con este interruptor la pone o la quita", "This switch turns it on or off").to_string(),
             ),
             Line::Mascot => (
                 t!("¿Qué hace su mascota?", "What does your mascot do?"),
@@ -623,8 +619,7 @@ fn shown(ui: &Ui, step: Step, seen: &Seen) -> Option<(u64, Rect)> {
             return Some((wid("set.style"), all.inset(-6.0, -6.0)));
         }
         Step::Pages => wid_n("set.page.drag", *seen.settings.pages.order.0.first()? as u64),
-        Step::Row if !seen.settings.taskbar_row => wid("set.taskbar_row"),
-        Step::Row => wid("set.taskbar_search"),
+        Step::Row => wid("set.taskbar_row"),
         Step::Keys => wid_n("set.key.list", notchi_core::shortcuts::Action::Open.index() as u64),
         step => fold(step)?,
     };

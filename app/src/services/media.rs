@@ -812,11 +812,15 @@ impl Worker {
             .iter()
             .map(|t| !t.dead && playback_status(&t.session) == PlaybackStatus::Playing)
             .collect();
-        let held = self.choice.hold(&self.players(&playing), crate::clock::mono());
+        let players = self.players(&playing);
+        let held = self.choice.hold(&players, crate::clock::mono());
         if let Some(i) = held.and_then(|sid| self.index_of(sid)) {
             return Some(i);
         }
         self.just_picked = false;
+        if let Some(i) = self.choice.latest(&players).and_then(|sid| self.index_of(sid)) {
+            return Some(i);
+        }
         let prev = self.chosen.and_then(|sid| self.index_of(sid));
         pick_session(cur, prev, &playing, &alive)
     }

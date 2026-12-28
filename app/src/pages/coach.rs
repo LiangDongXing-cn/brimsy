@@ -231,10 +231,7 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
         ),
         Task::Keep => Line::new(
             keep,
-            t!(
-                "Se cambia cuando quiera en Configuración.",
-                "You can change it any time in Settings."
-            ),
+            t!("Enseguida le enseño dónde se cambia.", "I'll show you where to change it later."),
             Button::Keep,
         ),
         Task::Aside => {

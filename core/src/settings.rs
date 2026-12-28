@@ -1235,9 +1235,9 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient")]
     pub battery_style: BatteryStyle,
     /// La fila de arriba hace de barra de tareas (Inicio, iconos del sistema,
-    /// reloj y avisos), y si lleva buscador. A quien ya usaba Brimsy antes de
-    /// que la hubiera no le sale sola: unos ajustes que no la nombran, sin ella.
-    #[serde(default = "no", deserialize_with = "or_bool::<_, false>")]
+    /// reloj y avisos), y si lleva buscador. Apagada de serie: la visita la
+    /// enseña y pregunta si se queda.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
     pub taskbar_row: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub taskbar_search: bool,
@@ -1397,7 +1397,7 @@ impl Default for Settings {
             video_thumb: true,
             closed_battery: ClosedBattery::Always,
             battery_style: BatteryStyle::Block,
-            taskbar_row: true,
+            taskbar_row: false,
             taskbar_search: true,
             taskbar_hides_dock: true,
             taskbar_win_key: false,
@@ -2037,8 +2037,7 @@ b	c"
             bluetooth: true,
             network: true,
             in_use: true,
-            // La fila de la barra de tareas viene puesta, con su campana.
-            bell: true,
+            bell: false,
             brightness: true,
             keys: true,
             devices: false,
@@ -2046,8 +2045,9 @@ b	c"
         };
         assert_eq!(needs(&Settings::default()), all);
         let mut s = Settings::default();
+        s.taskbar_row = true;
+        assert!(needs(&s).bell);
         s.taskbar_row = false;
-        assert!(!needs(&s).bell);
         s.pages.music = false;
         assert!(needs(&s).media && !needs(&s).lyrics, "sin Música con el ecualizador");
         s.equalizer = false;
@@ -2079,12 +2079,9 @@ b	c"
     }
 
     #[test]
-    fn the_taskbar_row_is_on_from_the_start_and_brings_what_it_shows() {
+    fn the_taskbar_row_is_off_until_asked_for_and_brings_what_it_shows() {
         let mut s = Settings::default();
-        assert!(s.taskbar_row && s.taskbar_search && !s.taskbar_win_key);
-        let old: Settings = serde_json::from_str(r#"{"settings_version":6,"minimal":true}"#).unwrap();
-        assert!(!old.taskbar_row, "quien ya estaba sigue como estaba");
-        s.taskbar_row = false;
+        assert!(!s.taskbar_row && s.taskbar_search && !s.taskbar_win_key);
         s.huds.volume = false;
         s.pages.music = false;
         s.notices.network = false;

@@ -113,7 +113,7 @@ Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen n
 
 ## Su barra de tareas, en el notch
 
-La fila de arriba del notch abierto lleva Inicio (que también hace cuentas), la búsqueda, los iconos del sistema, un reloj y las notificaciones. Todo se abre dentro del notch. Deslice hacia abajo en una página para abrir un panel, a los lados para recorrerlos y hacia arriba para volver; sin panel táctil lo hacen las flechas. La tecla de Windows también puede abrir su Inicio, si usted quiere, y Configuración → Barra de tareas apaga la fila.
+La fila de arriba del notch abierto lleva Inicio (que también hace cuentas), la búsqueda, los iconos del sistema, un reloj y las notificaciones. Todo se abre dentro del notch. Deslice hacia abajo en una página para abrir un panel, a los lados para recorrerlos y hacia arriba para volver; sin panel táctil lo hacen las flechas. Está apagada hasta que usted la quiera: la visita se la deja probar, y el interruptor está en Configuración → Apariencia → Barra de tareas. La tecla de Windows también puede abrir su Inicio, si usted quiere.
 
 <table>
 <tr>

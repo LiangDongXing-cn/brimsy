@@ -53,6 +53,8 @@ struct Pick {
 pub struct Choice {
     pick: Option<Pick>,
     seen: Vec<Seen>,
+    /// El último que empezó a sonar, y su app.
+    latest: Option<(u64, String)>,
 }
 
 impl Choice {
@@ -85,6 +87,23 @@ impl Choice {
             same.or_else(|| known.iter().find(|s| s.app == p.app && !there(s.id)))
         };
         let starts = |p: &Player| p.alive && p.playing && before(p).is_none_or(|s| s.quiet.is_some_and(|at| !recent(at)));
+        let mut started = players.iter().filter(|p| starts(p));
+        match (started.next(), started.next()) {
+            (Some(p), None) => self.latest = Some((p.id, p.app.clone())),
+            // Varios a la vez, como al arrancar: no se sabe cuál.
+            (Some(_), Some(_)) => self.latest = None,
+            (None, _) => {
+                self.latest = self.latest.take().and_then(|(id, app)| {
+                    if let Some(p) = players.iter().find(|p| p.id == id) {
+                        let gap = known.iter().any(|s| s.id == id && s.quiet.is_none_or(recent));
+                        return (p.alive && (p.playing || gap)).then_some((id, app));
+                    }
+                    let same = players.iter().find(|p| p.app == app && !known.iter().any(|s| s.id == p.id));
+                    let gap = known.iter().any(|s| s.id == id);
+                    same.map(|p| p.id).or(gap.then_some(id)).map(|id| (id, app))
+                });
+            }
+        }
         self.pick = self.pick.take().and_then(|mut k| {
             match players.iter().find(|p| p.id == k.id) {
                 Some(p) if !p.alive => return None,
@@ -125,6 +144,14 @@ impl Choice {
         self.pick.as_ref().map(|k| k.id).filter(|id| there(*id))
     }
 
+    /// El último que empezó, si suena. Con dos a la vez Windows puede seguir
+    /// señalando al de antes (issue 3); lo que se quiere ver es lo que se acaba
+    /// de poner. Vale lo de la última mirada de `hold`.
+    pub fn latest(&self, players: &[Player]) -> Option<u64> {
+        let (id, _) = self.latest.as_ref()?;
+        players.iter().any(|p| p.id == *id && p.alive && p.playing).then_some(*id)
+    }
+
     /// Suelta al elegido, si lo hay: no se le puede enseñar.
     pub fn let_go(&mut self) -> bool {
         self.pick.take().is_some()
@@ -152,6 +179,42 @@ mod tests {
         c.next(Some(1), &both);
         assert_eq!(c.hold(&both, 0.1), Some(2));
         c
+    }
+
+    #[test]
+    fn the_last_to_start_is_the_one_shown() {
+        let mut c = Choice::default();
+        let look = |c: &mut Choice, all: &[Player], now: f64| {
+            c.hold(all, now);
+            c.latest(all)
+        };
+        let both = |a: bool, b: bool| [p(1, "edge", a), p(2, "brave", b)];
+        assert_eq!(look(&mut c, &both(true, true), 0.0), None, "al arrancar decide Windows");
+        assert_eq!(look(&mut c, &both(true, false), 1.0), None);
+        assert_eq!(
+            look(&mut c, &both(true, true), 9.0),
+            Some(2),
+            "volvió a empezar con el otro sonando"
+        );
+        assert_eq!(look(&mut c, &both(true, true), 60.0), Some(2));
+        // Entre dos canciones se para un momento: es el mismo que sigue.
+        assert_eq!(look(&mut c, &both(true, false), 61.0), None);
+        assert_eq!(look(&mut c, &both(true, true), 61.5), Some(2));
+        // Parado de verdad, ya no; y al empezar el otro, el otro.
+        look(&mut c, &both(true, false), 70.0);
+        assert_eq!(look(&mut c, &both(false, false), 80.0), None);
+        assert_eq!(look(&mut c, &both(true, false), 90.0), Some(1));
+    }
+
+    #[test]
+    fn the_last_to_start_may_come_back_with_another_session() {
+        let mut c = Choice::default();
+        c.hold(&[p(1, "edge", true)], 0.0);
+        c.hold(&[p(1, "edge", true), p(2, "brave", true)], 5.0);
+        c.hold(&[p(1, "edge", true)], 6.0);
+        let back = [p(1, "edge", true), p(3, "brave", true)];
+        c.hold(&back, 6.5);
+        assert_eq!(c.latest(&back), Some(3));
     }
 
     #[test]
