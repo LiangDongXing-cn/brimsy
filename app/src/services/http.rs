@@ -83,6 +83,8 @@ pub struct MtaGuard {
 
 impl MtaGuard {
     pub fn new() -> Self {
+        #[cfg(test)]
+        keep_com();
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr == RPC_E_CHANGED_MODE {
             crate::pwarn!("http: called on a single-threaded apartment thread; requests block this thread");
@@ -91,6 +93,17 @@ impl MtaGuard {
         }
         Self { initialized: hr.is_ok() }
     }
+}
+
+/// COM en marcha hasta el final, como en la aplicación, donde lo sostiene el
+/// hilo principal. Sin él, al salir el último hilo de una prueba se descargan
+/// las DLL de WinRT, y las fábricas que `windows` guarda apuntan a la nada.
+#[cfg(test)]
+pub(crate) fn keep_com() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+    });
 }
 
 impl Default for MtaGuard {
