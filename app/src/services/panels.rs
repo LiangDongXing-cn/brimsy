@@ -8,7 +8,7 @@
 //! Las llamadas son las mismas que usa el centro de control de Rusty Files
 //! (MIT, de gelenmedya), donde llevan tiempo probadas.
 
-mod agenda;
+pub(super) mod agenda;
 pub mod bt;
 mod net;
 pub mod notes;

@@ -45,6 +45,9 @@ pub struct Store {
     /// De lo que se llena de los ayudantes de IA, lo que ya se dijo.
     #[serde(deserialize_with = "crate::todo::lenient")]
     pub nearly: crate::nearly::Told,
+    /// Las citas de las que ya se avisó: reiniciar Brimsy no lo repite.
+    #[serde(deserialize_with = "crate::todo::lenient")]
+    pub appointments_told: crate::appointments::Told,
 }
 
 impl Default for Store {
@@ -57,6 +60,7 @@ impl Default for Store {
             todo: crate::todo::Todo::default(),
             shelf: crate::shelf::Shelf::default(),
             nearly: crate::nearly::Told::default(),
+            appointments_told: Default::default(),
         }
     }
 }

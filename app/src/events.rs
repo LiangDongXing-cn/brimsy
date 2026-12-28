@@ -244,6 +244,12 @@ pub enum AppEvent {
     },
     /// Solo pruebas: ha salido una versión, y cuánto se lleva bajado.
     SimUpdate(notchi_core::update::Version, Option<u8>),
+    /// Los calendarios apuntados cambiaron, o cómo les va.
+    Calendars,
+    /// Las citas que vienen, para el aviso de antes.
+    Upcoming(Vec<notchi_core::appointments::Upcoming>),
+    /// Solo pruebas: el aviso de una cita.
+    SimAppointment(notchi_core::ical::Occurrence),
     /// Solo pruebas: el aviso de moverse.
     SimMove,
     /// Una descarga que llegó al Estante, o que no cupo (solo su aviso).

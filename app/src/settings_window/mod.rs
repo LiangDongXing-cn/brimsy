@@ -102,6 +102,8 @@ pub enum Section {
     Pomodoro,
     Water,
     Todo,
+    /// Los calendarios del usuario y el aviso antes de una cita.
+    Calendar,
     About,
     /// Lo nuevo de esta versión.
     News,
@@ -110,7 +112,7 @@ pub enum Section {
 
 impl Section {
     #[allow(dead_code)]
-    pub const ALL: [Section; 21] = [
+    pub const ALL: [Section; 22] = [
         Section::General,
         Section::Hiding,
         Section::Shortcuts,
@@ -130,6 +132,7 @@ impl Section {
         Section::Pomodoro,
         Section::Water,
         Section::Todo,
+        Section::Calendar,
         Section::About,
         Section::News,
     ];
@@ -155,6 +158,7 @@ impl Section {
             Section::Pomodoro => "Pomodoro",
             Section::Water => t!("Agua", "Water"),
             Section::Todo => t!("Tareas", "Tasks"),
+            Section::Calendar => t!("Calendario", "Calendar"),
             Section::About => t!("Acerca de", "About"),
             Section::News => t!("Novedades", "What's new"),
         }
@@ -181,6 +185,7 @@ impl Section {
             Section::Pomodoro => Icon::Timer,
             Section::Water => Icon::Drop,
             Section::Todo => Icon::ListChecks,
+            Section::Calendar => Icon::Calendar,
             Section::About => Icon::Info,
             Section::News => Icon::File,
         }
@@ -851,7 +856,8 @@ impl SettingsWindow {
         // Con un campo de texto enfocado, las teclas son suyas; Escape, Enter
         // y Tab lo sueltan (D126).
         if self.input.edit.is_some() {
-            let adds = k == VK_RETURN && self.input.focused == Some(sections::own_tools::new_field());
+            let new = [sections::own_tools::new_field(), sections::calendar::new_field()];
+            let adds = k == VK_RETURN && self.input.focused.is_some_and(|f| new.contains(&f));
             if !adds && matches!(k, VK_ESCAPE | VK_RETURN | VK_TAB) {
                 self.input.focused = None;
                 self.input.edit = None;
@@ -1185,6 +1191,7 @@ fn cancel_press(input: &mut Input) {
 impl Drop for SettingsWindow {
     fn drop(&mut self) {
         self.glass = None;
+        sections::calendar::forget();
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
@@ -1288,6 +1295,7 @@ mod tests {
                 "Pomodoro",
                 "Water",
                 "Tasks",
+                "Calendar",
                 "About",
                 "What's new"
             ]

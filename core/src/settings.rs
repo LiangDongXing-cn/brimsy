@@ -1286,6 +1286,10 @@ pub struct Settings {
     /// Cómo se escribe la fecha del notch cerrado (D128).
     #[serde(deserialize_with = "lenient")]
     pub date_format: DateFormat,
+    /// Cuántos minutos antes de una cita se avisa
+    /// (`appointments::LEAD_OPTIONS`); 0, nunca.
+    #[serde(deserialize_with = "or_u32::<_, 0>")]
+    pub appointment_notice: u32,
     #[serde(deserialize_with = "lenient")]
     pub todo: TodoSettings,
     /// Las pausas para moverse.
@@ -1399,6 +1403,7 @@ impl Default for Settings {
             clock_date: false,
             time_format: TimeFormat::System,
             date_format: DateFormat::Full,
+            appointment_notice: 0,
             todo: TodoSettings::default(),
             moves: MoveSettings::default(),
             style: Style::Classic,
@@ -1699,6 +1704,10 @@ impl Settings {
         self.agents.done_after_s = self.agents.done_after_s.min(DONE_AFTER_MAX);
         self.todo.snooze_min = self.todo.snooze_min.clamp(1, 60);
         self.moves.every_min = self.moves.every_min.clamp(MOVE_RANGE.0, MOVE_RANGE.1);
+        // Un número que nadie pudo elegir no enciende el aviso.
+        if !crate::appointments::LEAD_OPTIONS.contains(&self.appointment_notice) {
+            self.appointment_notice = 0;
+        }
         self.mascot_after_s = *MASCOT_AFTER_OPTIONS
             .iter()
             .min_by_key(|o| o.abs_diff(self.mascot_after_s))
@@ -1816,6 +1825,10 @@ b	c"
         s.pomodoro.focus_min = 500;
         s.pomodoro.short_min = 99;
         s.todo.snooze_min = 0;
+        s.appointment_notice = 7;
+        assert_eq!(s.clone().sanitized().appointment_notice, 0, "nadie pudo elegir siete");
+        s.appointment_notice = 15;
+        assert_eq!(s.clone().sanitized().appointment_notice, 15);
         s.mascot_after_s = 100;
         s.settings_version = 99;
         let s = s.sanitized();

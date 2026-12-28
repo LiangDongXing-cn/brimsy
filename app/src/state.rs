@@ -42,6 +42,8 @@ pub enum PeekKind {
     Water,
     /// "Time's up" de una tarea (spec 6.4, D75): Snooze y Done.
     Task(u64),
+    /// Una cita está al caer: un clic enseña su día en el calendario.
+    Appointment(notchi_core::ical::Occurrence),
     /// Toca moverse un poco (`notchi_core::moves`): con botón Vale.
     Move,
     /// "¿Iniciar Notchi con Windows?", una vez, como complemento de Rusty

@@ -58,7 +58,7 @@ const NOTE_X: f32 = 34.0;
 const GROUP: f32 = 26.0;
 const MAX_NOTES: f32 = 236.0;
 /// Lo de la agenda, junto a las tareas con el color de su lista.
-const AGENDA: Color = palette::BLUE;
+pub const AGENDA: Color = palette::BLUE;
 /// El calendario.
 const CELL: (f32, f32) = (27.0, 23.0);
 const MONTH_H: f32 = 26.0;

@@ -668,6 +668,10 @@ pub struct App {
     gear: notchi_core::devices::news::GearWatch,
     /// Hasta cuándo lo que sale al leer las baterías ya estaba.
     gear_quiet_until: f64,
+    /// Las citas de los próximos dos días, si hay que avisar de ellas.
+    upcoming: Vec<notchi_core::appointments::Upcoming>,
+    /// La que se veía cuando algo la tapó: vuelve a salir, sin sonar.
+    appointment_again: Option<notchi_core::appointments::Upcoming>,
     /// `STABAR_SIMULATE=1` al arrancar: se aceptan eventos de prueba (D90).
     simulate: bool,
     /// El cristal del Esmerilado y el Líquido: la copia de la pantalla y la
@@ -832,6 +836,8 @@ impl App {
             lang: None,
             charger_changed_at: None,
             resumed_at: None,
+            upcoming: Vec::new(),
+            appointment_again: None,
             gear: Default::default(),
             gear_quiet_until: clock::mono() + GEAR_SETTLE_S,
             simulate: std::env::var("STABAR_SIMULATE").is_ok_and(|v| v == "1"),
@@ -1701,6 +1707,7 @@ impl App {
                     }
                     WTS_SESSION_UNLOCK => {
                         self.locked = false;
+                        self.check_appointments();
                         self.request_frame();
                     }
                     _ => {}
@@ -1837,6 +1844,8 @@ impl App {
         self.schedule_minute_timer();
         self.pomodoro_tick();
         self.schedule_pomodoro();
+        self.check_appointments();
+        services::calendars::look_again();
         self.check_tasks();
         self.check_water();
         self.request_frame();
@@ -1912,6 +1921,8 @@ impl App {
                 services::keys::set_aside_keys(self.st.settings.aside.keys());
                 self.sync_windows(None);
                 if self.services.is_none() {
+                    let notice = self.st.settings.appointment_notice > 0;
+                    services::calendars::init(self.sink.clone(), self.simulate, notice);
                     self.services = Some(services::Services::start(&self.sink, &needs(&self.st.settings)));
                 }
             }
@@ -1931,6 +1942,7 @@ impl App {
                 // Un ayudante del que no se supo más.
                 self.play_along();
                 self.pomodoro_tick();
+                self.check_appointments();
                 self.check_tasks();
                 self.check_water();
                 self.check_moves();
@@ -2379,6 +2391,19 @@ impl App {
                 }
             }
             AppEvent::SimMove => self.offer_move(),
+            AppEvent::Calendars => self.refresh_settings_window(),
+            AppEvent::Upcoming(list) => {
+                // Uno que se cruzó con el apagado ya no cuenta.
+                if self.st.settings.appointment_notice > 0 {
+                    self.upcoming = list;
+                    self.check_appointments();
+                }
+            }
+            AppEvent::SimAppointment(a) => {
+                if !self.must_wait(Caller::Reminders) {
+                    self.show_peek(PeekKind::Appointment(a), false);
+                }
+            }
             AppEvent::SimDownload { name, kept } => self.offer_system(PeekKind::Download { name, more: 0, kept }),
             AppEvent::SimWater => {
                 if arrive(self.covered(), self.showing(), Incoming::System) == Verdict::Show {
@@ -2445,6 +2470,9 @@ impl App {
                 if let Some(s) = &self.services {
                     s.refresh_devices();
                 }
+                services::calendars::nudge();
+                services::calendars::look_again();
+                self.check_appointments();
                 self.net.forget();
                 self.net_news(None);
             }
@@ -2520,6 +2548,9 @@ impl App {
                 self.request_frame();
             }
             AppEvent::Network { online, wifi } => {
+                if online && self.st.online.is_some_and(|(was, _)| !was) {
+                    services::calendars::nudge();
+                }
                 self.st.online = Some((online, wifi.is_some()));
                 self.st.wifi_name = wifi.clone();
                 if online {
@@ -2742,7 +2773,9 @@ impl App {
         self.st.panel = Some(kind);
         // Como el planificador: la ventana crece antes que el contorno (D62).
         self.big_surface = true;
-        if !self.simulate {
+        // Una prueba con su propio calendario enseña ese.
+        let own = kind == notchi_core::panels::Kind::Calendar && services::calendars::pretends();
+        if !self.simulate || own {
             self.panel_service = services::panels::PanelService::start(kind, self.sink.clone());
         }
         self.sync_mic();
@@ -3889,12 +3922,38 @@ impl App {
         }
     }
 
-    /// Con el notch cerrado y libre, el siguiente aviso que espera: primero
-    /// las tareas cuyo aviso siga valiendo (abiertas y con el mismo momento;
-    /// D76), después el agua si aún hace falta (D75).
+    /// El aviso de la próxima cita, si le toca y el notch está libre; si no, se
+    /// vuelve a mirar cuando lo esté: no hay cola, vale mientras no haya
+    /// empezado hace rato. Con el PC bloqueado también espera, que al despertar
+    /// nadie lo vería. El log no dice de qué cita es.
+    fn check_appointments(&mut self) -> bool {
+        let lead = self.st.settings.appointment_notice;
+        if lead == 0 || self.locked || self.must_wait(Caller::Reminders) {
+            return false;
+        }
+        let now = clock::unix_now().div_euclid(60);
+        let told = &mut self.st.store.appointments_told;
+        let Some(u) = notchi_core::appointments::due(&self.upcoming, told, now, lead).cloned() else {
+            return false;
+        };
+        told.add(&u, now);
+        self.store_changed();
+        pinfo!("appointments: notice");
+        let sound = self.appointment_again.take().as_ref() != Some(&u);
+        self.show_peek(PeekKind::Appointment(u.what), sound);
+        true
+    }
+
+    /// Con el notch cerrado y libre, el siguiente aviso que espera: primero la
+    /// cita que está al caer, luego las tareas cuyo aviso siga valiendo
+    /// (abiertas y con el mismo momento; D76), después el agua si aún hace falta
+    /// (D75).
     fn show_next_alert(&mut self) {
         if self.must_wait(Caller::Reminders) {
             return self.show_late();
+        }
+        if self.check_appointments() {
+            return;
         }
         let now = clock::local_now();
         let wanted = water::reminder_still_wanted(&now, &self.st.store.water, self.st.store.water_reminded, &self.st.settings.water);
@@ -4360,9 +4419,15 @@ impl App {
 
     /// El recordatorio que se ve volverá a salir (sin sonar otra vez).
     fn requeue_peek(&mut self) {
-        match self.peek {
+        match &self.peek {
             Some(PeekKind::Water) => self.water_queue.hidden_by_auto_open(),
-            Some(PeekKind::Task(id)) => self.task_alerts.requeue_front(id),
+            Some(PeekKind::Task(id)) => self.task_alerts.requeue_front(*id),
+            Some(PeekKind::Appointment(a)) => {
+                if let Some(u) = self.upcoming.iter().find(|u| u.what == *a) {
+                    self.st.store.appointments_told.forget(u);
+                    self.appointment_again = Some(u.clone());
+                }
+            }
             _ => {}
         }
     }
@@ -5272,6 +5337,13 @@ impl App {
         }
         if !new.pages.water || !new.water.reminders {
             self.water_queue.clear();
+        }
+        if old.appointment_notice != new.appointment_notice {
+            services::calendars::set_notice(new.appointment_notice > 0);
+            if new.appointment_notice == 0 {
+                self.upcoming.clear();
+                self.appointment_again = None;
+            }
         }
         if e.task_alerts_off {
             self.task_alerts = TaskAlerts::default();
@@ -6560,6 +6632,11 @@ impl App {
                 }
                 Command::OpenAgent => self.go_to_agent(),
                 Command::GoToAgent(who, session) => self.go_to_session(who, session),
+                Command::OpenCalendar(day) => {
+                    self.dismiss_peek();
+                    self.toggle_from_afar(notchi_core::panels::Kind::Calendar);
+                    self.st.ui.panels = pages::panels::PanelsUi::open_at(day);
+                }
                 Command::PlanDay(day) => {
                     self.open_planner(None);
                     self.st.ui.planner.select(day);
@@ -6724,7 +6801,9 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Peek(PeekKind::Snip) => crate::snip_peek::draw(ui, st, body),
         Mode::Peek(PeekKind::AskLinks) => activities::draw_links_peek(ui, st, body),
         Mode::Peek(PeekKind::AskAutostart) => activities::draw_autostart_peek(ui, st, body),
-        Mode::Peek(k @ (PeekKind::Note(_) | PeekKind::Updated | PeekKind::Update(_))) => activities::draw_click_peek(ui, st, body, k),
+        Mode::Peek(k @ (PeekKind::Note(_) | PeekKind::Appointment(_) | PeekKind::Updated | PeekKind::Update(_))) => {
+            activities::draw_click_peek(ui, st, body, k)
+        }
         Mode::Peek(k) => {
             if let PeekKind::Agent(n) = k {
                 if activities::whole_click(ui, body) {
@@ -7150,6 +7229,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Network { online: true, .. } => "network back",
         PeekKind::Water => "water",
         PeekKind::Task(_) => "task",
+        PeekKind::Appointment(_) => "appointment",
         PeekKind::Move => "move",
         PeekKind::AskAutostart => "autostart question",
         PeekKind::AskLinks => "AI helpers question",
@@ -7163,7 +7243,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
 fn is_reminder(kind: &PeekKind) -> bool {
     matches!(
         kind,
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks
+        PeekKind::Water | PeekKind::Task(_) | PeekKind::Appointment(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks
     )
 }
 
@@ -7172,7 +7252,7 @@ fn is_reminder(kind: &PeekKind) -> bool {
 fn caller_of(kind: &PeekKind) -> Option<Caller> {
     Some(match kind {
         PeekKind::Snip | PeekKind::Zip { .. } => return None,
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move => Caller::Reminders,
+        PeekKind::Water | PeekKind::Task(_) | PeekKind::Appointment(_) | PeekKind::Move => Caller::Reminders,
         PeekKind::Agent(_) => Caller::Helpers,
         PeekKind::Note(n) => note_caller(n),
         PeekKind::Charger { .. }
@@ -7199,7 +7279,7 @@ fn note_caller(n: &notchi_core::panels::Note) -> Caller {
 fn peek_chime(kind: &PeekKind) -> Option<Chime> {
     match kind {
         PeekKind::Water => Some(Chime::Water),
-        PeekKind::Task(_) => Some(Chime::Task),
+        PeekKind::Task(_) | PeekKind::Appointment(_) => Some(Chime::Task),
         PeekKind::Note(_) => Some(Chime::Note),
         _ => None,
     }
@@ -7372,6 +7452,7 @@ fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Network { .. } => s.notices.network,
         PeekKind::Water => s.pages.water && s.water.reminders,
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
+        PeekKind::Appointment(_) => s.appointment_notice > 0,
         PeekKind::Move => s.moves.on,
         PeekKind::Download { .. } => shelf_takes_downloads(s),
         PeekKind::Zip { .. } => true,
@@ -7959,6 +8040,24 @@ mod tests {
         assert!(system_peek_allowed(&PeekKind::AskAutostart, &Settings::default()));
         assert_eq!(peek_page(&PeekKind::AskAutostart), None);
         assert!(!is_reminder(&charger));
+    }
+
+    #[test]
+    fn an_appointment_is_a_reminder_that_starts_off() {
+        let k = PeekKind::Appointment(notchi_core::ical::Occurrence {
+            day: Date::from_days(20_000),
+            time: Some(900),
+            title: "Dentist".into(),
+            place: String::new(),
+        });
+        assert!(is_reminder(&k) && caller_of(&k) == Some(Caller::Reminders));
+        assert!(!system_peek_allowed(&k, &Settings::default()));
+        let on = Settings {
+            appointment_notice: 10,
+            ..Default::default()
+        };
+        assert!(system_peek_allowed(&k, &on));
+        assert!(!format!("{k:?}").contains("Dentist"), "el nombre no llega al log");
     }
 
     #[test]
