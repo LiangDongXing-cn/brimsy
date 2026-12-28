@@ -32,7 +32,14 @@ const GROUPS: [&[Section]; 6] = [
         Section::Calendar,
         Section::Devices,
     ],
-    &[Section::Notices],
+    &[
+        Section::Notices,
+        Section::AppNotices,
+        Section::PcNotices,
+        Section::NoticeSound,
+        Section::Huds,
+        Section::Breaks,
+    ],
     &[Section::Agents, Section::AgentPage, Section::AgentNotices],
     &[Section::About, Section::News],
 ];
@@ -61,6 +68,7 @@ pub fn label(s: Section) -> &'static str {
         Section::General => t!("Comportamiento", "Behavior"),
         Section::Appearance => t!("Aspecto", "Look"),
         Section::Pages => t!("Orden y visibilidad", "Order and visibility"),
+        Section::Notices => t!("No molestar", "Do not disturb"),
         Section::Agents => t!("Conexiones", "Connections"),
         Section::About => t!("Versión", "Version"),
         s => s.title(),

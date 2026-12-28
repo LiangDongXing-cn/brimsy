@@ -288,6 +288,11 @@ pub fn draw(
         Section::Hiding => hiding(ui, ctl, &mut p, &mut s),
         Section::Pages => pages(ui, ctl, &mut p, &mut s),
         Section::Notices => notices(ui, ctl, &mut p, &mut s),
+        Section::AppNotices => app_notices(ui, ctl, &mut p, &mut s),
+        Section::PcNotices => pc_notices(ui, ctl, &mut p, &mut s),
+        Section::NoticeSound => alert_sound(ui, ctl, &mut p, &mut s),
+        Section::Huds => huds(ui, ctl, &mut p, &mut s),
+        Section::Breaks => moves(ui, ctl, &mut p, &mut s),
         Section::Agents => agents::agents(ui, ctl, &mut p, &mut s),
         Section::AgentPage => agents::agent_page(ui, ctl, &mut p, &mut s),
         Section::AgentNotices => agents::agent_notices(ui, ctl, &mut p, &mut s),
@@ -1305,24 +1310,12 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.under(ui, ctl, (id, head, open), INDENT, |ui, ctl, p| {
         dnd_holds(ui, ctl, p, &mut s.dnd_holds)
     });
-    p.y -= CARD_GAP - notchi_core::settings_layout::ROW_GAP;
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-    switch_row(
-        ui,
-        ctl,
-        rows[0],
-        "set.in_use",
-        Some((Icon::Mic, Color::hex(0xFF9F0A))),
-        t!("Micrófono y cámara en uso", "Microphone and camera in use"),
-        Some(t!(
-            "Un punto en el notch mientras un programa los usa",
-            "A dot on the notch while a program uses them"
-        )),
-        &mut s.in_use_dot,
-    );
-    p.header(ui, ctl, t!("En lugar de los de Windows", "Instead of Windows' own"));
+}
+
+/// Los avisos de los programas, en lugar de los de Windows, y los recortes.
+fn app_notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let more = [t!("Los avisos de sus programas salen en el notch y no en la esquina. Para que no salgan dos veces, Brimsy calla los de Windows con su No molestar. Al apagar esto o cerrar Brimsy, Windows queda como estaba.", "Your programs' notifications come out in the notch instead of in the corner. So they don't show twice, Brimsy silences Windows with its Do not disturb. Turn this off or close Brimsy, and Windows is back as it was.")];
-    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 4], &more);
+    let rows = p.card_told_icons(ui, ctl, &[RowKind::TwoLine; 3], &more);
     let snips = s.pages.clipboard && s.clip_images;
     ctl.enable(ui, snips);
     switch_row(
@@ -1360,24 +1353,11 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         &mut s.windows_notes,
     );
     note_time(ui, ctl, rows[1], s);
-    let covered = s.huds.volume || s.huds.brightness;
-    ctl.enable(ui, covered);
-    switch_row(
-        ui,
-        ctl,
-        rows[3],
-        "set.hide_windows_hud",
-        Some((Icon::Volume, Color::hex(0x0A84FF))),
-        t!("Quitar la barra de volumen de Windows", "Hide Windows' volume bar"),
-        Some(t!(
-            "También la del brillo; las enseña el notch",
-            "The brightness one too, the notch shows them"
-        )),
-        &mut s.hide_windows_hud,
-    );
-    ctl.enable(ui, true);
-    p.header(ui, ctl, t!("Avisos", "Notifications"));
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 3]);
+}
+
+/// Lo que le pasa al PC y a lo que se conecta a él.
+fn pc_notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 4]);
     let n = &mut s.notices;
     switch_row(
         ui,
@@ -1403,9 +1383,24 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         )),
         &mut n.network,
     );
-    alert_sound(ui, ctl, p, s);
-    p.header(ui, ctl, t!("Al cambiar algo", "When you change something"));
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 4]);
+    switch_row(
+        ui,
+        ctl,
+        rows[3],
+        "set.in_use",
+        Some((Icon::Mic, Color::hex(0xFF9F0A))),
+        t!("Micrófono y cámara en uso", "Microphone and camera in use"),
+        Some(t!(
+            "Un punto en el notch mientras un programa los usa",
+            "A dot on the notch while a program uses them"
+        )),
+        &mut s.in_use_dot,
+    );
+}
+
+/// Lo que enseña el notch al cambiar algo: el volumen, el brillo, una tecla.
+fn huds(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 5]);
     let h = &mut s.huds;
     switch_row(
         ui,
@@ -1447,6 +1442,22 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         Some(t!("Dice a cuál ha cambiado", "Says which one you switched to")),
         &mut h.language,
     );
+    let covered = s.huds.volume || s.huds.brightness;
+    ctl.enable(ui, covered);
+    switch_row(
+        ui,
+        ctl,
+        rows[4],
+        "set.hide_windows_hud",
+        Some((Icon::Volume, Color::hex(0x0A84FF))),
+        t!("Quitar la barra de volumen de Windows", "Hide Windows' volume bar"),
+        Some(t!(
+            "También la del brillo; las enseña el notch",
+            "The brightness one too, the notch shows them"
+        )),
+        &mut s.hide_windows_hud,
+    );
+    ctl.enable(ui, true);
     p.note(
         ui,
         ctl,
@@ -1455,14 +1466,12 @@ fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "With Caps Lock and Keyboard language off, Brimsy stops watching the keyboard."
         ),
     );
-    moves(ui, ctl, p, s);
 }
 
 /// Las pausas para moverse, y cada cuánto si están encendidas.
 fn moves(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     use notchi_core::settings::MOVE_RANGE;
     let m = &mut s.moves;
-    p.header(ui, ctl, t!("Pausas", "Breaks"));
     let more = [t!(
         "Cinco minutos sin tocar el ratón ni el teclado ya cuentan como pausa. Durante una concentración del Pomodoro, espera.",
         "Five minutes away from the mouse and keyboard already count as a break. It waits while a Pomodoro focus is running."
@@ -1539,7 +1548,6 @@ fn gear_news(ui: &mut Ui, ctl: &mut Ctl, r: Rect, n: &mut notchi_core::settings:
 fn alert_sound(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     use notchi_core::settings::AlertSound;
     use notchi_core::settings_layout::ROW_H2;
-    p.header(ui, ctl, t!("Sonido", "Sound"));
     let area = p.free_card(ui, ctl, ROW_H2 + LISTEN_H);
     row(
         ui,

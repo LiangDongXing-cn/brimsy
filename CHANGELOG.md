@@ -29,6 +29,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 - The notch can follow you to another display: choose *Where the mouse is* or *Where you work* in *Settings → Display*. It moves after a moment, up out of one display and down into the other, and never while you use it, while it shows a notice, or to a display with a full-screen game or video. With the full-width bar on, it stays on the main display.
 
 ### Better
+- *Notifications and HUD* in Settings has parts of its own on the left, like the other groups: *Do not disturb*, *Apps and snips*, *PC and devices*, *Sound*, *Volume and keys* and *Breaks*.
 - Every page, shortcut and choice in Settings says in a line what it is for.
 - The charger notice shows a laptop instead of a monitor.
 

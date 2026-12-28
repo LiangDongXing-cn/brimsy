@@ -711,7 +711,6 @@ pub static TABLE: &[Entry] = &[
     ("Más sitio en la fila de arriba, el mismo alto", "More room in the top row, the same height", "Plus de place en haut, même hauteur"),
     ("Ancho", "Wide", "Large"),
     ("Muy ancho", "Extra wide", "Très large"),
-    ("En lugar de los de Windows", "Instead of Windows' own", "À la place de ceux de Windows"),
     ("Avisos de los programas en el notch", "App notifications in the notch", "Notifications des apps dans le notch"),
     ("Pone el No molestar de Windows mientras está encendido", "Keeps Windows' Do not disturb on while this is on", "Active « Ne pas déranger » de Windows tant que c’est activé"),
     ("Quitar la barra de volumen de Windows", "Hide Windows' volume bar", "Masquer la barre de volume de Windows"),
@@ -758,7 +757,6 @@ pub static TABLE: &[Entry] = &[
     ("Todos", "All", "Tous"),
     ("Solo sonido", "Audio only", "Audio seulement"),
     ("Al perder la conexión y al volver", "When the connection drops and when it is back", "Quand la connexion tombe et quand elle revient"),
-    ("Al cambiar algo", "When you change something", "Quand vous changez quelque chose"),
     ("Enseña el nivel en el notch", "Shows the level in the notch", "Affiche le niveau dans l’encoche"),
     ("Dice si queda activado o no", "Says whether it is on or off", "Dit si elle est activée ou non"),
     ("Dice a cuál ha cambiado", "Says which one you switched to", "Dit laquelle vous avez choisie"),
@@ -1118,4 +1116,6 @@ pub static TABLE: &[Entry] = &[
     ("La batería de sus aparatos", "The battery of your devices", "La batterie de vos appareils"),
     ("Los textos y las imágenes que copió", "The texts and images you copied", "Les textes et images copiés"),
     ("Qué hace cada ayudante de IA", "What each AI helper is doing", "Ce que fait chaque assistant IA"),
+    ("Programas y recortes", "Apps and snips", "Applications et captures"),
+    ("Volumen y teclas", "Volume and keys", "Volume et touches"),
 ];

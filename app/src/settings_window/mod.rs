@@ -94,7 +94,16 @@ pub enum Section {
     Clock,
     Hiding,
     Pages,
+    /// No molestar: lo primero de los avisos.
     Notices,
+    /// Los avisos de los programas y los recortes.
+    AppNotices,
+    /// Los del PC y sus dispositivos.
+    PcNotices,
+    NoticeSound,
+    /// Volumen, brillo y teclas.
+    Huds,
+    Breaks,
     Agents,
     /// Lo que enseña la página Agentes.
     AgentPage,
@@ -117,7 +126,7 @@ pub enum Section {
 
 impl Section {
     #[allow(dead_code)]
-    pub const ALL: [Section; 22] = [
+    pub const ALL: [Section; 27] = [
         Section::General,
         Section::Hiding,
         Section::Shortcuts,
@@ -128,6 +137,11 @@ impl Section {
         Section::Clock,
         Section::Pages,
         Section::Notices,
+        Section::AppNotices,
+        Section::PcNotices,
+        Section::NoticeSound,
+        Section::Huds,
+        Section::Breaks,
         Section::Agents,
         Section::AgentPage,
         Section::AgentNotices,
@@ -154,6 +168,11 @@ impl Section {
             Section::Hiding => t!("Ocultar el notch", "Hide the notch"),
             Section::Pages => t!("Páginas", "Pages"),
             Section::Notices => t!("Avisos y HUD", "Notifications and HUD"),
+            Section::AppNotices => t!("Programas y recortes", "Apps and snips"),
+            Section::PcNotices => t!("PC y dispositivos", "PC and devices"),
+            Section::NoticeSound => t!("Sonido", "Sound"),
+            Section::Huds => t!("Volumen y teclas", "Volume and keys"),
+            Section::Breaks => t!("Pausas", "Breaks"),
             Section::Agents => t!("Ayudantes de IA", "AI helpers"),
             Section::AgentPage => t!("Página Agentes", "Agents page"),
             Section::AgentNotices => t!("Avisos y mascota", "Notices and mascot"),
@@ -181,6 +200,11 @@ impl Section {
             Section::Hiding => Icon::Collapse,
             Section::Pages => Icon::Copy,
             Section::Notices => Icon::Bell,
+            Section::AppNotices => Icon::Scissors,
+            Section::PcNotices => Icon::Laptop,
+            Section::NoticeSound => Icon::Volume,
+            Section::Huds => Icon::Sun,
+            Section::Breaks => Icon::Coffee,
             Section::Agents => Icon::Sparkle,
             Section::AgentPage => Icon::Activity,
             Section::AgentNotices => Icon::Lyrics,
@@ -1340,6 +1364,11 @@ mod tests {
                 "Date and time",
                 "Pages",
                 "Notifications and HUD",
+                "Apps and snips",
+                "PC and devices",
+                "Sound",
+                "Volume and keys",
+                "Breaks",
                 "AI helpers",
                 "Agents page",
                 "Notices and mascot",

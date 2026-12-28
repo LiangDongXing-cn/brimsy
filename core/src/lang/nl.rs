@@ -709,7 +709,6 @@ pub static TABLE: &[Entry] = &[
     ("Más sitio en la fila de arriba, el mismo alto", "More room in the top row, the same height", "Meer plaats in de bovenste rij, even hoog"),
     ("Ancho", "Wide", "Breed"),
     ("Muy ancho", "Extra wide", "Extra breed"),
-    ("En lugar de los de Windows", "Instead of Windows' own", "In plaats van die van Windows"),
     ("Avisos de los programas en el notch", "App notifications in the notch", "Meldingen van apps in de notch"),
     ("Pone el No molestar de Windows mientras está encendido", "Keeps Windows' Do not disturb on while this is on", "Zet zolang Niet storen van Windows aan"),
     ("Quitar la barra de volumen de Windows", "Hide Windows' volume bar", "Volumebalk van Windows verbergen"),
@@ -756,7 +755,6 @@ pub static TABLE: &[Entry] = &[
     ("Todos", "All", "Alle"),
     ("Solo sonido", "Audio only", "Alleen audio"),
     ("Al perder la conexión y al volver", "When the connection drops and when it is back", "Als de verbinding wegvalt en als ze terug is"),
-    ("Al cambiar algo", "When you change something", "Als je iets wijzigt"),
     ("Enseña el nivel en el notch", "Shows the level in the notch", "Toont het niveau in de notch"),
     ("Dice si queda activado o no", "Says whether it is on or off", "Zegt of het aan of uit staat"),
     ("Dice a cuál ha cambiado", "Says which one you switched to", "Zegt naar welke je overschakelt"),
@@ -1116,4 +1114,6 @@ pub static TABLE: &[Entry] = &[
     ("La batería de sus aparatos", "The battery of your devices", "De batterij van je apparaten"),
     ("Los textos y las imágenes que copió", "The texts and images you copied", "De teksten en afbeeldingen die je kopieerde"),
     ("Qué hace cada ayudante de IA", "What each AI helper is doing", "Waar elke AI-helper mee bezig is"),
+    ("Programas y recortes", "Apps and snips", "Apps en knipsels"),
+    ("Volumen y teclas", "Volume and keys", "Volume en toetsen"),
 ];
