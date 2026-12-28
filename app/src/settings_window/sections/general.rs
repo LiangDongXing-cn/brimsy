@@ -125,7 +125,7 @@ fn input(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.header(ui, ctl, t!("Ratón y teclado", "Mouse and keys"));
     // Qué hace el clic derecho sobre el notch (D135).
     let more = [
-        t!("Minimalista: el notch cerrado queda en una raya fina, y otro clic derecho lo devuelve. Otra pantalla: se va al monitor siguiente; con uno solo no hace nada.", "Minimal: the closed notch becomes a thin line, and another right-click brings it back. Next display: it moves to the next monitor; with only one it does nothing."),
+        t!("Minimalista: el notch cerrado queda en una raya fina, y otro clic derecho lo devuelve. Otra pantalla: se va al monitor siguiente y se queda en él, también si le seguía; con uno solo no hace nada.", "Minimal: the closed notch becomes a thin line, and another right-click brings it back. Next display: it moves to the next monitor and stays there, also if it was following you; with only one it does nothing."),
     ];
     let rows = p.card_told(ui, ctl, &[RowKind::TwoLine], &more);
     let slot = row(

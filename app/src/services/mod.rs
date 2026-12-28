@@ -15,6 +15,7 @@ mod claude_limits;
 pub mod clip_images;
 pub mod clipboard;
 pub mod downloads;
+pub mod follow;
 pub mod fullscreen;
 pub mod gamepad;
 pub mod hid_battery;

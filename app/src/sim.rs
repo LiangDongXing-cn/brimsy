@@ -143,6 +143,15 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if v.get("resume").is_some() {
         return Some(AppEvent::Resumed);
     }
+    // {"screens":{"dpi":144,"on":2}}: la principal partida en dos y el usuario
+    // en la segunda; {"screens":{}}, como estaba.
+    if let Some(s) = v.get("screens") {
+        let number = |k: &str| s.get(k).and_then(Value::as_u64);
+        return Some(AppEvent::SimScreens {
+            dpi: number("dpi").map_or(0, |d| d.clamp(96, 480) as u32),
+            on: number("on").filter(|n| *n > 0).map(|n| n as usize),
+        });
+    }
     if let Some(f) = v.get("agent_full") {
         return agent_full(f);
     }
@@ -296,6 +305,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::MediaPlayers(_) => "players",
         AppEvent::AgentTurn(..) => "agent_full",
         AppEvent::DeviceGone { .. } => "device_gone",
+        AppEvent::SimScreens { .. } => "screens",
         _ => "other",
     }
 }
@@ -471,6 +481,17 @@ mod tests {
             kind(&parse(r#"{"device_gone":{"id":"a","source":"gamepad"}}"#).unwrap()),
             "device_gone"
         );
+    }
+
+    #[test]
+    fn sim_parses_the_screens() {
+        let got = |j: &str| match parse(j) {
+            Some(AppEvent::SimScreens { dpi, on }) => (dpi, on),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(got(r#"{"screens":{"dpi":144,"on":2}}"#), (144, Some(2)));
+        assert_eq!(got(r#"{"screens":{"dpi":96}}"#), (96, None));
+        assert_eq!(got(r#"{"screens":{}}"#), (0, None));
     }
 
     #[test]
