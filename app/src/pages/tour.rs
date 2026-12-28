@@ -264,9 +264,12 @@ impl TourUi {
         }
     }
 
-    /// La página que falta por ver, siguiendo el orden desde `page`.
+    /// La página que falta por ver, siguiendo el orden desde `page`: Siguiente
+    /// las enseña todas, sin que haga falta deslizar.
     pub fn next_unseen(&self, page: PageKind, on: &PageToggles) -> Option<PageKind> {
-        let t = self.going().filter(|t| t.task() == Task::Look && self.hold.is_none())?;
+        let t = self
+            .going()
+            .filter(|t| matches!(t.task(), Task::Turn | Task::Look) && self.hold.is_none())?;
         let mut p = page;
         for _ in PageKind::ALL {
             p = p.next_on(on);
@@ -1063,7 +1066,11 @@ pub(crate) mod tests {
             row: false,
             key: false,
         };
-        assert_eq!(t.next_unseen(all[0], &on), None, "antes hay que pasar una a mano");
+        assert_eq!(
+            t.next_unseen(all[0], &on),
+            Some(all[1]),
+            "desde el principio, sin pasar ninguna a mano"
+        );
         t.see(v(all[0]), all[0], 1.0);
         t.see(v(all[1]), all[1], 1.0);
         assert_eq!(t.next_unseen(all[1], &on), Some(all[2]));

@@ -41,10 +41,9 @@ const RISE: f32 = 7.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
-    /// Dejar esto sin hacer.
-    Skip,
+    /// Seguir, hecho o no: nadie tiene que probarlo.
     Next,
-    /// Que lo haga la mascota.
+    /// Que lo haga la mascota, o seguir.
     ShowMe,
     Done,
     /// Que la fila se quede, o no; y que la tecla de Windows abra su Inicio.
@@ -165,20 +164,20 @@ impl Ways {
 
 /// Lo que se pide. `None` si el paso tiene página propia.
 pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Option<Line> {
-    let skip = |title, sub: &str| Line::new(title, sub, Button::Skip);
+    let next = |title, sub: &str| Line::new(title, sub, Button::Next);
     let mouse = Device::Mouse { visit: false };
     let visit = Device::Mouse { visit: true };
     let turn = t!("Pase de página", "Turn the page");
     let sideways = t!("Deslice dos dedos a un lado.", "Swipe sideways with two fingers.");
     let taskbar = t!("Su barra de tareas", "Your taskbar, up here");
-    let next = t!("El panel siguiente", "On to the next panel");
+    let beside = t!("El panel siguiente", "On to the next panel");
     let back = t!("Y de vuelta", "And back again");
     let keep = t!("¿Se queda la fila?", "Keep this row?");
     Some(match task {
-        Task::Turn if w.touchpad => skip(turn, sideways).with(Device::Pad(Way::Side)),
-        Task::Turn => skip(turn, t!("Pulse la flecha, o gire la rueda.", "Click the arrow, or scroll.")).with(mouse),
+        Task::Turn if w.touchpad => next(turn, sideways).with(Device::Pad(Way::Side)),
+        Task::Turn => next(turn, t!("Pulse la flecha, o gire la rueda.", "Click the arrow, or scroll.")).with(mouse),
         Task::Look => Line::about(page, (0, 0)),
-        Task::Jump => skip(
+        Task::Jump => next(
             t!("Directo a una página", "Straight to a page"),
             t!(
                 "Señale los puntos: se abren en iconos. Pulse el que brilla.",
@@ -195,7 +194,7 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
         Task::Found => Line::new(
             t!("¡Aquí está! Púlselo", "Here it is! Click it"),
             t!("Un clic y ya está copiado.", "One click and it's copied."),
-            Button::Skip,
+            Button::Next,
         )
         .with(mouse),
         Task::Tools => Line::new(
@@ -204,22 +203,22 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
             Button::Next,
         )
         .with(mouse),
-        Task::Several => skip(
+        Task::Several => next(
             t!("¿Varios a la vez?", "Several at once?"),
             t!("Mantenga Ctrl y pulse otro.", "Hold Ctrl and click another."),
         )
         .with(Device::CtrlClick),
         Task::Open if w.pull => {
-            skip(taskbar, t!("Deslice dos dedos hacia abajo.", "Swipe down with two fingers.")).with(Device::Pad(Way::Down))
+            next(taskbar, t!("Deslice dos dedos hacia abajo.", "Swipe down with two fingers.")).with(Device::Pad(Way::Down))
         }
-        Task::Open => skip(taskbar, t!("Pulse el icono que brilla.", "Click the lit icon.")).with(mouse),
-        Task::Beside if w.touchpad => skip(next, sideways).with(Device::Pad(Way::Side)),
-        Task::Beside => skip(next, t!("Pulse la flecha del lado.", "Click the arrow at the side.")).with(mouse),
+        Task::Open => next(taskbar, t!("Pulse el icono que brilla.", "Click the lit icon.")).with(mouse),
+        Task::Beside if w.touchpad => next(beside, sideways).with(Device::Pad(Way::Side)),
+        Task::Beside => next(beside, t!("Pulse la flecha del lado.", "Click the arrow at the side.")).with(mouse),
         Task::Close if w.touchpad => {
-            skip(back, t!("Deslice dos dedos hacia arriba.", "Swipe up with two fingers.")).with(Device::Pad(Way::Up))
+            next(back, t!("Deslice dos dedos hacia arriba.", "Swipe up with two fingers.")).with(Device::Pad(Way::Up))
         }
-        Task::Close if w.arrow => skip(back, t!("Pulse la flecha de abajo.", "Click the arrow below.")).with(mouse),
-        Task::Close => skip(back, t!("Pulse su icono otra vez.", "Click its icon again.")).with(mouse),
+        Task::Close if w.arrow => next(back, t!("Pulse la flecha de abajo.", "Click the arrow below.")).with(mouse),
+        Task::Close => next(back, t!("Pulse su icono otra vez.", "Click its icon again.")).with(mouse),
         Task::Keep if w.row => Line::new(
             t!("¿Y la tecla de Windows?", "The Windows key too?"),
             t!("Puede abrir el Inicio del notch.", "It can open Start in the notch."),
@@ -243,7 +242,7 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
             let line = Line::new(
                 t!("¿Tapo algo?", "Am I in the way?"),
                 tf!("Mantenga {} y suelte: vuelvo solo.", "Hold {} and let go: I come right back.", key),
-                Button::Skip,
+                Button::Next,
             );
             match aside {
                 Some(Trigger::Back) => line.with(Device::Side(0)),
@@ -251,7 +250,7 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
                 _ => line.with(Device::Key(key)),
             }
         }
-        Task::Settings => skip(
+        Task::Settings => next(
             t!("Ahora, los ajustes", "Now the settings"),
             t!("Señale los puntos y pulse el engranaje.", "Point at the dots and click the gear."),
         )
@@ -308,9 +307,8 @@ fn count_text((n, all): (u32, u32)) -> String {
 fn buttons(ui: &mut Ui, b: Button) -> Vec<(&'static str, f32)> {
     let quiet = |ui: &mut Ui, s: &'static str| (s, ui.c.measure(s, &quiet_style(), 200.0).0.ceil() + 12.0);
     match b {
-        Button::Skip => vec![quiet(ui, t!("Saltar", "Skip"))],
         Button::Next => vec![quiet(ui, t!("Siguiente", "Next"))],
-        Button::ShowMe => vec![quiet(ui, t!("Enséñeme", "Show me"))],
+        Button::ShowMe => vec![quiet(ui, t!("Siguiente", "Next")), quiet(ui, t!("Enséñeme", "Show me"))],
         Button::Done => vec![quiet(ui, t!("Hecho", "Done"))],
         Button::Keep | Button::Key => {
             let keep = if b == Button::Key {
@@ -325,7 +323,14 @@ fn buttons(ui: &mut Ui, b: Button) -> Vec<(&'static str, f32)> {
 
 /// El sitio del texto en una tira de `w` de ancho.
 fn text_w(ui: &mut Ui, w: f32, line: &Line) -> f32 {
-    let taken: f32 = line.button.map_or(0.0, |b| buttons(ui, b).iter().map(|b| b.1 + 2.0).sum());
+    let taken: f32 = line.button.map_or(0.0, |b| {
+        let each = buttons(ui, b).into_iter().map(|b| b.1 + 2.0);
+        if b == Button::ShowMe {
+            each.fold(0.0, f32::max)
+        } else {
+            each.sum()
+        }
+    });
     let count = line.count.map_or(0.0, |c| ui.c.measure(&count_text(c), &count_style(), 100.0).0);
     w - text_x(ui, line) - QUIT_X - 12.0 - taken.max(count) - GAP
 }
@@ -423,11 +428,21 @@ fn draw_buttons(ui: &mut Ui, st: &mut AppState, r: Rect, b: Button, count: Optio
         let at = Rect::new(right - all[0].1 - 10.0, y + 9.0, all[0].1 + 20.0, 14.0);
         ui.c.text(&count_text(c), at, &count_style());
     }
+    // Junto a las teclas no caben dos: van una sobre otra, y Siguiente abajo.
+    let stacked = b == Button::ShowMe;
+    let widest = all.iter().fold(0.0, |w: f32, b| w.max(b.1));
     for (i, (label, w)) in all.into_iter().enumerate() {
-        let at = Rect::new(right - w, y - BUTTON_H / 2.0, w, BUTTON_H);
-        right = at.x - 2.0;
+        let at = if stacked {
+            let dy = if i == 0 { BUTTON_H / 2.0 } else { -BUTTON_H / 2.0 };
+            Rect::new(right - (widest + w) / 2.0, y + dy - BUTTON_H / 2.0, w, BUTTON_H)
+        } else {
+            Rect::new(right - w, y - BUTTON_H / 2.0, w, BUTTON_H)
+        };
+        if !stacked {
+            right = at.x - 2.0;
+        }
         let (id, cmd) = match (b, i) {
-            (Button::Skip | Button::Next, _) => ("coach.go", TourCmd::Turn(true)),
+            (Button::Next, _) | (Button::ShowMe, 0) => ("coach.go", TourCmd::Turn(true)),
             (Button::ShowMe, _) => ("coach.show", TourCmd::Snap),
             (Button::Done, _) => ("coach.go", TourCmd::End),
             (Button::Keep | Button::Key, 0) => ("coach.drop", TourCmd::Keep(false)),
@@ -437,15 +452,14 @@ fn draw_buttons(ui: &mut Ui, st: &mut AppState, r: Rect, b: Button, count: Optio
         let clicked = if asks && i == 1 {
             ui.pill(wid(id), at, label, None, PillStyle::Primary(palette::BLUE)).clicked
         } else {
-            // Callado: lo que se pide es hacerlo.
-            let rest = if b == Button::Skip { palette::TEXT_DIM } else { palette::BLUE };
-            let rest = if asks { palette::TEXT_DIM } else { rest };
+            let rest = if asks { palette::TEXT_DIM } else { palette::BLUE };
             ui.tile(wid(id), at, BUTTON_H / 2.0, Color::white(0.0), |ui, lit| {
                 ui.c.text(label, at, &quiet_style().color(Color::lerp(rest, palette::TEXT, lit)));
             })
             .clicked
         };
-        if clicked {
+        // Con la foto en marcha, sigue sola al acabar.
+        if clicked && st.ui.tour.photo.is_none() {
             // Con páginas por ver, Siguiente es la página siguiente.
             let page = st.ui.tour.next_unseen(st.page, &st.settings.pages).filter(|_| b == Button::Next);
             st.cmd(page.map_or(Command::Tour(cmd), Command::SetPage));

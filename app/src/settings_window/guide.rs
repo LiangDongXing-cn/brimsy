@@ -39,8 +39,8 @@ const CLOSE_X: f32 = 8.0;
 const GAP: f32 = 6.0;
 /// Los puntos, bajo la mascota: por qué paso va.
 const DOT: f32 = 4.0;
-const DOT_ON: f32 = 14.0;
-const DOT_GAP: f32 = 5.0;
+const DOT_ON: f32 = 10.0;
+const DOT_GAP: f32 = 3.0;
 /// Lo que tarda la tarjeta en salir y en irse (s), y su tamaño al salir.
 const IN_S: f64 = 0.22;
 const OUT_S: f64 = 0.15;
@@ -168,10 +168,6 @@ impl Line {
     }
 }
 
-fn skip() -> &'static str {
-    t!("Saltar", "Skip")
-}
-
 fn next() -> &'static str {
     t!("Siguiente", "Next")
 }
@@ -188,11 +184,11 @@ fn sub_style() -> TextStyle {
     TextStyle::new(12.0).wrap().top()
 }
 
-/// Lo que ocupa el botón más ancho de los tres: al cambiar de uno a otro, el
+/// Lo que ocupa el botón más ancho de los dos: al cambiar de uno a otro, el
 /// texto no se mueve.
 fn button_w(ui: &mut Ui) -> f32 {
     let st = TextStyle::new(14.0);
-    let widest = [skip(), next(), done()].map(|l| ui.c.measure(l, &st, 200.0).0);
+    let widest = [next(), done()].map(|l| ui.c.measure(l, &st, 200.0).0);
     widest.into_iter().fold(80.0, |w, l| w.max(l + 24.0))
 }
 
@@ -506,8 +502,7 @@ impl Coach {
         let x = Rect::new(card.right() - CLOSE_X - CLOSE, card.center().y - CLOSE / 2.0, CLOSE, CLOSE);
         let label = match self.guide.step() {
             Step::End => done(),
-            _ if self.guide.praising() || (self.guide.step() == Step::Search && seen.searching) => next(),
-            _ => skip(),
+            _ => next(),
         };
         let slot = Rect::new(x.x - GAP - button, card.y, button, card.h);
         let onward = link_button(ui, ctl, wid("guide.next"), slot, label);
