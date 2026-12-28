@@ -47,6 +47,7 @@ const TRAVELS: &[&str] = &[
     "mascot_tint",
     "agent_mascots",
     "mascot_mood",
+    "mascot_own",
     "equalizer",
     "agents",
     "agent_sessions",

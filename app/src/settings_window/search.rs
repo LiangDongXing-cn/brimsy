@@ -328,3 +328,56 @@ impl Search {
         ui.request_anim();
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// Lo que no cabe en su fila: el texto y lo que le sobra.
+    static CUT: RefCell<Vec<(String, f32)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// En las pruebas, apunta los textos que saldrían cortados.
+#[cfg(test)]
+pub fn check_room(ui: &mut Ui, title: &str, subtitle: Option<&str>, w: f32) {
+    let lines = [(Some(title), 14.0), (subtitle, 12.0)];
+    for (text, size) in lines.into_iter().filter_map(|(t, size)| Some((t?, size))) {
+        let need = ui.c.measure(text, &TextStyle::new(size), 4000.0).0;
+        if need > w {
+            CUT.with_borrow_mut(|c| c.push((text.to_string(), need - w)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gfx::Gfx;
+    use notchi_core::i18n::{scoped, Lang};
+    use windows::Win32::Foundation::{HWND, RECT};
+
+    /// Una frase cortada no explica nada. A lo ancho que se abre la ventana.
+    #[test]
+    fn every_row_says_all_it_has_to_say() {
+        let mut gfx = Gfx::software(96.0, HWND::default()).unwrap();
+        gfx.set_surface(200, 200).unwrap();
+        let mut canvas = gfx.begin(RECT::default()).unwrap();
+        let mut long = Vec::new();
+        let mut settings = Settings::default();
+        *settings.agent_links.at(notchi_core::agent_hooks::Helper::Claude) = true;
+        let size = (super::super::SIZE.0 - 16.0, super::super::SIZE.1);
+        let area = Rect::new(SIDEBAR_W, 0.0, size.0 - SIDEBAR_W, size.1);
+        for l in Lang::ALL {
+            let _l = scoped(l);
+            for section in Section::ALL {
+                let (mut input, mut hits) = (Input::default(), Vec::new());
+                let mut ui = Ui::new(&mut canvas, &mut input, &mut hits, 1.0);
+                let mut ctl = Ctl::default();
+                ctl.begin(&notchi_core::settings_theme::DARK, 1.0, size);
+                NOTED.set(Some(Vec::new()));
+                sections::draw(&mut ui, &mut ctl, area, 0.0, section, &settings, &[], &[]);
+                NOTED.take();
+                long.extend(CUT.take().into_iter().map(|(t, more)| format!("{l:?} {section:?} +{more:.0}: {t}")));
+            }
+        }
+        assert!(long.is_empty(), "{long:#?}");
+    }
+}

@@ -8,7 +8,7 @@ use super::controls::{
 };
 use super::Section;
 use notchi_core::i18n::Text;
-use notchi_core::t;
+use notchi_core::{t, tf};
 
 mod about;
 mod agents;
@@ -141,7 +141,7 @@ impl Panel {
     /// se mueven.
     fn loose_card(&mut self, n: usize) -> Vec<Rect> {
         let spec = CardSpec {
-            rows: vec![RowKind::Plain; n],
+            rows: vec![RowKind::TwoLine; n],
             footer_lines: 0,
         };
         let (mut rows, boxes, _) = lay_out(&[spec], self.w, self.y);
@@ -643,6 +643,16 @@ fn shape(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         s.minimal = i > 0;
         s.closed_hidden = i == 2;
     }
+    if s.minimal && !s.hidden() {
+        p.note(
+            ui,
+            ctl,
+            t!(
+                "Solo queda una raya fina. Lleve el puntero a ella y el notch sale; los avisos salen igual.",
+                "Only a thin line stays. Move the pointer to it and the notch comes out; notices still appear."
+            ),
+        );
+    }
     if s.hidden() {
         p.note(
             ui,
@@ -858,6 +868,21 @@ fn style_preview(ui: &mut Ui, r: Rect, style: Style) {
     ui.c.unclip();
 }
 
+/// Para qué es cada página, en lo que cabe junto a su interruptor.
+fn page_does(p: crate::pages::PageKind) -> &'static str {
+    use crate::pages::PageKind;
+    match p {
+        PageKind::Music => t!("Controles y la letra de la canción", "Controls and the song's lyrics"),
+        PageKind::Pomodoro => t!("Concentración, reloj y cronómetro", "Focus, timer and stopwatch"),
+        PageKind::Water => t!("Lo que bebe, con avisos si quiere", "What you drink, with reminders"),
+        PageKind::Shelf => t!("Archivos a mano mientras trabaja", "Files at hand while you work"),
+        PageKind::Todo => t!("Sus tareas, con fecha y aviso", "Your tasks, with date and reminder"),
+        PageKind::Devices => t!("La batería de sus aparatos", "The battery of your devices"),
+        PageKind::Clipboard => t!("Los textos y las imágenes que copió", "The texts and images you copied"),
+        PageKind::Agents => t!("Qué hace cada ayudante de IA", "What each AI helper is doing"),
+    }
+}
+
 fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let rows = p.loose_card(s.pages.order.0.len());
     let on = [
@@ -943,7 +968,9 @@ fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             7 => &mut s.pages.agents,
             _ => &mut s.pages.clipboard,
         };
-        let slot_r = row(ui, r, Some((icon, Color::hex(color))), title, None, SWITCH_W + MOVE_W, c);
+        let kind = crate::pages::PageKind::ALL.get(page as usize).copied();
+        let sub = kind.map(page_does);
+        let slot_r = row(ui, r, Some((icon, Color::hex(color))), title, sub, SWITCH_W + MOVE_W, c);
         let mut v = *value;
         if let Some(n) = toggle_switch(ui, ctl, wid(key), slot_r, v) {
             v = n;
@@ -1589,43 +1616,131 @@ fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     }
 }
 
-/// Si la mascota viene también mientras se usa el PC; al elegirlo, saluda.
+/// Lo que hace la mascota mientras se usa el PC: un carácter ya hecho y,
+/// desplegado, cada cosa por separado, como lo que calla "No molestar".
 fn mascot_visits(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     use notchi_core::settings::MascotMood;
     p.header(ui, ctl, t!("Visitas", "Visits"));
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-    let slot = row(
-        ui,
-        rows[0],
-        None,
-        t!("Carácter", "Character"),
-        Some(match s.mascot_mood {
-            MascotMood::Quiet => t!("Solo sale cuando no usa el PC", "Only appears when you're away"),
-            MascotMood::Normal => t!("Viene al beber, al acabar y en los avisos", "Drops by for water, focus and notices"),
-            MascotMood::Playful => t!(
-                "También con música, brillo y Bloq Mayús",
-                "Also for music, brightness and Caps Lock"
-            ),
-        }),
-        SEGMENTED_W,
-        ctl.c(),
-    );
+    let does = s.antics();
+    let (n, all) = does.count();
+    let sub = match n {
+        0 => t!("Solo sale cuando no usa el PC", "Only appears when you're away").to_string(),
+        _ => tf!(
+            "Hace {} de {} cosas; pulse para elegir",
+            "Does {} of {} things; click to choose",
+            n,
+            all
+        ),
+    };
+    let head = p.free_card(ui, ctl, notchi_core::settings_layout::ROW_H2);
+    let id = wid("set.mascot.does");
+    let text = (t!("Carácter", "Character"), sub.as_str());
+    let (open, slot) = ctl.fold_with(ui, id, head, None, text, SEGMENTED_W);
     const MOODS: [MascotMood; 3] = [MascotMood::Quiet, MascotMood::Normal, MascotMood::Playful];
-    let at = MOODS.iter().position(|v| *v == s.mascot_mood).unwrap_or(0);
-    let labels = [t!("Tranquila", "Quiet"), t!("Normal", "Normal"), t!("Juguetona", "Playful")];
-    if let Some(i) = segmented(ui, ctl, wid("set.mascot.mood"), slot, &labels, at) {
-        s.mascot_mood = MOODS[i];
+    let own = s.mascot_own.is_some();
+    let at = MOODS
+        .iter()
+        .position(|v| *v == s.mascot_mood)
+        .filter(|_| !own)
+        .unwrap_or(MOODS.len());
+    let labels = [
+        t!("Tranquila", "Quiet"),
+        t!("Normal", "Normal"),
+        t!("Juguetona", "Playful"),
+        t!("Personalizado", "Custom"),
+    ];
+    // Lo suyo solo se nombra: para llegar a ello están los interruptores.
+    let labels = &labels[..if own { 4 } else { 3 }];
+    if let Some(m) = segmented(ui, ctl, wid("set.mascot.mood"), slot, labels, at).and_then(|i| MOODS.get(i)) {
+        (s.mascot_mood, s.mascot_own) = (*m, None);
     }
-    if s.mascot_mood != MascotMood::Quiet {
-        p.note(
-            ui,
-            ctl,
+    p.under(ui, ctl, (id, head, open), INDENT, |ui, ctl, p| mascot_does(ui, ctl, p, s));
+}
+
+/// Cada cosa que hace, con cuándo.
+fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    p.header(ui, ctl, t!("Mientras usa el PC", "While you use your PC"));
+    let mut a = s.antics();
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 7]);
+    let all = [
+        (
+            "set.does.celebrates",
+            t!("Bebe y celebra con usted", "Drinks and celebrates with you"),
             t!(
-                "Haga clic en la mascota para acariciarla. Viene también en minimalista.",
-                "Click the mascot to pet it. It drops by in minimal mode too."
+                "Al apuntar agua, acabar una concentración o un ayudante de IA",
+                "When you log water, finish a focus session, or an AI helper is done"
             ),
-        );
+            &mut a.celebrates,
+        ),
+        (
+            "set.does.worries",
+            t!("Se preocupa por la batería", "Worries about the battery"),
+            t!(
+                "Cuando queda poca, y se alivia con el cargador",
+                "When it runs low, and is relieved once you plug in"
+            ),
+            &mut a.worries,
+        ),
+        (
+            "set.does.notices",
+            t!("Actúa en los avisos", "Acts in the notices"),
+            t!(
+                "Come descargas, busca la red, se pone auriculares y pide agua",
+                "Eats downloads, puts on headphones, asks for water"
+            ),
+            &mut a.notices,
+        ),
+        (
+            "set.does.lingers",
+            t!("Se queda al volver usted", "Stays when you come back"),
+            t!(
+                "Tras saludar, mira el puntero un momento",
+                "After its hello it watches the pointer for a moment"
+            ),
+            &mut a.lingers,
+        ),
+        (
+            "set.does.petted",
+            t!("Se deja acariciar", "Likes to be petted"),
+            t!(
+                "Un clic la hace sonreír; demasiados la marean",
+                "A click makes it smile; too many make it dizzy"
+            ),
+            &mut a.petted,
+        ),
+        (
+            "set.does.music",
+            t!("Se mece con la música", "Sways to your music"),
+            t!(
+                "Cuando empieza una canción, cada diez minutos como mucho",
+                "When a song starts, once every ten minutes at most"
+            ),
+            &mut a.music,
+        ),
+        (
+            "set.does.keys",
+            t!("Contesta a Bloq Mayús y al brillo", "Reacts to Caps Lock and brightness"),
+            t!(
+                "Grita; gafas de sol con mucha luz y ojos enormes a oscuras",
+                "It shouts; sunglasses when bright, huge eyes when dark"
+            ),
+            &mut a.keys,
+        ),
+    ];
+    for (r, (key, title, sub, on)) in rows.into_iter().zip(all) {
+        switch_row(ui, ctl, r, key, None, title, Some(sub), on);
     }
+    if a != s.antics() {
+        s.set_antics(a);
+    }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Pase lo que pase aquí, sale cuando no usa el PC y acompaña a sus ayudantes de IA, que tienen sus propios ajustes.",
+            "Whatever you choose here, it still comes out when you're away and works along with your AI helpers, which have their own settings."
+        ),
+    );
 }
 
 fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
@@ -1904,7 +2019,7 @@ fn water(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         &l,
     );
     let more = [t!("El tiempo cuenta desde el último trago o el último aviso: si bebe antes, el siguiente se retrasa. Fuera de las horas de abajo no avisa.", "The time counts from your last drink or the last reminder: drink earlier and the next one moves back. It stays quiet outside the hours below.")];
-    let kinds = [RowKind::TwoLine, RowKind::Plain, RowKind::Plain, RowKind::TwoLine];
+    let kinds = [RowKind::TwoLine; 4];
     let rows = p.card_told(ui, ctl, &kinds, &more);
     switch_row(
         ui,
@@ -1928,7 +2043,7 @@ fn water(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         rows[1],
         "set.water.from",
         t!("Desde", "From"),
-        None,
+        Some(t!("Antes de esta hora no avisa", "No reminders before this time")),
         &mut from,
         (from_range.0, from_range.1, 1),
         &l,
@@ -1942,7 +2057,7 @@ fn water(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         rows[2],
         "set.water.to",
         t!("Hasta", "Until"),
-        None,
+        Some(t!("Después de esta hora tampoco", "And none after this one")),
         &mut to,
         (to_range.0, to_range.1, 1),
         &l,

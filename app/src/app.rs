@@ -600,7 +600,7 @@ pub struct App {
     hud: Option<HudKind>,
     /// La ventana de ajustes, mientras está abierta (D106).
     settings_win: Option<crate::settings_window::SettingsWindow>,
-    /// En prueba: la fila a lo ancho de la pantalla.
+    /// La fila a lo ancho de la pantalla.
     bar: Option<crate::top_bar::TopBar>,
     /// Los avisos de Windows que ya estaban; None hasta la primera lectura.
     note_ids: Option<std::collections::HashSet<u32>>,
@@ -4060,7 +4060,7 @@ impl App {
             return self.offer_visit(m);
         }
         let s = &self.st.settings;
-        let comes = s.mascot && m.wanted(s.mascot_mood);
+        let comes = s.mascot && m.wanted(s.antics());
         self.st.sip = comes.then(|| notchi_core::visit::Visit::new(m, clock::mono(), true));
         let today = water::today_ml(&self.st.store.water, &clock::local_now());
         self.offer_hud(HudKind::Did(Did::Drank(today, self.st.settings.water.goal_ml)));
@@ -5496,7 +5496,11 @@ impl App {
             let own = |w: &Who| new.own_mascot(*w).is_some() && face(&old, Some(*w)) != face(&new, Some(*w));
             let tools = new.custom_helpers.iter().map(|c| c.who());
             let mut all = Helper::ALL.into_iter().map(Who::Built).chain(tools);
-            if (old.mascot_mood, face(&old, None)) != (new.mascot_mood, face(&new, None)) {
+            let hello = (old.mascot_mood, face(&old, None)) != (new.mascot_mood, face(&new, None));
+            if let Some(m) = new.antics().sample(&old.antics()).filter(|_| !hello) {
+                // Hace lo que se acaba de encender.
+                self.offer_visit(m);
+            } else if hello {
                 self.offer_visit(Moment::Petted);
             } else if let Some(w) = all.find(own) {
                 self.offer_visit_of(Caller::Mascot, Some(w.into()), Moment::Petted);
@@ -5755,7 +5759,7 @@ impl App {
         if why == RestExit::Input && !m.greeting_done(now) {
             if !m.greeting() {
                 m.greet(now);
-                if self.st.settings.mascot_mood != notchi_core::settings::MascotMood::Quiet {
+                if self.st.settings.antics().lingers {
                     m.stay();
                 }
                 self.stop_rest_input();
@@ -5787,12 +5791,11 @@ impl App {
         }
     }
 
-    /// Si la mascota se ve y se deja acariciar: una visita, o el saludo. En
-    /// Tranquila no: un clic abre el notch, como siempre.
+    /// Si la mascota se ve y se deja acariciar: una visita, o el saludo. Si no
+    /// se deja, un clic abre el notch, como siempre.
     fn pettable(&self) -> bool {
-        let mood = self.st.settings.mascot_mood;
         self.mode == Mode::Rest
-            && mood != notchi_core::settings::MascotMood::Quiet
+            && self.st.settings.antics().petted
             && (self.st.visits.showing().is_some() || !self.st.crowd.is_empty() || self.st.mascot.as_ref().is_some_and(|m| m.greeting()))
     }
 
@@ -5818,8 +5821,8 @@ impl App {
         }
         let free = self.free_for_visit();
         self.visits_by(who);
-        let (mood, now) = (self.st.settings.mascot_mood, clock::mono());
-        if self.st.visits.admit(m, mood, free, now) {
+        let (does, now) = (self.st.settings.antics(), clock::mono());
+        if self.st.visits.admit(m, does, free, now) {
             pinfo!("mascot: {m:?}");
             self.act_out(who, m, now);
         }
@@ -6166,7 +6169,21 @@ impl App {
                 (session, Who::of(who))
             }
         };
-        self.has_window(self.st.seats.window(session, who)).then_some((who, session))
+        self.has_door(session, who).then_some((who, session))
+    }
+
+    /// Si se puede ir a esa sesión: a su conversación, o a su ventana.
+    fn has_door(&self, session: u64, who: Who) -> bool {
+        self.talk_of(session, who).is_some() || self.has_window(self.st.seats.window(session, who))
+    }
+
+    /// Lo que abre su conversación. Codex dice la misma en su app y en una
+    /// terminal, y en esta se va a la ventana.
+    fn talk_of(&self, session: u64, who: Who) -> Option<String> {
+        let link = self.st.seats.link(session, who)?;
+        let codex = who == Who::Built(Helper::Codex);
+        let its_app = || crate::shell::is_app_window(self.st.seats.window(session, who), "OpenAI.Codex");
+        (!codex || its_app()).then_some(link)
     }
 
     /// Si esa ventana sigue ahí. Las de una prueba no son de verdad.
@@ -6327,7 +6344,7 @@ impl App {
         } else {
             self.st.seats.window(n.session, n.from)
         };
-        let shown = self.show_agent_window(known, n.from);
+        let shown = self.show_session(n.session, known, n.from);
         let at = self.hushed.iter().position(|(w, _, _)| *w == n.from);
         match at.map(|i| self.hushed.remove(i)) {
             Some((_, id, _)) if shown => services::note_open::seen(id),
@@ -6337,6 +6354,25 @@ impl App {
         }
         self.end_peek();
         self.collapse();
+    }
+
+    /// Abre la conversación de una sesión en su app; si no se puede, trae su
+    /// ventana.
+    fn show_session(&self, session: u64, window: i64, who: Who) -> bool {
+        let Some(link) = self.talk_of(session, who) else {
+            return self.show_agent_window(window, who);
+        };
+        if self.simulate {
+            pinfo!("agents: a test, so its conversation is not opened");
+            return true;
+        }
+        // Primero su ventana: a la app, desde dentro, Windows puede no dejarla
+        // ponerse delante.
+        if crate::shell::still_there(window) {
+            self.show_agent_window(window, who);
+        }
+        crate::shell::open_link(link);
+        true
     }
 
     /// Trae al frente la ventana de un ayudante o, si no se sabe cuál es, la de su
@@ -6357,7 +6393,7 @@ impl App {
     /// la acaban de cerrar, se queda como está.
     fn go_to_session(&mut self, who: Who, session: Option<u64>) {
         let window = session.map_or(0, |s| self.st.seats.window(s, who));
-        if !self.show_agent_window(window, who) {
+        if !self.show_session(session.unwrap_or(0), window, who) {
             pinfo!("agents: no window to go to");
             return self.look_at_doors();
         }
@@ -6373,7 +6409,7 @@ impl App {
     /// Las apps abiertas, en otro hilo y menos veces.
     fn look_at_doors(&mut self) {
         let now = clock::mono();
-        let there: Vec<_> = self.st.seats.live(now).filter(|x| self.has_window(x.window)).collect();
+        let there: Vec<_> = self.st.seats.live(now).filter(|x| self.has_door(x.session, x.who)).collect();
         let sessions = there.iter().map(|x| (x.who, x.session)).collect();
         if self.st.doors.sessions != sessions {
             self.st.doors.sessions = sessions;

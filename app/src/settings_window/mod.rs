@@ -1099,9 +1099,9 @@ impl SettingsWindow {
                     // Lo que acaba de pulsar el usuario va antes.
                     match g.draw(&mut ui, &mut self.ctl, &seen).filter(|_| go.is_none()) {
                         Some(guide::Go::Row(s, y)) => go = top_of(s).map(|top| (s, y + scroll - top)),
-                        Some(guide::Go::Home) => {
-                            self.sidebar.reveal(Section::General, now);
-                            go = Some((Section::General, 0.0));
+                        Some(guide::Go::Section(to)) => {
+                            self.sidebar.reveal(to, now);
+                            go = Some((to, 0.0));
                         }
                         None => {}
                     }

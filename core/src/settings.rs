@@ -53,6 +53,10 @@ pub(crate) fn or_bool<'de, D: serde::Deserializer<'de>, const V: bool>(d: D) -> 
     Ok(v.as_bool().unwrap_or(V))
 }
 
+fn no() -> bool {
+    false
+}
+
 fn or_u32<'de, D: serde::Deserializer<'de>, const V: u32>(d: D) -> Result<u32, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_u64().map(|n| n.min(u32::MAX as u64) as u32).unwrap_or(V))
@@ -1197,6 +1201,9 @@ pub struct Settings {
     pub agent_mascots: AgentMascots,
     #[serde(deserialize_with = "lenient")]
     pub mascot_mood: MascotMood,
+    /// Lo que hace, elegido cosa por cosa; `None`, lo de su carácter.
+    #[serde(deserialize_with = "lenient")]
+    pub mascot_own: Option<crate::antics::Antics>,
     /// Pedir letras a LRCLIB (la única conexión de la app).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lyrics_online: bool,
@@ -1227,17 +1234,19 @@ pub struct Settings {
     pub closed_battery: ClosedBattery,
     #[serde(deserialize_with = "lenient")]
     pub battery_style: BatteryStyle,
-    /// En prueba: la fila de arriba hace de barra de tareas (Inicio, iconos
-    /// del sistema, reloj y avisos), y si lleva buscador.
-    #[serde(deserialize_with = "or_bool::<_, false>")]
+    /// La fila de arriba hace de barra de tareas (Inicio, iconos del sistema,
+    /// reloj y avisos), y si lleva buscador. A quien ya usaba Brimsy antes de
+    /// que la hubiera no le sale sola: unos ajustes que no la nombran, sin ella.
+    #[serde(default = "no", deserialize_with = "or_bool::<_, false>")]
     pub taskbar_row: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub taskbar_search: bool,
     /// Con la fila puesta, el dock de Rusty Files quita sus islas de los lados.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub taskbar_hides_dock: bool,
-    /// Con la fila, la tecla de Windows abre el Inicio del notch.
-    #[serde(deserialize_with = "or_bool::<_, true>")]
+    /// Con la fila, la tecla de Windows abre el Inicio del notch. Es la tecla
+    /// de siempre de todos: de fábrica no se toca, y la visita lo pregunta.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
     pub taskbar_win_key: bool,
     /// Lo que abre deslizar hacia abajo en una página, la flecha que cierra un
     /// panel, y lo que se espera al puntero que queda debajo.
@@ -1376,6 +1385,7 @@ impl Default for Settings {
             mascot_name: String::new(),
             agent_mascots: AgentMascots::default(),
             mascot_mood: MascotMood::Quiet,
+            mascot_own: None,
             lyrics_online: true,
             equalizer: true,
             agent_links: crate::agent_hooks::Links::default(),
@@ -1387,10 +1397,10 @@ impl Default for Settings {
             video_thumb: true,
             closed_battery: ClosedBattery::Always,
             battery_style: BatteryStyle::Block,
-            taskbar_row: false,
+            taskbar_row: true,
             taskbar_search: true,
             taskbar_hides_dock: true,
-            taskbar_win_key: true,
+            taskbar_win_key: false,
             pull_down: PullPick::default(),
             back_arrow: BackArrow::default(),
             way_up: WayUp::default(),
@@ -2027,7 +2037,8 @@ b	c"
             bluetooth: true,
             network: true,
             in_use: true,
-            bell: false,
+            // La fila de la barra de tareas viene puesta, con su campana.
+            bell: true,
             brightness: true,
             keys: true,
             devices: false,
@@ -2035,6 +2046,8 @@ b	c"
         };
         assert_eq!(needs(&Settings::default()), all);
         let mut s = Settings::default();
+        s.taskbar_row = false;
+        assert!(!needs(&s).bell);
         s.pages.music = false;
         assert!(needs(&s).media && !needs(&s).lyrics, "sin Música con el ecualizador");
         s.equalizer = false;
@@ -2048,7 +2061,9 @@ b	c"
         assert!(!needs(&k).keys);
         k.huds.language = true;
         assert!(needs(&k).keys);
+        // La fila enseña la red y el sonido: sin ella, cada uno a lo suyo.
         let mut o = Settings::default();
+        o.taskbar_row = false;
         o.lyrics_online = false;
         o.notices.gear = GearNews::Off;
         o.notices.network = false;
@@ -2056,6 +2071,7 @@ b	c"
         let n = needs(&o);
         assert!(!n.lyrics && !n.bluetooth && !n.network && !n.brightness && n.media);
         let mut v = Settings::default();
+        v.taskbar_row = false;
         v.huds.volume = false;
         assert!(needs(&v).audio, "la página Música tiene su volumen");
         v.pages.music = false;
@@ -2063,9 +2079,12 @@ b	c"
     }
 
     #[test]
-    fn the_taskbar_row_is_off_and_brings_what_it_shows() {
+    fn the_taskbar_row_is_on_from_the_start_and_brings_what_it_shows() {
         let mut s = Settings::default();
-        assert!(!s.taskbar_row && s.taskbar_search);
+        assert!(s.taskbar_row && s.taskbar_search && !s.taskbar_win_key);
+        let old: Settings = serde_json::from_str(r#"{"settings_version":6,"minimal":true}"#).unwrap();
+        assert!(!old.taskbar_row, "quien ya estaba sigue como estaba");
+        s.taskbar_row = false;
         s.huds.volume = false;
         s.pages.music = false;
         s.notices.network = false;

@@ -101,6 +101,7 @@ impl App {
                 pages: pages::bits(&self.st.settings.pages),
                 panel: self.st.panel,
                 row: self.st.settings.taskbar_row,
+                key: self.st.settings.taskbar_win_key || services::rusty_dock::standing().opens_start,
             };
             if let Some(won) = self.st.ui.tour.see(v, self.st.page, now) {
                 self.tour_won(won);
@@ -110,6 +111,7 @@ impl App {
         self.take_row_back();
         self.set_the_stage();
         self.look_at_photo();
+        self.look_at_chosen();
         self.sync_dim();
     }
 
@@ -181,6 +183,19 @@ impl App {
                 SetTimer(self.hwnd, TIMER_AUTO_CLOSE, (SNIP_STAYS_S * 1000.0) as u32 + 50, None);
             }
             self.tour_won(Won::Page);
+        }
+    }
+
+    /// Lo que se elige entre los recortes, y lo que se hace con ello.
+    fn look_at_chosen(&mut self) {
+        if !self.tour_free() || self.st.page != PageKind::Clipboard {
+            return;
+        }
+        let Some(c) = self.st.demo.as_mut().map(|d| d.take_chosen()) else {
+            return;
+        };
+        if let Some(won) = self.st.ui.tour.chose(c, clock::mono()) {
+            self.tour_won(won);
         }
     }
 
@@ -385,6 +400,7 @@ impl App {
                     pages: pages::bits(&self.st.settings.pages),
                     panel: None,
                     row: self.st.settings.taskbar_row,
+                    key: self.st.settings.taskbar_win_key,
                 };
                 let panel = |k| View { panel: Some(k), ..v };
                 // La fila: abrir, el de al lado, cerrar y decidir. Las páginas:
@@ -408,6 +424,13 @@ impl App {
                 if found {
                     self.st.ui.tour.at_images = true;
                     self.show_demo_images();
+                    if let Some(d) = self.st.demo.as_mut().filter(|_| part >= 3) {
+                        d.choose_first();
+                        self.look_at_chosen();
+                    }
+                    if part >= 4 {
+                        self.turn_tour(true);
+                    }
                 }
                 if opens && self.expanded {
                     self.open_panel(Kind::More);
@@ -555,10 +578,16 @@ impl App {
                 }
             }
             TourCmd::Keep(on) => {
-                pinfo!("tour: the row {}", if on { "stays" } else { "goes" });
+                // Con la fila ya puesta, lo que se pregunta es la tecla.
+                let key = self.st.settings.taskbar_row;
+                pinfo!(
+                    "tour: {} {}",
+                    if key { "the Windows key" } else { "the row" },
+                    if on { "yes" } else { "no" }
+                );
                 if on {
                     let mut s = self.st.settings.clone();
-                    s.taskbar_row = true;
+                    *(if key { &mut s.taskbar_win_key } else { &mut s.taskbar_row }) = true;
                     self.apply_settings(s);
                 }
                 self.turn_tour(true);

@@ -69,6 +69,8 @@ pub struct Seat {
     gone: bool,
     /// La ventana en la que trabaja, la última que dijo; 0 si no se sabe.
     pub window: i64,
+    /// Su conversación, para abrirla en su app; vacía si no se puede.
+    pub talk: String,
 }
 
 impl Seat {
@@ -112,6 +114,7 @@ impl Seats {
                     done: None,
                     gone: true,
                     window: 0,
+                    talk: String::new(),
                 });
                 self.list.len() - 1
             }
@@ -143,6 +146,9 @@ impl Seats {
         if s.window != 0 {
             x.window = s.window;
         }
+        if !s.talk.is_empty() {
+            x.talk.clone_from(&s.talk);
+        }
         x.gone = s.act == Act::Gone;
         x.done = matches!(s.act, Act::Done | Act::Fail | Act::Gone).then_some(now);
     }
@@ -169,6 +175,11 @@ impl Seats {
     /// La ventana de una sesión; 0 si no se sabe.
     pub fn window(&self, session: u64, who: Who) -> i64 {
         self.find(session, who).map_or(0, |x| x.window)
+    }
+
+    /// Lo que abre su conversación, si su app sabe hacerlo.
+    pub fn link(&self, session: u64, who: Who) -> Option<String> {
+        crate::agent::talk_link(who, &self.find(session, who)?.talk)
     }
 
     fn find(&self, session: u64, who: Who) -> Option<&Seat> {
@@ -275,6 +286,7 @@ mod tests {
             at: 0,
             asked: false,
             window: 0,
+            talk: String::new(),
             progress: None,
             detail: None,
         }
@@ -376,6 +388,26 @@ mod tests {
         s.on(&step(2, "docs", Act::Read), 1.0);
         s.on(&step(2, "", Act::Done), 2.0);
         assert_eq!(name(&s, 2, Auto, 2.0).as_deref(), Some("docs"));
+    }
+
+    #[test]
+    fn each_session_opens_its_own_conversation() {
+        let mut s = Seats::default();
+        let ids = ["local_aaaaaaaa-1", "local_bbbbbbbb-2"];
+        for (n, id) in ids.iter().enumerate() {
+            let talk = id.to_string();
+            s.on(
+                &Signal {
+                    talk,
+                    ..step(n as u64, "shop", Act::Think)
+                },
+                0.0,
+            );
+        }
+        s.on(&step(0, "shop", Act::Run), 1.0);
+        let link = |n| s.link(n, CLAUDE).unwrap_or_default();
+        assert!(link(0).ends_with(ids[0]) && link(1).ends_with(ids[1]));
+        assert_eq!(link(7), "");
     }
 
     #[test]

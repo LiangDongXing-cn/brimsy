@@ -14,7 +14,7 @@ use notchi_core::fade::Fade;
 use notchi_core::geom::{lerp, Color, Point, Rect};
 use notchi_core::mascot::{Pose, MORPH_S};
 use notchi_core::settings::Settings;
-use notchi_core::settings_guide::{choose, Did, Guide, Ring, Step};
+use notchi_core::settings_guide::{Did, Guide, Ring, Step};
 use notchi_core::settings_layout::{CARD_R, PAD, SIDEBAR_TOP};
 use notchi_core::settings_theme::SettingsColors;
 use notchi_core::visit::{Moment, Visit};
@@ -76,30 +76,75 @@ pub struct Seen<'a> {
 pub enum Go {
     /// Esta altura de la ventana, de esta sección, arriba del todo.
     Row(Section, f32),
-    /// A General, que siempre tiene filas con flecha.
-    Home,
+    /// El principio de una sección, esté o no en esta página.
+    Section(Section),
 }
 
 /// Lo que dice la tarjeta.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Line {
     Group,
+    Look,
+    Pages,
+    Row,
+    Mascot,
+    Quiet,
+    Keys,
     Search,
     Results,
-    More,
     End,
     Nice,
 }
 
 impl Line {
     #[cfg(test)]
-    const ALL: [Line; 6] = [Line::Group, Line::Search, Line::Results, Line::More, Line::End, Line::Nice];
+    const ALL: [Line; 11] = [
+        Line::Group,
+        Line::Look,
+        Line::Pages,
+        Line::Row,
+        Line::Mascot,
+        Line::Quiet,
+        Line::Keys,
+        Line::Search,
+        Line::Results,
+        Line::End,
+        Line::Nice,
+    ];
 
     fn words(self) -> (&'static str, String) {
         match self {
             Line::Group => (
                 t!("Abra otro grupo a la izquierda", "Open another group on the left"),
                 t!("Los demás se recogen solos", "The others fold up by themselves").to_string(),
+            ),
+            Line::Look => (
+                t!("Elija el aspecto que más le guste", "Pick the look you like best"),
+                t!("El notch cambia al momento", "The notch changes right away").to_string(),
+            ),
+            Line::Pages => (
+                t!("Arrastre una página para ordenarlas", "Drag a page to change their order"),
+                t!("El interruptor quita la que no use", "The switch hides one you don't use").to_string(),
+            ),
+            Line::Row => (
+                t!("El notch también es barra de tareas", "The notch is a taskbar too"),
+                t!(
+                    "Inicio, reloj e iconos arriba; aquí elige qué lleva",
+                    "Start, clock and icons on top; choose here what it has"
+                )
+                .to_string(),
+            ),
+            Line::Mascot => (
+                t!("¿Qué hace su mascota?", "What does your mascot do?"),
+                t!("Pulse la fila y elija cosa por cosa", "Click the row and choose thing by thing").to_string(),
+            ),
+            Line::Quiet => (
+                t!("No molestar calla lo que usted diga", "Do not disturb keeps away what you choose"),
+                t!("Una flecha junto al nombre cuenta más", "A small arrow behind a name tells more").to_string(),
+            ),
+            Line::Keys => (
+                t!("Una tecla para cada cosa", "A key for everything"),
+                t!("Pulse una casilla y después sus teclas", "Click a box, then press your keys").to_string(),
             ),
             Line::Search => (
                 t!("¿Busca algo? Escriba una palabra", "Looking for something? Type a word"),
@@ -109,10 +154,6 @@ impl Line {
             Line::Results => (
                 t!("Ahora pulse un resultado", "Now click a result"),
                 t!("Le lleva justo a ese ajuste", "It takes you right to that setting").to_string(),
-            ),
-            Line::More => (
-                t!("Una flecha junto al nombre cuenta más", "A small arrow behind a name tells more"),
-                t!("Pulse la fila para verlo", "Click the row to see it").to_string(),
             ),
             Line::End => (
                 t!("Todo tiene vuelta atrás", "Everything can be changed back"),
@@ -175,6 +216,41 @@ fn text_room(card: Rect, button: f32) -> Rect {
     Rect::new(x, card.y + TEXT_PAD, (right - x).max(0.0), card.h - 2.0 * TEXT_PAD)
 }
 
+/// Lo que ya se hizo para que se vea lo que señala un paso. Una vez cada cosa:
+/// después la página es del usuario.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sought {
+    No,
+    Section,
+    Done,
+}
+
+/// La sección en la que está lo que enseña un paso.
+fn home(step: Step) -> Option<Section> {
+    match step {
+        Step::Look => Some(Section::Appearance),
+        Step::Pages => Some(Section::Pages),
+        Step::Row => Some(Section::Taskbar),
+        Step::Mascot => Some(Section::Mascot),
+        Step::Quiet => Some(Section::Notices),
+        Step::Keys => Some(Section::Shortcuts),
+        Step::Group | Step::Search | Step::End => None,
+    }
+}
+
+/// Si entre `a` y `b` cambió algo de lo que enseña un paso.
+fn touched(step: Step, a: &Settings, b: &Settings) -> bool {
+    match step {
+        Step::Look => a.style != b.style || a.follow_rusty_skin != b.follow_rusty_skin || a.follow_rusty_alone != b.follow_rusty_alone,
+        Step::Pages => a.pages != b.pages,
+        Step::Row => a.taskbar_row != b.taskbar_row || a.taskbar_search != b.taskbar_search || a.top_bar != b.top_bar,
+        Step::Mascot => a.antics() != b.antics(),
+        Step::Quiet => a.dnd != b.dnd || a.dnd_holds != b.dnd_holds,
+        Step::Keys => a.shortcuts != b.shortcuts,
+        Step::Group | Step::Search | Step::End => false,
+    }
+}
+
 /// La tarjeta, el aro y por dónde va la guía.
 pub struct Coach {
     guide: Guide,
@@ -191,9 +267,9 @@ pub struct Coach {
     act: (Moment, f64),
     from: Pose,
     face: Pose,
-    /// La fila señalada, y si ya se buscó una a la vista.
-    row: Option<WidgetId>,
-    sought: bool,
+    /// Los ajustes al llegar al paso: tocar lo suyo lo cumple.
+    was: Option<Settings>,
+    sought: Sought,
     /// Windows tiene apagados los efectos de animación.
     calm: bool,
 }
@@ -213,8 +289,8 @@ impl Coach {
             before: None,
             from: Pose::awake(),
             face: Pose::awake(),
-            row: None,
-            sought: false,
+            was: None,
+            sought: Sought::No,
             calm: !sidebar::animations(),
         }
     }
@@ -256,8 +332,8 @@ impl Coach {
     }
 
     fn arrive(&mut self, now: f64) {
-        self.row = None;
-        self.sought = false;
+        self.was = None;
+        self.sought = Sought::No;
         self.play(arriving(self.guide.step()).1, now);
     }
 
@@ -299,19 +375,21 @@ impl Coach {
         if !self.leaving {
             let mut did = vec![Did::Group(sidebar::group_of(seen.section))];
             did.extend(seen.found.then_some(Did::Found));
-            did.extend(ctl.unfolded.map(|_| Did::Unfolded));
+            let step = self.guide.step();
+            if step == Step::Mascot && !seen.settings.mascot && self.guide.forward() {
+                // Apagada no tiene nada que elegir.
+                self.arrive(now);
+            }
+            let was = self.was.get_or_insert_with(|| seen.settings.clone());
+            let its = touched(step, was, seen.settings) || (ctl.unfolded.is_some() && ctl.unfolded == fold(step));
+            did.extend(its.then_some(Did::Its(step)));
             if did.into_iter().any(|d| self.guide.did(d, now)) {
-                // La que desplegó, aunque no fuera la señalada.
-                self.row = ctl.unfolded.or(self.row);
                 self.play(Moment::Proud, now);
             }
-            if self.guide.step() == Step::More && !self.guide.praising() {
-                self.row = choose(&ctl.spots, self.row, view).map(|s| s.id);
-                go = self.seek(ctl, seen, view);
-            }
+            go = self.seek(ui, seen, view);
             self.say(self.line_now(seen), now);
         }
-        let at = self.target(ui, ctl, seen, view).filter(|_| !self.leaving);
+        let at = self.target(ui, seen, view).filter(|_| !self.leaving);
         self.draw_ring(ui, ctl.c(), at);
         let look = at.map_or((0.0, 0.0), |(_, r)| {
             let (to, eye) = (r.center(), Point::new(card.x + TILE_X + TILE.0 / 2.0, card.center().y));
@@ -329,30 +407,29 @@ impl Coach {
         }
     }
 
-    /// Al llegar al paso de las flechas, una a la vista: la primera de la
-    /// página o, si no tiene ninguna, las de General. Una sola vez: después la
-    /// página es del usuario.
-    fn seek(&mut self, ctl: &Ctl, seen: &Seen, view: (f32, f32)) -> Option<Go> {
-        if std::mem::replace(&mut self.sought, true) || self.row.is_some() {
-            return None;
-        }
-        let Some(s) = ctl.spots.iter().find(|s| !s.open) else {
-            let home = sidebar::group_of(Section::General);
-            if sidebar::group_of(seen.section) == home {
-                return None;
+    /// Lleva a la sección de lo que enseña el paso y, si aun así no se ve,
+    /// baja hasta ello.
+    fn seek(&mut self, ui: &Ui, seen: &Seen, view: (f32, f32)) -> Option<Go> {
+        let section = home(self.guide.step())?;
+        match self.sought {
+            Sought::Done => None,
+            Sought::No => {
+                self.sought = Sought::Section;
+                (seen.section != section).then_some(Go::Section(section))
             }
-            // Allí puede haber que bajar también.
-            self.sought = false;
-            return Some(Go::Home);
-        };
-        let section = Section::ALL.into_iter().find(|x| *x as u64 == s.place)?;
-        Some(Go::Row(section, s.at.y - view.1 * 0.3))
+            Sought::Section => {
+                let at = shown(ui, self.guide.step(), seen)?.1;
+                self.sought = Sought::Done;
+                let hidden = at.y < view.0 || at.bottom() > view.1;
+                hidden.then_some(Go::Row(section, at.y - view.1 * 0.3))
+            }
+        }
     }
 
     /// Lo que se señala ahora, si está a la vista. Lo de la lista y el
     /// buscador se sabe por lo que se puede pulsar: así va siempre donde se
     /// dibujó, también a medio desplegar.
-    fn target(&self, ui: &Ui, ctl: &Ctl, seen: &Seen, view: (f32, f32)) -> Option<(u64, Rect)> {
+    fn target(&self, ui: &Ui, seen: &Seen, view: (f32, f32)) -> Option<(u64, Rect)> {
         let hit = |id: WidgetId| ui.hits.iter().find(|h| h.id == id).map(|h| (h.id, h.rect));
         let whole = |r: &(u64, Rect)| r.1.y >= view.0 && r.1.bottom() <= view.1;
         match self.guide.step() {
@@ -371,10 +448,7 @@ impl Coach {
             Step::Search if self.guide.praising() => None,
             Step::Search if seen.results => hit(wid_n("set.search.item", 0)),
             Step::Search => hit(wid("set.search")),
-            Step::More => {
-                let row = ctl.spots.iter().find(|s| Some(s.id) == self.row)?;
-                row.inside(view).then_some((row.id, row.at))
-            }
+            step @ (Step::Look | Step::Pages | Step::Row | Step::Mascot | Step::Quiet | Step::Keys) => shown(ui, step, seen).filter(whole),
             Step::End => sidebar::page_of(seen.section)
                 .iter()
                 .filter_map(|s| hit(wid_n("set.reset", *s as u64)))
@@ -531,12 +605,51 @@ impl Coach {
     }
 }
 
+/// La fila que se despliega en un paso.
+fn fold(step: Step) -> Option<WidgetId> {
+    match step {
+        Step::Mascot => Some(wid("set.mascot.does")),
+        Step::Quiet => Some(wid("set.dnd")),
+        _ => None,
+    }
+}
+
+/// Lo que enseña un paso, donde se dibujó en este fotograma.
+fn shown(ui: &Ui, step: Step, seen: &Seen) -> Option<(u64, Rect)> {
+    let hit = |id: WidgetId| ui.hits.iter().find(|h| h.id == id).map(|h| h.rect);
+    let id = match step {
+        // Todos los estilos a la vez.
+        Step::Look => {
+            let all = [wid("set.style.rusty")].into_iter().chain((0..8).map(|i| wid_n("set.style", i)));
+            let all = all.filter_map(hit).reduce(|a, b| {
+                let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
+            })?;
+            return Some((wid("set.style"), all.inset(-6.0, -6.0)));
+        }
+        Step::Pages => wid_n("set.page.drag", *seen.settings.pages.order.0.first()? as u64),
+        Step::Row if !seen.settings.taskbar_row => wid("set.taskbar_row"),
+        Step::Row => wid("set.taskbar_search"),
+        Step::Keys => wid_n("set.key.list", notchi_core::shortcuts::Action::Open.index() as u64),
+        step => fold(step)?,
+    };
+    // Al ordenarlas, el aro se queda en su sitio.
+    let key = if step == Step::Pages { wid("set.page.drag") } else { id };
+    hit(id).map(|r| (key, r))
+}
+
 /// Lo que se dice y lo que hace la mascota al llegar a un paso.
 fn arriving(step: Step) -> (Line, Moment) {
     match step {
         Step::Group => (Line::Group, Moment::Curious),
+        Step::Look => (Line::Look, Moment::Curious),
+        Step::Pages => (Line::Pages, Moment::Curious),
+        Step::Row => (Line::Row, Moment::Curious),
+        // Hablan de ella: baila.
+        Step::Mascot => (Line::Mascot, Moment::Music),
+        Step::Quiet => (Line::Quiet, Moment::Curious),
+        Step::Keys => (Line::Keys, Moment::Curious),
         Step::Search => (Line::Search, Moment::Curious),
-        Step::More => (Line::More, Moment::Curious),
         Step::End => (Line::End, Moment::Petted),
     }
 }
@@ -578,7 +691,7 @@ impl SettingsWindow {
         self.guide_from(Step::Group);
     }
 
-    /// Solo pruebas: en el paso `n`, del 1 al 4.
+    /// Solo pruebas: en el paso `n`, del 1 al 9.
     pub fn guide_at(&mut self, n: usize) {
         match Step::ALL.get(n.saturating_sub(1)) {
             None | Some(Step::Group) => self.start_guide(),
@@ -638,7 +751,8 @@ mod tests {
         coach: Coach,
         results: bool,
         found: bool,
-        go: Option<Go>,
+        /// A dónde llevó la guía.
+        went: Vec<(Section, Option<f32>)>,
     }
 
     impl World {
@@ -664,7 +778,7 @@ mod tests {
                 coach,
                 results: false,
                 found: false,
-                go: None,
+                went: Vec::new(),
             }
         }
 
@@ -685,14 +799,18 @@ mod tests {
                 devices: &[],
             };
             self.search.draw(&mut ui, c, &page);
-            if self.section == Section::General {
-                let area = Rect::new(SIDEBAR_W, 0.0, size.0 - SIDEBAR_W, size.1);
-                ui.c.clip(Rect::new(area.x, 0.0, area.w, self.coach.page_end(size, self.now)));
-                sections::draw(&mut ui, &mut self.ctl, area, self.scroll, self.section, &self.settings, &[], &[]);
-                self.reset
-                    .draw(&mut ui, &mut self.ctl, area, self.scroll, self.section, &self.settings);
-                ui.c.unclip();
+            let area = Rect::new(SIDEBAR_W, 0.0, size.0 - SIDEBAR_W, size.1);
+            ui.c.clip(Rect::new(area.x, 0.0, area.w, self.coach.page_end(size, self.now)));
+            let (mut tops, mut y, mut new) = (Vec::new(), 0.0, None);
+            for section in sidebar::page_of(self.section) {
+                let local = self.scroll - y;
+                let (changed, h) = sections::draw(&mut ui, &mut self.ctl, area, local, *section, &self.settings, &[], &[]);
+                self.reset.draw(&mut ui, &mut self.ctl, area, local, *section, &self.settings);
+                tops.push((*section, y));
+                y += h;
+                new = new.or(changed);
             }
+            ui.c.unclip();
             let seen = Seen {
                 size,
                 settings: &self.settings,
@@ -701,11 +819,25 @@ mod tests {
                 results: self.results,
                 found: std::mem::take(&mut self.found),
             };
-            self.go = self.coach.draw(&mut ui, &mut self.ctl, &seen);
+            let guided = self.coach.draw(&mut ui, &mut self.ctl, &seen);
             self.ctl.finish(&mut ui);
             drop(canvas);
             self.gfx.end().unwrap();
             self.input.end_frame();
+            self.settings = new.unwrap_or_else(|| self.settings.clone());
+            let top_of = |s| tops.iter().find(|(x, _)| *x == s).map_or(0.0, |(_, y)| *y);
+            match guided {
+                Some(Go::Section(s)) => {
+                    let same = sidebar::page_of(s) == sidebar::page_of(self.section);
+                    (self.section, self.scroll) = (s, if same { top_of(s) } else { 0.0 });
+                    self.went.push((s, None));
+                }
+                Some(Go::Row(s, at)) => {
+                    self.went.push((s, Some(at)));
+                    self.scroll += at;
+                }
+                None => {}
+            }
             self.section = go.unwrap_or(self.section);
         }
 
@@ -748,7 +880,38 @@ mod tests {
             w.click(group.center());
             w.wait(0.2);
             assert_eq!((w.section, w.coach.line), (Section::Appearance, Line::Nice));
-            w.wait(NICE_S + 0.5);
+            w.wait(NICE_S + 0.7);
+            // Un estilo, y el notch cambia; lo demás, igual de a mano.
+            assert_eq!((w.coach.guide.step(), w.section), (Step::Look, Section::Appearance));
+            assert!(w.ring().is_some_and(|r| r.x > SIDEBAR_W), "los estilos");
+            w.click_on(wid_n("set.style", 1));
+            w.wait(0.1);
+            assert_eq!(w.coach.line, Line::Nice);
+            w.wait(NICE_S + 0.7);
+            assert_eq!((w.coach.guide.step(), w.section), (Step::Pages, Section::Pages));
+            assert!(w.ring().is_some());
+            w.click_on(wid("set.page.water"));
+            w.wait(NICE_S + 0.8);
+            assert_eq!((w.coach.guide.step(), w.section), (Step::Row, Section::Taskbar));
+            let row = w.ring().expect("el interruptor");
+            w.click(row.center());
+            w.wait(NICE_S + 0.8);
+            assert_eq!((w.coach.guide.step(), w.section), (Step::Mascot, Section::Mascot));
+            let row = w.ring().expect("la fila que se despliega");
+            assert!(row.bottom() <= card_rect(size).y);
+            w.click(Point::new(row.x + 30.0, row.center().y));
+            w.wait(NICE_S + 0.8);
+            assert_eq!((w.coach.guide.step(), w.section), (Step::Quiet, Section::Notices));
+            let row = w.ring().expect("No molestar");
+            w.click(Point::new(row.x + 30.0, row.center().y));
+            w.wait(0.1);
+            assert!(!w.settings.dnd, "desplegarlo no lo enciende");
+            assert_eq!(w.coach.line, Line::Nice);
+            w.wait(NICE_S + 0.7);
+            assert_eq!((w.coach.guide.step(), w.section), (Step::Keys, Section::Shortcuts));
+            assert!(w.ring().is_some(), "una casilla");
+            w.click_on(wid("guide.next"));
+            w.wait(0.7);
             assert_eq!((w.coach.guide.step(), w.coach.line), (Step::Search, Line::Search));
             assert!(w.ring().unwrap().y < SIDEBAR_TOP, "el buscador");
             assert_eq!(w.input.focused, None, "el teclado no se toca");
@@ -758,19 +921,10 @@ mod tests {
             w.found = true;
             w.wait(0.1);
             assert_eq!(w.coach.line, Line::Nice);
-            w.wait(NICE_S);
-            assert!(w.coach.sought || matches!(w.go, Some(Go::Home)), "aquí no hay flechas dibujadas");
-            w.section = Section::General;
-            w.wait(0.7);
-            assert!(w.go.is_none(), "ya hay una a la vista");
-            let row = w.ring().expect("señala una fila");
-            assert!(row.x > SIDEBAR_W && row.bottom() <= card_rect(size).y);
-            w.click(Point::new(row.x + 30.0, row.center().y));
-            w.wait(0.1);
-            assert_eq!(w.coach.line, Line::Nice);
-            assert_eq!(w.ring().map(|r| r.y), Some(row.y), "se queda en ella");
             w.wait(NICE_S + 0.5);
-            assert_eq!((w.coach.guide.step(), w.ring()), (Step::End, None), "nada que restablecer");
+            assert_eq!(w.coach.guide.step(), Step::End);
+            w.section = Section::General;
+            w.scroll = 0.0;
             w.settings.lift_on_hover = !w.settings.lift_on_hover;
             w.wait(0.7);
             let reset = w.ring().expect("el botón de la sección");
@@ -801,30 +955,38 @@ mod tests {
     }
 
     #[test]
-    fn it_scrolls_to_a_row_once_and_then_leaves_the_page_alone() {
-        let mut w = World::new(Step::More, MIN);
-        // Aquí la primera fila con flecha se salió por arriba y la segunda
-        // aún no cabe.
-        w.scroll = 130.0;
-        w.frame();
-        assert!(w.ctl.spots[0].at.y < 0.0);
-        assert!(matches!(w.go, Some(Go::Row(Section::General, y)) if y < 0.0));
-        w.wait(0.2);
-        assert!(w.go.is_none());
+    fn it_goes_to_a_row_once_and_then_leaves_the_page_alone() {
+        let mut w = World::new(Step::Mascot, MIN);
+        w.wait(0.7);
+        // Primero a la sección, y de ahí a la fila, que queda más abajo.
+        assert!(matches!(w.went[..], [(Section::Mascot, None), (Section::Mascot, Some(y))] if y > 0.0));
+        assert!(w.ring().is_some());
         w.scroll = 0.0;
+        w.section = Section::General;
         w.wait(0.5);
-        assert!(w.ring().is_some(), "vuelve a verse una");
+        assert_eq!((w.went.len(), w.ring()), (2, None));
+    }
+
+    #[test]
+    fn without_a_mascot_there_is_nothing_to_choose_about_it() {
+        let mut w = World::new(Step::Row, SIZE);
+        w.settings.mascot = false;
+        w.wait(0.3);
+        w.click_on(wid("guide.next"));
+        w.wait(0.3);
+        assert_eq!((w.coach.guide.step(), w.coach.line), (Step::Quiet, Line::Quiet));
     }
 
     #[test]
     fn a_click_on_the_card_does_not_reach_the_page() {
-        let mut w = World::new(Step::More, MIN);
-        w.scroll = 100.0;
+        let mut w = World::new(Step::Quiet, MIN);
         w.wait(0.3);
+        w.scroll = 100.0;
+        w.wait(0.1);
         let card = card_rect(MIN);
         w.click(Point::new(card.x + 5.0, card.y + 5.0));
         assert_eq!(w.ctl.unfolded, None);
-        assert_eq!(w.coach.line, Line::More);
+        assert_eq!(w.coach.line, Line::Quiet);
     }
 
     #[test]

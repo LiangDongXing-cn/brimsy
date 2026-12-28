@@ -47,8 +47,9 @@ pub enum Button {
     /// Que lo haga la mascota.
     ShowMe,
     Done,
-    /// Que la fila se quede, o no.
+    /// Que la fila se quede, o no; y que la tecla de Windows abra su Inicio.
     Keep,
+    Key,
 }
 
 /// Lo que dice la tira.
@@ -145,6 +146,8 @@ pub struct Ways {
     pub arrow: bool,
     /// Con la fila, la tecla de Windows abre su Inicio.
     pub win_key: bool,
+    /// La fila ya está puesta.
+    pub row: bool,
 }
 
 impl Ways {
@@ -155,6 +158,7 @@ impl Ways {
             pull: touchpad && s.pull_down != PullPick::Off,
             arrow: s.back_arrow.shows(touchpad),
             win_key: s.taskbar_win_key,
+            row: s.taskbar_row,
         }
     }
 }
@@ -189,13 +193,22 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
         )
         .with(Device::Chord),
         Task::Found => Line::new(
-            t!("¡Aquí está!", "Here it is!"),
-            t!(
-                "Cada recorte le espera aquí, listo para pegar.",
-                "Every snip waits for you here, ready to paste."
-            ),
+            t!("¡Aquí está! Púlselo", "Here it is! Click it"),
+            t!("Un clic y ya está copiado.", "One click and it's copied."),
+            Button::Skip,
+        )
+        .with(mouse),
+        Task::Tools => Line::new(
+            t!("Y ahora, esto de arriba", "Now look up here"),
+            t!("Copie su texto, ábralo o quítelo.", "Copy its text, open it or remove it."),
             Button::Next,
-        ),
+        )
+        .with(mouse),
+        Task::Several => skip(
+            t!("¿Varios a la vez?", "Several at once?"),
+            t!("Mantenga Ctrl y pulse otro.", "Hold Ctrl and click another."),
+        )
+        .with(Device::CtrlClick),
         Task::Open if w.pull => {
             skip(taskbar, t!("Deslice dos dedos hacia abajo.", "Swipe down with two fingers.")).with(Device::Pad(Way::Down))
         }
@@ -207,6 +220,11 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
         }
         Task::Close if w.arrow => skip(back, t!("Pulse la flecha de abajo.", "Click the arrow below.")).with(mouse),
         Task::Close => skip(back, t!("Pulse su icono otra vez.", "Click its icon again.")).with(mouse),
+        Task::Keep if w.row => Line::new(
+            t!("¿Y la tecla de Windows?", "The Windows key too?"),
+            t!("Puede abrir el Inicio del notch.", "It can open Start in the notch."),
+            Button::Key,
+        ),
         Task::Keep if w.win_key => Line::new(
             keep,
             t!("La tecla de Windows abrirá su Inicio.", "The Windows key will open its Start."),
@@ -250,6 +268,16 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
     })
 }
 
+/// En la página de Tareas hay una por marcar.
+pub fn tick() -> Line {
+    Line::new(
+        PageKind::Todo.title(),
+        t!("Pulse el círculo que brilla: ¡hecha!", "Click the lit circle: done!"),
+        Button::Next,
+    )
+    .with(Device::Mouse { visit: false })
+}
+
 pub fn nice() -> Line {
     Line {
         title: t!("¡Bien!", "Nice!"),
@@ -284,8 +312,12 @@ fn buttons(ui: &mut Ui, b: Button) -> Vec<(&'static str, f32)> {
         Button::Next => vec![quiet(ui, t!("Siguiente", "Next"))],
         Button::ShowMe => vec![quiet(ui, t!("Enséñeme", "Show me"))],
         Button::Done => vec![quiet(ui, t!("Hecho", "Done"))],
-        Button::Keep => {
-            let keep = t!("Dejarla", "Keep");
+        Button::Keep | Button::Key => {
+            let keep = if b == Button::Key {
+                t!("Sí", "Yes")
+            } else {
+                t!("Dejarla", "Keep")
+            };
             vec![quiet(ui, t!("Ahora no", "Not now")), (keep, ui.pill_width(keep, false, true))]
         }
     }
@@ -398,15 +430,16 @@ fn draw_buttons(ui: &mut Ui, st: &mut AppState, r: Rect, b: Button, count: Optio
             (Button::Skip | Button::Next, _) => ("coach.go", TourCmd::Turn(true)),
             (Button::ShowMe, _) => ("coach.show", TourCmd::Snap),
             (Button::Done, _) => ("coach.go", TourCmd::End),
-            (Button::Keep, 0) => ("coach.drop", TourCmd::Keep(false)),
-            (Button::Keep, _) => ("coach.keep", TourCmd::Keep(true)),
+            (Button::Keep | Button::Key, 0) => ("coach.drop", TourCmd::Keep(false)),
+            (Button::Keep | Button::Key, _) => ("coach.keep", TourCmd::Keep(true)),
         };
-        let clicked = if (b, i) == (Button::Keep, 1) {
+        let asks = matches!(b, Button::Keep | Button::Key);
+        let clicked = if asks && i == 1 {
             ui.pill(wid(id), at, label, None, PillStyle::Primary(palette::BLUE)).clicked
         } else {
             // Callado: lo que se pide es hacerlo.
             let rest = if b == Button::Skip { palette::TEXT_DIM } else { palette::BLUE };
-            let rest = if b == Button::Keep { palette::TEXT_DIM } else { rest };
+            let rest = if asks { palette::TEXT_DIM } else { rest };
             ui.tile(wid(id), at, BUTTON_H / 2.0, Color::white(0.0), |ui, lit| {
                 ui.c.text(label, at, &quiet_style().color(Color::lerp(rest, palette::TEXT, lit)));
             })
@@ -427,12 +460,14 @@ mod tests {
     use notchi_core::i18n::{scoped, Lang};
     use notchi_core::settings::NotchWidth;
 
-    const TASKS: [Task; 13] = [
+    const TASKS: [Task; 15] = [
         Task::Turn,
         Task::Look,
         Task::Jump,
         Task::Snap,
         Task::Found,
+        Task::Tools,
+        Task::Several,
         Task::Open,
         Task::Beside,
         Task::Close,
@@ -444,11 +479,12 @@ mod tests {
     ];
 
     fn ways() -> impl Iterator<Item = Ways> {
-        (0..16).map(|b| Ways {
+        (0..32).map(|b| Ways {
             touchpad: b & 1 > 0,
             pull: b & 1 > 0 && b & 2 > 0,
             arrow: b & 4 > 0,
             win_key: b & 8 > 0,
+            row: b & 16 > 0,
         })
     }
 
@@ -469,6 +505,10 @@ mod tests {
                 for p in PageKind::ALL {
                     lines.push(Line::about(p, (8, 8)));
                 }
+                lines.push(Line {
+                    count: Some((8, 8)),
+                    ..tick()
+                });
                 lines.dedup();
                 let mut long = Vec::new();
                 for w in [NotchWidth::Normal, NotchWidth::Wide, NotchWidth::ExtraWide].map(|w| w.dp()) {

@@ -7,9 +7,11 @@ What changed for the people who use Brimsy. The newest version is on top.
 ### New
 - Six new mascots in *Settings → Mascot*: Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Each has its own colours, or the one you give it, and does everything the others do.
 - Your mascot joins in with the notices. It eats a download that goes to the Shelf, or ends up with it on its head when the Shelf is full; looks thirstily at a drop when it is time to drink; searches around when the internet is gone and jumps when it is back; puts on headphones when yours connect; and is startled when an AI helper stops on an error. For a mascot that is *Normal* or *Playful* in *Settings → Mascot*; a *Quiet* one stays out of them.
-- A *Playful* mascot also reacts to your keys: it shouts with Caps Lock, and when you turn the screen very bright or nearly dark it pops up for a moment, with sunglasses or with wide eyes.
+- A *Playful* mascot also reacts to your keys: it shouts with Caps Lock, and when you turn the screen very bright or nearly dark it pops up for a moment, with sunglasses or with huge eyes.
+- You decide what your mascot does while you use your PC: click *Character* in *Settings → Mascot* and switch each thing on or off, from celebrating with you to swaying to your music. *Quiet*, *Normal* and *Playful* are still there, and now show exactly what each of them does.
+- The taskbar row is no longer an experiment, and a new install has it from the start. Nothing changes if you already use Brimsy: yours stays on or off as it was.
 - With several sessions of the same AI helper, ten of them now get a figure of their own.
-- Go straight to the window an AI helper works in: a button on its card on the Agents page, or a click on the mascot while it works in the closed notch. Before, only a notice could take you there.
+- Go straight to the window an AI helper works in: a button on its card on the Agents page, or a click on the mascot while it works in the closed notch. In the Claude app and the Codex app each mascot opens its own conversation, not just the app. Before, only a notice could take you there.
 - A notice when an AI helper is nearly full: once when a conversation passes 85%, and once when a limit of your plan passes 90%, with the time it resets. For Claude Code and Codex; for Claude Code's limits, turn on *Read its limits*. *Nearly full* in *Settings → AI helpers* turns it off.
 - Mute the microphone from any program: give it a key in *Settings → Shortcuts*, or click the orange dot that shows while a program uses it. A muted microphone in use shows crossed out, also when Windows or another program muted it.
 - Search in what you copied: click the magnifier on the Clipboard page, or open the page with its shortcut and just type. Capitals and accents don't matter, and Enter copies the first result.
@@ -20,11 +22,15 @@ What changed for the people who use Brimsy. The newest version is on top.
 - Do more with files on the Shelf: select them and show them in their folder, copy their path, or make a zip of them. The zip lands next to the first one and on the Shelf; nothing is overwritten.
 - Type a sum in Start's search, like 12*7.5 or 80*15%, and the answer is there. Enter copies it.
 - Save your settings to a file and load them again, on this PC or another, in *Settings → General → Behavior*. Nothing personal is in the file, and a copy of your present settings is kept first.
-- A tour for new users in which you do everything yourself, in the real notch: turn the pages, take a snip, open the taskbar row, swipe between its panels and close it again, let the notch step aside, and choose your mascot and AI helpers. The screen goes dim, what you need lights up, and beside the mascot two fingers, a mouse or the keys show how it is done. The pages are filled with examples meanwhile; your own things stay as they are. It ends in Settings, where a ring points at what to try. The taskbar row is only on trial until you choose *Keep*. Skip any step, stop at any time, or take the tour again from *Settings → About → Take the tour*.
+- A tour for new users in which you do everything yourself, in the real notch: turn the pages, tick off a task, take a snip and see what you can do with it, open the taskbar row, swipe between its panels and close it again, let the notch step aside, and choose your mascot and AI helpers. The screen goes dim, what you need lights up, and beside the mascot two fingers, a mouse or the keys show how it is done. The pages are filled with examples meanwhile; your own things stay as they are. It ends in Settings, where a ring goes past the styles, the pages, the taskbar row, your mascot, *Do not disturb* and the shortcuts, and you try them on the spot. Skip any step, stop at any time, or take the tour again from *Settings → About → Take the tour*.
 - See your own calendar without Rusty Files: paste the iCal address of a Google, Outlook or iCloud calendar in *Settings → Pages → Calendar*, up to five. Brimsy renews them every half hour and keeps the last copy when it can't. The addresses and the copies are stored encrypted on your PC.
 - A notice before your next appointment, with the time and place: 5, 10, 15 or 30 minutes ahead. A click opens that day in the calendar. It is off until you choose a time in *Settings → Pages → Calendar*.
 - A click on the date and time at the top of the notch opens the calendar, also with the taskbar row off.
 - The notch can follow you to another display: choose *Where the mouse is* or *Where you work* in *Settings → Display*. It moves after a moment, up out of one display and down into the other, and never while you use it, while it shows a notice, or to a display with a full-screen game or video. With the full-width bar on, it stays on the main display.
+
+### Better
+- Every page, shortcut and choice in Settings says in a line what it is for.
+- The charger notice shows a laptop instead of a monitor.
 
 ### Fixed
 - The microphone key of your keyboard shows in the notch too, like the volume keys. Before, it only showed while a program used the microphone.

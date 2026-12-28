@@ -46,12 +46,12 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         } else if open < 0.15 {
             draw_lid(ui, eye, bend, dark, 0.68);
         } else {
-            let r = 3.8 * (1.0 + 0.16 * pose.wide);
+            let r = 3.8 * pose.eyes(0.16);
             let h = (2.0 * r * open).max(1.5);
             ui.c.fill_rrect(Rect::from_center(eye, 2.0 * r, h), r.min(h / 2.0), dark);
             if open > 0.55 {
                 let glint = Point::new(eye.x + 1.0 + pose.look * 0.5, eye.y - 1.0 + pose.look_y * 0.5);
-                ui.c.fill_circle(glint, 1.1, Color::white(0.96));
+                ui.c.fill_circle(glint, 1.1 * pose.pupils(), Color::white(0.96));
             }
         }
         let cheek = Rect::from_center(Point::new(x + side * 10.4, cy + 3.8), 3.2, 1.8);

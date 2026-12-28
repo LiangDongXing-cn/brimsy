@@ -76,6 +76,7 @@ fn keys(s: Section) -> &'static [&'static str] {
             "mascot_name",
             "agent_mascots",
             "mascot_mood",
+            "mascot_own",
         ],
         Section::Music => &["lyrics_online", "equalizer", "video_thumb"],
         Section::Pomodoro => &["pomodoro"],

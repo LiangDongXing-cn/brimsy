@@ -53,9 +53,15 @@ pub fn run(args: &[String]) -> Option<i32> {
     };
     if let Some(s) = signal {
         let window = if s.wants_window() { crate::shell::window_of_parents() } else { 0 };
+        let talk = if who == Helper::Claude.id() {
+            claude_talk()
+        } else {
+            s.talk.clone()
+        };
         send(&Signal {
             at: started_ms(),
             window,
+            talk,
             ..s
         });
     }
@@ -64,6 +70,16 @@ pub fn run(args: &[String]) -> Option<i32> {
         let _ = std::io::stdout().write_all(b"{}");
     }
     Some(0)
+}
+
+/// La conversación de la app de escritorio de Claude que lanzó este hook: ella
+/// se la dice a los suyos. En una terminal no hay ninguna.
+fn claude_talk() -> String {
+    let var = |name| std::env::var(name).unwrap_or_default();
+    if var("CLAUDE_CODE_ENTRYPOINT") != "claude-desktop" {
+        return String::new();
+    }
+    notchi_core::agent::talk_id(Helper::Claude.into(), &var("CLAUDE_CODE_HOST_SESSION_ID"))
 }
 
 /// Si esto es un hook que perdió sus argumentos: Cursor lanza los de Claude

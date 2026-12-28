@@ -44,12 +44,13 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         } else if open < 0.15 {
             draw_lid(ui, eye, bend, amber, 0.92);
         } else {
-            let r = EYE * (1.0 + 0.16 * pose.wide);
+            let r = EYE * pose.eyes(0.16);
             let h = (2.0 * r * open).max(1.6);
             ui.c.fill_rrect(Rect::new(ex - r, eye.y - h / 2.0, 2.0 * r, h), r.min(h / 2.0), amber);
             if open > 0.5 {
                 let at = Point::new(ex + pose.look * 1.5, eye.y + pose.look_y * 1.2);
-                let (w, h) = (2.1 + 3.4 * pose.wide, (7.2 * open).min(h - 1.0));
+                // Las de un gato: a oscuras, redondas.
+                let (w, h) = (2.1 + 3.4 * pose.wide + 5.4 * pose.big, (7.2 * pose.pupils() * open).min(h - 1.0));
                 ui.c.fill_rrect(Rect::from_center(at, w, h), w / 2.0, Color::black(1.0));
             }
         }

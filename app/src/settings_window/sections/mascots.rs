@@ -82,6 +82,14 @@ pub fn mascots(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let whose = WHOSE.get().filter(|w| linked.contains(w));
     if !linked.is_empty() {
         strip(ui, ctl, p, s, &linked, whose);
+        p.note(
+            ui,
+            ctl,
+            t!(
+                "Elija primero de quién es. «Todo» es la mascota de siempre; cada ayudante de IA puede tener la suya.",
+                "First pick whose it is. Everything is your usual mascot; each AI helper can have one of its own."
+            ),
+        );
     }
     if let Some(who) = whose {
         let mut on = s.own_mascot(who).is_some();
@@ -200,7 +208,7 @@ fn editor(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, whose: Op
             *kind = *k;
         }
     }
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::Plain]);
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 2]);
     let at = TINTS.iter().position(|(t, _)| t == tint).unwrap_or(0);
     let w = DOT_STEP * TINTS.len() as f32;
     let slot = row(ui, rows[0], None, t!("Color", "Color"), Some(&TINTS[at].1), w, ctl.c());
@@ -212,7 +220,8 @@ fn editor(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, whose: Op
         }
         draw_dot(ui, dot, *t);
     }
-    let slot = row(ui, rows[1], None, t!("Nombre", "Name"), None, FIELD_W, ctl.c());
+    let sub = t!("Vacío, usa el suyo de siempre", "Leave it empty to use its own");
+    let slot = row(ui, rows[1], None, t!("Nombre", "Name"), Some(sub), FIELD_W, ctl.c());
     let field = Rect::new(slot.right() - FIELD_W, slot.center().y - 15.0, FIELD_W, 30.0);
     let hint = kind_name(*kind);
     let key = match whose {

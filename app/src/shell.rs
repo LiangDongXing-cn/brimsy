@@ -171,6 +171,26 @@ pub fn open_uri(page: Uri) {
     }
 }
 
+/// Abre la conversación de un ayudante en su app: `link` sale de
+/// `agent::talk_link`, que solo deja pasar las suyas. No se apunta cuál.
+pub fn open_link(link: String) {
+    let open = move || unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        let r = ShellExecuteW(None, w!("open"), &HSTRING::from(link), None, None, SW_SHOWNORMAL);
+        match r.0 as isize {
+            ..=32 => crate::pwarn!("shell: the conversation did not open ({})", r.0 as isize),
+            _ => crate::pinfo!("shell: conversation opened"),
+        }
+        if com {
+            CoUninitialize();
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("notchi-shell".into()).spawn(open) {
+        crate::pwarn!("shell: no thread: {e}");
+    }
+}
+
 /// La app Configuración de Windows.
 const WINDOWS_SETTINGS: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 /// Lo que se espera a que salga: con el disco ocupado tarda varios segundos.
@@ -393,6 +413,17 @@ pub fn show_agent_window(window: i64, exe: Option<&str>) -> bool {
 pub fn still_there(window: i64) -> bool {
     let told = HWND(window as *mut core::ffi::c_void);
     window != 0 && unsafe { IsWindow(told).as_bool() && IsWindowVisible(told).as_bool() }
+}
+
+/// Si esa ventana es de la app del paquete `package`, y no una terminal con el
+/// mismo ayudante dentro.
+pub fn is_app_window(window: i64, package: &str) -> bool {
+    let mut pid = 0;
+    if still_there(window) {
+        unsafe { GetWindowThreadProcessId(HWND(window as *mut core::ffi::c_void), Some(&mut pid)) };
+    }
+    let id = (pid != 0).then(|| process_identity(pid)).flatten().and_then(|(_, id)| id);
+    id.is_some_and(|id| id.starts_with(package))
 }
 
 /// Cuáles de esos programas (`exe`, sin `.exe`) tienen una ventana que traer.

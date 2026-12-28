@@ -51,9 +51,12 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         Color::white(0.96)
     };
     for side in [-1.0f32, 1.0] {
-        let eye = Point::new(c.x + side * 6.6 + pose.look * 1.4, cy - 7.8 - 0.9 * pose.wide + 0.8 * pose.asleep);
+        let eye = Point::new(
+            c.x + side * 6.6 + pose.look * 1.4,
+            cy - 7.8 - 0.9 * pose.wide - 1.4 * pose.big + 0.8 * pose.asleep,
+        );
         ui.c.line(Point::new(c.x + side * 5.6, cy - 3.0), eye, shell, 2.4);
-        ui.c.fill_circle(eye, 4.3, shell);
+        ui.c.fill_circle(eye, 4.3 * pose.eyes(0.0), shell);
         draw_white_eye(ui, &pose, eye, side, 3.2, 1.6, line, tint);
         draw_brow(ui, &pose, Point::new(eye.x, eye.y - 5.6), side, shell, 0.65);
     }

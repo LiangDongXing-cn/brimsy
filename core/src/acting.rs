@@ -4,7 +4,7 @@
 //! pide más fotogramas.
 
 use crate::mascot::{hops, Pose, Wear, MORPH_S};
-use crate::settings::{MascotMood, Settings};
+use crate::settings::Settings;
 
 /// Lo que espera a que el aviso se abra.
 pub const LEAD_S: f64 = 0.16;
@@ -78,14 +78,14 @@ impl Play {
         }
     }
 
-    /// Si le toca salir: en los avisos, menos a la tranquila; en los HUDs,
-    /// solo a la juguetona, que contestan a una tecla y salen a menudo. El
+    /// Si le toca salir: en los avisos y en los HUDs manda lo que el usuario
+    /// deja que haga; estos contestan a una tecla y salen a menudo. El
     /// error lo cuenta la del ayudante, tenga el carácter que tenga.
     pub fn comes(self, s: &Settings) -> bool {
         match self {
             Play::Oops => true,
             Play::Shout | Play::Calm | Play::Dazzled | Play::Dusk => plays_along(s),
-            _ => around(s) && s.mascot_mood != MascotMood::Quiet,
+            _ => around(s) && s.antics().notices,
         }
     }
 
@@ -233,17 +233,12 @@ impl Play {
                     ..awake
                 }
             }
-            // Se asoma y mira a un lado y a otro, sin ver gran cosa.
-            Play::Dusk => {
-                let on = smooth((t - 0.2) / 0.16);
-                let hunt = on * smooth((end - 0.35 - t) / 0.3);
-                Pose {
-                    hidden: come_and_go(t, end),
-                    wide: 0.9 * on,
-                    look: 0.8 * hunt * ((t - 0.2) * 6.5).sin(),
-                    ..awake
-                }
-            }
+            // Se asoma y los ojos se le hacen enormes.
+            Play::Dusk => Pose {
+                hidden: come_and_go(t, end),
+                big: smooth((t - 0.35) / 0.3),
+                ..awake
+            },
             // Suelta el aire con los ojos cerrados.
             Play::Calm => {
                 let out = smooth(t / 0.18) * smooth((end - t) / 0.25);
@@ -284,7 +279,7 @@ fn around(s: &Settings) -> bool {
 
 /// Si también sale en los HUDs del brillo y de Bloq Mayús.
 pub fn plays_along(s: &Settings) -> bool {
-    around(s) && s.mascot_mood == MascotMood::Playful
+    around(s) && s.antics().keys
 }
 
 /// 1 fuera de la vista: se asoma al empezar y se agacha al acabar.
@@ -314,8 +309,9 @@ fn smooth(t: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::MascotMood;
 
-    fn numbers(p: Pose) -> [f32; 14] {
+    fn numbers(p: Pose) -> [f32; 15] {
         [
             p.look,
             p.look_y,
@@ -323,6 +319,7 @@ mod tests {
             p.cheeks,
             p.mouth,
             p.wide,
+            p.big,
             p.brow,
             p.asleep,
             p.stretch * 4.0,
@@ -396,6 +393,7 @@ mod tests {
             assert_eq!(p.pose(1.0).hidden, 0.0);
         }
         assert_eq!(Play::Dazzled.pose(1.0).wear, Some((Wear::Shades, 1.0)));
-        assert!(Play::Dusk.pose(1.0).wide > 0.8);
+        let dark = Play::Dusk.pose(1.0);
+        assert_eq!((dark.big, dark.look, dark.look_y), (1.0, 0.0, 0.0), "solo abre los ojos");
     }
 }

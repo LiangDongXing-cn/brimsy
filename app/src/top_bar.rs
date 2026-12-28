@@ -1,4 +1,4 @@
-//! En prueba: la fila de la barra de tareas a lo ancho de la pantalla, en su
+//! La fila de la barra de tareas a lo ancho de la pantalla, en su
 //! ventana, por debajo del notch. Siempre a la vista reserva su sitio, como una
 //! barra de tareas; si se esconde, queda una raya que baja al llevar el puntero
 //! al borde. Lo que abre lo abre el notch.

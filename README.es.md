@@ -78,7 +78,7 @@ Conecte una herramienta de programación y una mascota enseña qué hace: pensar
 </tr>
 </table>
 
-Antes de que uno se quede sin sitio, o llegue a un límite de su plan, se le avisa a tiempo. Un clic en una mascota que trabaja lleva a su ventana.
+Antes de que uno se quede sin sitio, o llegue a un límite de su plan, se le avisa a tiempo. Un clic en una mascota que trabaja lleva a su ventana y, en las apps de Claude y de Codex, a su propia conversación.
 
 ¿Quiere saber cuánto llevan? Encienda la **página Agentes** en Configuración → Ayudantes de IA.
 
@@ -109,11 +109,11 @@ Los eventos son `working`, `reading`, `writing`, `running`, `searching`, `waitin
 
 <p align="center"><img src=".github/readme/mascots-es.webp" width="100%" alt="Bolitas tararea, Michi la gata acaba de beber, Pixel el robot escribe y Buh el fantasma lee"></p>
 
-Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen nerviosos cuando queda poca batería y se duermen si no pasa nada. Se comen sus descargas, se ponen auriculares cuando se conectan los suyos y gafas de sol cuando la pantalla brilla mucho. Además de estos cuatro están Kero la rana, Ollie el búho, Nimbi la nube, Púas el erizo, Pinza el cangrejo y Bibi la abeja. Elija uno, póngale nombre y uno de ocho colores, y decida lo animado que es. Cada ayudante de IA puede tener el suyo. También puede quitarlos.
+Ocupan el sitio del reloj mientras no está, se mecen con su música, se ponen nerviosos cuando queda poca batería y se duermen si no pasa nada. Se comen sus descargas, se ponen auriculares cuando se conectan los suyos y gafas de sol cuando la pantalla brilla mucho. Además de estos cuatro están Kero la rana, Ollie el búho, Nimbi la nube, Púas el erizo, Pinza el cangrejo y Bibi la abeja. Elija uno, póngale nombre y uno de ocho colores, y decida qué hace y qué no. Cada ayudante de IA puede tener el suyo. También puede quitarlos.
 
-## Su barra de tareas, si quiere
+## Su barra de tareas, en el notch
 
-Un experimento, apagado hasta que lo encienda en Configuración → Barra de tareas: la fila de arriba del notch abierto lleva Inicio (que también hace cuentas), la búsqueda, los iconos del sistema, un reloj y las notificaciones. Todo se abre dentro del notch. Deslice hacia abajo en una página para abrir un panel, a los lados para recorrerlos y hacia arriba para volver; sin panel táctil lo hacen las flechas.
+La fila de arriba del notch abierto lleva Inicio (que también hace cuentas), la búsqueda, los iconos del sistema, un reloj y las notificaciones. Todo se abre dentro del notch. Deslice hacia abajo en una página para abrir un panel, a los lados para recorrerlos y hacia arriba para volver; sin panel táctil lo hacen las flechas. La tecla de Windows también puede abrir su Inicio, si usted quiere, y Configuración → Barra de tareas apaga la fila.
 
 <table>
 <tr>

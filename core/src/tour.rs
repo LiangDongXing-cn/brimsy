@@ -79,15 +79,19 @@ pub enum Task {
     Jump,
     /// Recortar un trozo de pantalla.
     Snap,
-    /// Ya está: ver dónde quedó.
+    /// Ya está en su página: pulsarlo.
     Found,
+    /// Lo que se puede hacer con él.
+    Tools,
+    /// Elegir otro más, con Ctrl.
+    Several,
     /// Abrir un panel de la fila.
     Open,
     /// Pasar al de al lado.
     Beside,
     /// Volver a la página.
     Close,
-    /// ¿Se queda la fila?
+    /// ¿Se queda la fila? Y si ya está, ¿abre su Inicio la tecla de Windows?
     Keep,
     Aside,
     /// Lo que se elige en una página propia.
@@ -120,6 +124,18 @@ pub struct View {
     pub panel: Option<Kind>,
     /// La fila está puesta en los ajustes, no de prueba.
     pub row: bool,
+    /// La tecla de Windows ya abre un Inicio: el del notch o el de Rusty Files.
+    pub key: bool,
+}
+
+/// Lo elegido entre las imágenes del portapapeles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chosen {
+    pub count: usize,
+    /// Las que hay.
+    pub all: usize,
+    /// Se pulsó uno de los botones de la elegida.
+    pub used: bool,
 }
 
 /// Lo que se acaba de conseguir.
@@ -264,15 +280,15 @@ impl Tour {
                 }
             }
             Task::Close if v.panel.is_none() => {
-                if v.row {
+                if v.row && v.key {
                     self.go_on();
                 } else {
                     self.task = Task::Keep;
                 }
                 Some(Won::Task)
             }
-            // La puso en los ajustes mientras tanto: ya está contestado.
-            Task::Keep if v.row => {
+            // Las puso en los ajustes mientras tanto: ya está contestado.
+            Task::Keep if v.row && v.key => {
                 self.go_on();
                 Some(Won::Task)
             }
@@ -313,6 +329,39 @@ impl Tour {
         now
     }
 
+    /// Lo que se elige entre los recortes: uno, qué hacer con él, y varios.
+    pub fn chose(&mut self, c: Chosen) -> Option<Won> {
+        match self.task {
+            Task::Found if c.count > 0 => {
+                self.task = Task::Tools;
+                Some(Won::Page)
+            }
+            Task::Tools | Task::Several if c.count > 1 => {
+                self.go_on();
+                Some(Won::Task)
+            }
+            Task::Tools if c.used => {
+                // Con una sola imagen no hay otra que añadir.
+                if c.all > 1 {
+                    self.task = Task::Several;
+                } else {
+                    self.go_on();
+                }
+                Some(Won::Task)
+            }
+            _ => None,
+        }
+    }
+
+    /// Lo siguiente dentro del mismo paso, si lo de ahora solo era para verlo.
+    pub fn next_part(&mut self) -> bool {
+        let looked = self.task == Task::Tools;
+        if looked {
+            self.task = Task::Several;
+        }
+        looked
+    }
+
     /// El notch se aparta o vuelve. Vale haber vuelto.
     pub fn stepped_aside(&mut self, away: bool) -> Option<Won> {
         if self.task != Task::Aside {
@@ -345,7 +394,10 @@ impl Tour {
                 seen as f32 / all.max(1) as f32
             }
             Task::Beside => 0.25,
-            Task::Close | Task::Found => 0.5,
+            Task::Found => 0.4,
+            Task::Tools => 0.6,
+            Task::Several => 0.8,
+            Task::Close => 0.5,
             Task::Keep => 0.75,
             _ => 0.0,
         };
@@ -391,6 +443,7 @@ mod tests {
         pages: 0b1_0011,
         panel: None,
         row: false,
+        key: false,
     };
 
     fn page(page: u8) -> View {
@@ -473,12 +526,46 @@ mod tests {
         assert!(!t.snapped(), "en otro paso, nada");
         t.go_on();
         assert!(t.snapped());
-        assert_eq!((t.step(), t.task()), (Step::Snip, Task::Found), "sigue con un botón");
+        assert_eq!((t.step(), t.task()), (Step::Snip, Task::Found), "falta pulsarlo");
         assert!(!t.snapped(), "otro más no cambia nada");
         t.go_on();
         assert_eq!(t.step(), Step::Row);
         let none = Has { snip: false, ..ALL };
         assert_eq!(Tour::begin_at(none, Step::Snip).step(), Step::Row);
+    }
+
+    #[test]
+    fn a_snip_is_picked_used_and_joined_by_another() {
+        let some = |count| Chosen {
+            count,
+            all: 5,
+            used: false,
+        };
+        let found = || {
+            let mut t = Tour::begin_at(ALL, Step::Snip);
+            assert_eq!(t.chose(some(2)), None, "sin recorte aún, nada");
+            t.snapped();
+            t
+        };
+        let mut t = found();
+        assert_eq!(t.chose(some(0)), None);
+        assert!(!t.next_part(), "hay que pulsarlo, o saltarlo");
+        assert_eq!(t.chose(some(1)), Some(Won::Page));
+        assert_eq!(t.task(), Task::Tools);
+        assert_eq!(t.chose(some(1)), None, "se queda para verlo");
+        assert!(t.next_part());
+        assert_eq!(t.chose(some(1)), None, "sin Ctrl solo hay una");
+        assert_eq!(t.chose(some(2)), Some(Won::Task));
+        assert_eq!(t.step(), Step::Row);
+
+        // Usar un botón también vale, aunque sea quitarlo.
+        let used = |all| Chosen { count: 0, all, used: true };
+        for (all, next) in [(4, Task::Several), (1, Task::Open)] {
+            let mut t = found();
+            t.chose(some(1));
+            assert_eq!(t.chose(used(all)), Some(Won::Task));
+            assert_eq!(t.task(), next);
+        }
     }
 
     #[test]
@@ -517,7 +604,7 @@ mod tests {
 
     #[test]
     fn with_the_row_already_there_nothing_is_asked() {
-        let on = |v: View| View { row: true, ..v };
+        let on = |v: View| View { row: true, key: true, ..v };
         let mut t = Tour::begin_at(ALL, Step::Row);
         t.see(on(panel(Kind::More)));
         t.see(on(panel(Kind::Network)));
@@ -578,6 +665,14 @@ mod tests {
         t.jumped();
         grows(&t);
         t.snapped();
+        grows(&t);
+        t.chose(Chosen {
+            count: 1,
+            all: 2,
+            used: false,
+        });
+        grows(&t);
+        t.next_part();
         grows(&t);
         t.go_on();
         grows(&t);

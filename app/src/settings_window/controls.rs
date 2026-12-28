@@ -183,9 +183,7 @@ pub struct Ctl {
     /// La sección que se dibuja: la misma explicación puede salir en dos de
     /// una página, y cada una se despliega por su cuenta.
     pub place: u64,
-    /// Las filas con flecha de este fotograma, y la que se acaba de desplegar
-    /// (para la guía).
-    pub spots: Vec<notchi_core::settings_guide::Spot>,
+    /// La fila con flecha que se acaba de desplegar (para la guía).
     pub unfolded: Option<WidgetId>,
 }
 
@@ -200,7 +198,6 @@ impl Ctl {
         self.focus_rect = None;
         self.popup = None;
         self.preview = None;
-        self.spots.clear();
         self.unfolded = None;
     }
 
@@ -485,7 +482,26 @@ impl Ctl {
 
     /// Una fila con su interruptor que guarda otras debajo, encendida o no: un
     /// clic en la fila las abre o las cierra. Devuelve cuánto se ha desplegado.
-    pub fn fold_beside(&mut self, ui: &mut Ui, id: WidgetId, r: Rect, icon: Icon, (title, sub): (&str, &str), on: &mut bool) -> f32 {
+    pub fn fold_beside(&mut self, ui: &mut Ui, id: WidgetId, r: Rect, icon: Icon, text: (&str, &str), on: &mut bool) -> f32 {
+        let icon = Some((icon, self.c().text));
+        let (open, slot) = self.fold_with(ui, id, r, icon, text, 40.0 + 12.0 + SWITCH_LABEL_W);
+        if let Some(v) = toggle_switch(ui, self, crate::ui::wid_in(id, ".on", 0), slot, *on) {
+            *on = v;
+        }
+        open
+    }
+
+    /// Lo mismo, con el control que sea en el hueco de la derecha, de `w`.
+    /// Devuelve también ese hueco.
+    pub fn fold_with(
+        &mut self,
+        ui: &mut Ui,
+        id: WidgetId,
+        r: Rect,
+        icon: Option<(Icon, Color)>,
+        (title, sub): (&str, &str),
+        w: f32,
+    ) -> (f32, Rect) {
         let c = self.c();
         let resp = ui.interact(id, r, CursorKind::Hand);
         let (_, key) = self.focus(r, notchi_core::settings_layout::CARD_R);
@@ -497,14 +513,12 @@ impl Ctl {
         if resp.hovered {
             ui.c.fill_rrect(r, notchi_core::settings_layout::CARD_R, c.hover);
         }
-        let slot = row(ui, r, Some((icon, c.text)), title, Some(sub), 40.0 + 12.0 + SWITCH_LABEL_W, c);
-        if let Some(v) = toggle_switch(ui, self, crate::ui::wid_in(id, ".on", 0), slot, *on) {
-            *on = v;
-        }
+        let slot = row(ui, r, icon, title, Some(sub), w, c);
+        let left = r.x + 18.0 + if icon.is_some() { ICON_STEP } else { 0.0 };
         let w = ui.c.measure(title, &TextStyle::new(14.0), r.w).0;
         let ink = if resp.hovered { c.text } else { c.text2 };
-        chevron(ui, Point::new(r.x + 18.0 + ICON_STEP + w + 13.0, r.y + 23.0), open, ink);
-        open
+        chevron(ui, Point::new(left + w + 13.0, r.y + 23.0), open, ink);
+        (open, slot)
     }
 
     pub fn fold_height(&self, id: WidgetId) -> f32 {
@@ -555,12 +569,6 @@ impl Ctl {
             } else {
                 card_box(ui, full, c);
             }
-            self.spots.push(notchi_core::settings_guide::Spot {
-                id,
-                place: self.place,
-                at: full,
-                open: self.told.contains(&id),
-            });
             down += full.h - head.h;
             let lit = resp.hovered;
             TOLD.with_borrow_mut(|t| t.push(Told { at: head, text, open, lit }));
@@ -643,6 +651,8 @@ pub fn row(ui: &mut Ui, r: Rect, icon: Option<(Icon, Color)>, title: &str, subti
     let right_w = ctl_w.min(r.w * 0.6);
     let text_w = (r.right() - right_w - 36.0 - x).max(40.0);
     let title_st = TextStyle::new(14.0).color(c.text);
+    #[cfg(test)]
+    super::search::check_room(ui, title, subtitle, text_w);
     match subtitle {
         Some(sub) => {
             ui.c.text(title, Rect::new(x, r.y + 12.0, text_w, 20.0), &title_st);

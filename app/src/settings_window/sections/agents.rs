@@ -174,6 +174,14 @@ fn agents_at_once(
 
 /// A qué ayudantes se conecta.
 pub(super) fn agents(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Conecte uno y el notch enseña lo que hace, con una mascota que lo imita, y avisa cuando acaba o le necesita.",
+            "Connect one and the notch shows what it is doing, with a mascot acting it out, and tells you when it is done or needs you."
+        ),
+    );
     agent_links(ui, ctl, p, s);
     super::own_tools::own_tools(ui, ctl, p, s);
 }
@@ -285,6 +293,8 @@ pub(super) fn agent_notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut S
         kinds.push(RowKind::TwoLine);
         if s.mascot {
             kinds.extend([RowKind::TwoLine; 2]);
+            more.resize(kinds.len() - 1, "");
+            more.push(t!("Pulse la mascota para ir a lo que imita. En la app de Claude y en la de Codex se abre esa misma conversación; con las demás, y en un terminal, su ventana pasa delante.", "Click the mascot to go to the work it acts out. In the Claude app and the Codex app that very conversation opens; with the others, and in a terminal, their window comes to the front."));
             if a.show == notchi_core::settings::AgentShow::Always {
                 kinds.push(RowKind::TwoLine);
             }

@@ -102,6 +102,9 @@ impl Extra {
     }
 }
 
+/// Lo que crecen del todo los ojos a oscuras: caben en todas las caras.
+const BIG_EYES: f32 = 0.55;
+
 /// Lo que lleva puesto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wear {
@@ -129,6 +132,8 @@ pub struct Pose {
     pub mouth: f32,
     /// Cuánto se agrandan los ojos (0 a 1): un susto.
     pub wide: f32,
+    /// Los ojos enormes, y las pupilas con ellos (0 a 1): a oscuras.
+    pub big: f32,
     /// Las cejas: de preocupación (hasta 1) o de empeño, y hasta de enfado
     /// (hasta -1).
     pub brow: f32,
@@ -168,6 +173,7 @@ impl Pose {
             look_y: 0.0,
             mouth: 0.0,
             wide: 0.0,
+            big: 0.0,
             brow: 0.0,
             wink: 0.0,
             bob: 0.0,
@@ -204,6 +210,15 @@ impl Pose {
             Some(_) => (to.extra, to.extra_on * (t - OUT) / (1.0 - OUT)),
             None => (to.extra, to.extra_on * t),
         };
+        // Lo puesto sube y se va, o baja a su sitio; de una cosa a otra, por turnos.
+        let wear = match (self.wear, to.wear) {
+            (Some((a, k)), Some((b, to))) if a == b => Some((a, k + (to - k) * t)),
+            (Some((a, k)), None) => Some((a, k * (1.0 - t))),
+            (Some((a, k)), Some(_)) if t < 0.5 => Some((a, k * (1.0 - 2.0 * t))),
+            (Some(_), Some((b, k))) => Some((b, k * (2.0 * t - 1.0))),
+            (None, b) => b.map(|(b, k)| (b, k * t)),
+        }
+        .filter(|w| w.1 > 0.0);
         let t = smoothstep(t);
         let mix = |a: f32, b: f32| a + (b - a) * t;
         Pose {
@@ -215,6 +230,7 @@ impl Pose {
             look_y: mix(self.look_y, to.look_y),
             mouth: mix(self.mouth, to.mouth),
             wide: mix(self.wide, to.wide),
+            big: mix(self.big, to.big),
             brow: mix(self.brow, to.brow),
             wink: mix(self.wink, to.wink),
             bob: mix(self.bob, to.bob),
@@ -225,8 +241,23 @@ impl Pose {
             spin: to.spin,
             extra,
             extra_on,
-            wear: to.wear,
+            wear,
         }
+    }
+
+    /// Cuánto crecen los ojos, si un susto los agranda `fright`.
+    pub fn eyes(&self, fright: f32) -> f32 {
+        1.0 + fright * self.wide + BIG_EYES * self.big
+    }
+
+    /// Y las pupilas: solo a oscuras.
+    pub fn pupils(&self) -> f32 {
+        1.0 + BIG_EYES * self.big
+    }
+
+    /// Los ojos que son un punto oscuro: si no crecen más, no se nota.
+    pub fn beads(&self, fright: f32) -> f32 {
+        self.eyes(fright) + 0.4 * self.big
     }
 
     /// Los párpados: lo abiertos que están los ojos (0 a 1) y, ya cerrados,

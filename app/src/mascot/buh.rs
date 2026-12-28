@@ -50,7 +50,7 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         } else if open < 0.15 {
             draw_lid(ui, eye, bend, dark, 0.6);
         } else {
-            let k = 1.0 + 0.2 * pose.wide;
+            let k = pose.eyes(0.2);
             let at = Rect::from_center(eye, 4.4 * k, (6.2 * k * open).max(1.4));
             ui.c.fill_rrect(at, at.w.min(at.h) / 2.0, dark);
             if tint != MascotTint::Own && open > 0.6 {

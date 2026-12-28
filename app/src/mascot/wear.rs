@@ -42,13 +42,6 @@ pub fn frame_of(kind: MascotKind) -> Frame {
     }
 }
 
-/// Las que tienen algo en lo alto de la cabeza (orejas, antenas, ojos): la
-/// diadema les pasa por detrás.
-fn band_behind(kind: MascotKind) -> bool {
-    use MascotKind::*;
-    matches!(kind, Michi | Pixel | Kero | Pinza | Bibi)
-}
-
 /// Dónde está a medio poner: baja desde encima de la cabeza (`k` 0) a su sitio
 /// (`k` 1). Y cuánto se ve.
 fn coming(c: Point, k: f32) -> (Point, f32) {
@@ -56,15 +49,7 @@ fn coming(c: Point, k: f32) -> (Point, f32) {
     (Point::new(c.x, c.y - 12.0 * (1.0 - k)), (k * 2.5).min(1.0))
 }
 
-/// Lo que va por detrás de la cara; antes que ella.
-pub fn draw_behind(ui: &mut Ui, c: Point, kind: MascotKind, wear: Wear, k: f32) {
-    if wear == Wear::Headphones && band_behind(kind) {
-        let (c, shown) = coming(c, k);
-        draw_band(ui, c, &frame_of(kind), shown);
-    }
-}
-
-/// Y lo de delante. `c` es el centro de la cara, con lo que se mueva.
+/// Lo que lleva, sobre la cara. `c` es el centro de la cara, con lo que se mueva.
 /// `light`: el notch es claro.
 pub fn draw(ui: &mut Ui, c: Point, pose: &Pose, kind: MascotKind, (wear, k): (Wear, f32), light: bool) {
     let f = frame_of(kind);
@@ -75,9 +60,9 @@ pub fn draw(ui: &mut Ui, c: Point, pose: &Pose, kind: MascotKind, (wear, k): (We
             draw_shades(ui, c, &f, shown, light);
         }
         Wear::Headphones => {
-            if !band_behind(kind) {
-                draw_band(ui, c, &f, shown);
-            }
+            // Los ojos de Pinza están en alto: la diadema les pasa por encima.
+            let lift = if kind == MascotKind::Pinza { 2.6 } else { 0.0 };
+            draw_band(ui, c, &f, lift, shown);
             draw_cups(ui, c, &f, shown);
         }
     }
@@ -122,9 +107,9 @@ fn draw_shades(ui: &mut Ui, c: Point, f: &Frame, shown: f32, light: bool) {
 const SHELL: Color = Color::hex(0xE5E5EA);
 
 /// La diadema, por encima de lo más alto.
-fn draw_band(ui: &mut Ui, c: Point, f: &Frame, shown: f32) {
+fn draw_band(ui: &mut Ui, c: Point, f: &Frame, lift: f32, shown: f32) {
     let (x, y) = (f.ear.0, c.y + f.ear.1);
-    let rise = y - (c.y + f.top - 1.6);
+    let rise = y - (c.y + f.top - 1.6 - lift);
     let band = [Seg::MoveTo(c.x - x, y), Seg::ArcTo(x, rise, 0.0, false, true, c.x + x, y)];
     ui.c.path(&band, None, Some((Color::black(shown), 4.6)));
     ui.c.path(&band, None, Some((SHELL.with_alpha(shown), 2.4)));

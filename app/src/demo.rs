@@ -12,6 +12,7 @@ use notchi_core::agent_hooks::{Helper, Links};
 use notchi_core::cliphist::ClipHistory;
 use notchi_core::datetime::{Date, LocalDateTime};
 use notchi_core::devices::{Battery, DeviceBook, DeviceId, DeviceKind, DeviceReading, Link, Parts, Source};
+use notchi_core::geom::{Point, Rect};
 use notchi_core::lrc::{LyricLine, Lyrics};
 use notchi_core::pomodoro::Pomodoro;
 use notchi_core::settings::{AgentSettings, DeviceSettings, Settings};
@@ -19,6 +20,7 @@ use notchi_core::shelf::{PathInfo, Shelf};
 use notchi_core::t;
 use notchi_core::timeline::Timeline;
 use notchi_core::todo::Todo;
+use notchi_core::tour::Chosen;
 use notchi_core::usage::{Context, Limit, Usage};
 use notchi_core::visit::Moment;
 use notchi_core::water::WaterEntry;
@@ -59,6 +61,9 @@ pub struct Demo {
     pics: Vec<(String, Image)>,
     covers: [Image; 2],
     song: usize,
+    /// Ya se marcó una tarea, y se acaba de usar un botón de una imagen.
+    ticked: bool,
+    used: bool,
 }
 
 /// Lo que recuerda cada página: desplazamientos, lo elegido…
@@ -140,6 +145,8 @@ impl Demo {
             pics,
             covers,
             song: 0,
+            ticked: false,
+            used: false,
         };
         demo.play(0, 62.0, now);
         demo
@@ -162,8 +169,37 @@ impl Demo {
         self.ui.clipboard.images = true;
     }
 
-    pub fn images(&self) -> usize {
-        self.clips.images.len()
+    /// Lo elegido entre las imágenes.
+    pub fn chosen(&self) -> Chosen {
+        Chosen {
+            count: self.ui.clipboard.selection.ids().len(),
+            all: self.clips.images.len(),
+            used: self.used,
+        }
+    }
+
+    /// Lo mismo; el botón usado cuenta una vez.
+    pub fn take_chosen(&mut self) -> Chosen {
+        let c = self.chosen();
+        self.used = false;
+        c
+    }
+
+    /// La primera imagen que falta por elegir.
+    pub fn free_card(&self, body: Rect) -> Option<Rect> {
+        self.ui.clipboard.free_card(&self.clips, body)
+    }
+
+    /// Solo pruebas: con la primera elegida.
+    pub fn choose_first(&mut self) {
+        if let Some(id) = self.clips.ordered_images().next().map(|c| c.id) {
+            self.ui.clipboard.selection.toggle(id);
+        }
+    }
+
+    /// El círculo de una tarea por marcar, hasta que se marque una.
+    pub fn tick_at(&self) -> Option<Point> {
+        self.ui.todo.open_at.filter(|_| !self.ticked)
     }
 
     /// Un recorte nuevo, el primero de la fila.
@@ -252,6 +288,7 @@ impl Demo {
                     }
                     TodoCmd::Check(id) => {
                         todo.check(id, local);
+                        self.ticked = true;
                         act = Some(Moment::Proud);
                     }
                     TodoCmd::Uncheck(id, day) => {
@@ -310,7 +347,14 @@ impl Demo {
             Command::Clip(c) => match c {
                 ClipCmd::Remove(id) => st.clips.items.retain(|c| c.id != id),
                 ClipCmd::Clear => st.clips.items.clear(),
-                ClipCmd::RemoveImages(ids) => st.clips.images.retain(|c| !ids.contains(&c.id)),
+                ClipCmd::RemoveImages(ids) => {
+                    st.clips.images.retain(|c| !ids.contains(&c.id));
+                    self.used = true;
+                }
+                ClipCmd::OpenImage(_) | ClipCmd::ReadImage(_) => {
+                    self.used = true;
+                    act = Some(Moment::Curious);
+                }
                 ClipCmd::ClearImages => st.clips.images.clear(),
                 ClipCmd::Pin(id, on) => st.clips.items.iter_mut().filter(|c| c.id == id).for_each(|c| c.pinned = on),
                 ClipCmd::PinImage(id, on) => st.clips.images.iter_mut().filter(|c| c.id == id).for_each(|c| c.pinned = on),
@@ -515,6 +559,7 @@ fn helpers(now: f64, cfg: &AgentSettings) -> (notchi_core::agent::Agents, notchi
             at: 0,
             asked: true,
             window: 0,
+            talk: String::new(),
             progress: None,
             detail: None,
         };

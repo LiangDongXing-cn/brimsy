@@ -38,9 +38,9 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
                 ui.c.line(Point::new(eye.x + s * 4.0, eye.y + end), Point::new(eye.x, eye.y + mid), ink, 2.0);
             }
         } else {
-            let k = 1.0 + 0.14 * pose.wide;
+            let k = pose.eyes(0.14);
             let at = Rect::from_center(eye, 7.6 * k, (8.6 * k * open).max(2.0));
-            ui.c.fill_rrect(at, (at.h / 2.0).min(2.2), ink);
+            ui.c.fill_rrect(at, (at.h / 2.0).min(2.2 * pose.pupils()), ink);
         }
         let bolt = Rect::from_center(Point::new(c.x + side * 23.6, cy), 2.6, 7.0);
         ui.c.fill_rrect(bolt, 1.3, spark(tint).with_alpha(pose.cheeks));

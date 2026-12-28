@@ -19,11 +19,11 @@ use notchi_core::agent::Act;
 use notchi_core::agent_hooks::{Helper, Links};
 use notchi_core::fade::Glide;
 use notchi_core::geom::{palette, Color, Point, Rect};
-use notchi_core::mascot::{hops, Pose, MORPH_S};
+use notchi_core::mascot::{hops, Pose, Wear, MORPH_S};
 use notchi_core::settings::{MascotKind, PageToggles, Settings};
 use notchi_core::snapshot::Scene;
 use notchi_core::step_aside::Trigger;
-use notchi_core::tour::{faces, Step, Task, Tour, View, Won, FACES};
+use notchi_core::tour::{faces, Chosen, Step, Task, Tour, View, Won, FACES};
 use notchi_core::tour_show as show;
 use notchi_core::visit::{Moment, Visit};
 use notchi_core::wave::Wave;
@@ -190,6 +190,8 @@ pub struct TourUi {
     approve: Option<Helper>,
     /// Lo que hace el guía y desde cuándo.
     act: Option<(Bit, f64)>,
+    /// Desde cuándo se está quitando los auriculares.
+    unplugged: Option<f64>,
     /// El recorte que se está fotografiando, y si ya se fue a su página.
     pub photo: Option<Photo>,
     pub at_images: bool,
@@ -277,7 +279,15 @@ impl TourUi {
 
     /// Algo que se hizo en el ejemplo: la mascota lo acompaña.
     pub fn react(&mut self, m: Moment, now: f64) {
-        self.act = Some((Bit::Moment(m), now));
+        self.acts(Bit::Moment(m), now);
+    }
+
+    fn acts(&mut self, bit: Bit, now: f64) {
+        let had = self.act.is_some_and(|(b, _)| b == Bit::Play(Play::Listen));
+        if had && bit != Bit::Play(Play::Listen) {
+            self.unplugged = Some(now);
+        }
+        self.act = Some((bit, now));
     }
 
     /// El recorte ya está en su sitio.
@@ -288,6 +298,13 @@ impl TourUi {
             self.react(Moment::Proud, now);
         }
         done
+    }
+
+    /// Lo que se eligió entre los recortes.
+    pub fn chose(&mut self, c: Chosen, now: f64) -> Option<Won> {
+        let won = self.tour.as_mut().filter(|_| self.phase == Phase::On)?.chose(c)?;
+        self.cheer(won, PageKind::Clipboard, 0, now);
+        Some(won)
     }
 
     /// La fila se ve de prueba.
@@ -313,6 +330,10 @@ impl TourUi {
             return None;
         }
         let tour = self.tour.as_mut()?;
+        if forward && tour.next_part() {
+            self.arrive(now);
+            return None;
+        }
         let left = if forward { tour.go_on() } else { tour.back() }?;
         self.arrive(now);
         Some(left)
@@ -353,7 +374,7 @@ impl TourUi {
                 Bit::Moment(Moment::Proud)
             }
         };
-        self.act = Some((bit, now));
+        self.acts(bit, now);
     }
 
     /// Cuándo pasa a lo siguiente, si está esperando.
@@ -390,6 +411,9 @@ impl TourUi {
         let t = self.going()?;
         let mut line = coach::ask(t.task(), st.page, Ways::of(st), aside_trigger(&st.settings))?;
         if t.task() == Task::Look {
+            if st.page == PageKind::Todo && st.demo.as_ref().is_some_and(|d| d.tick_at().is_some()) {
+                line = coach::tick();
+            }
             line.count = Some(t.count(super::bits(&st.settings.pages)));
         }
         if self.photo.is_some() {
@@ -405,12 +429,12 @@ impl TourUi {
             Some(Step::Face) => Moment::Petted,
             _ => Moment::Curious,
         };
-        self.act = Some((Bit::Moment(moment), now));
+        self.acts(Bit::Moment(moment), now);
     }
 
     /// Le gusta que la elijan.
     pub fn picked(&mut self, now: f64) {
-        self.act = Some((Bit::Moment(Moment::Petted), now));
+        self.acts(Bit::Moment(Moment::Petted), now);
     }
 
     /// Se pulsó el interruptor de un ayudante.
@@ -641,10 +665,16 @@ pub(super) fn guide(ui: &mut Ui, st: &AppState, c: Point, grow: f32, body: Rect)
             .icon(Icon::Sparkle, Rect::from_center(c, 30.0 * grow, 30.0 * grow), palette::TEXT);
     }
     let (bit, t0) = st.ui.tour.act.unwrap_or((Bit::Moment(Moment::Curious), f64::NEG_INFINITY));
-    let rest = match bit {
+    let listens = bit == Bit::Play(Play::Listen);
+    let mut rest = match bit {
         Bit::Moment(Moment::Proud | Moment::Petted) => Pose::happy(),
         _ => Pose::awake(),
     };
+    // En Dispositivos se los queda puestos mientras se lee la página.
+    if listens {
+        rest.wear = Some((Wear::Headphones, 1.0));
+    }
+    let first = t0;
     // Leyendo una página, repite lo suyo de vez en cuando.
     let again = st.ui.tour.coaching() && st.ui.tour.asked() == Some(Task::Look) && t0.is_finite();
     let t0 = if again && !ui.input.calm {
@@ -672,6 +702,17 @@ pub(super) fn guide(ui: &mut Ui, st: &AppState, c: Point, grow: f32, body: Rect)
         };
         pose.toward(rest, ((ui.now - end) / MORPH_S) as f32)
     };
+    if listens && t0 > first {
+        pose.wear = rest.wear;
+    }
+    // Al pasar de página se los quita, no desaparecen.
+    if let Some(off) = st.ui.tour.unplugged.filter(|_| pose.wear.is_none() && !ui.input.calm) {
+        let on = 1.0 - ((ui.now - off) / MORPH_S) as f32;
+        if on > 0.0 {
+            ui.request_live_fps(FPS);
+            pose.wear = Some((Wear::Headphones, on.min(1.0)));
+        }
+    }
     follow_along(ui, st, &mut pose);
     let outer = ui.c.save_transform();
     ui.c.scale_about(c, grow);
@@ -997,6 +1038,7 @@ pub(crate) mod tests {
             pages: 0b11,
             panel: None,
             row: false,
+            key: false,
         };
         for p in [0, 1, 0] {
             t.see(v(p), PageKind::Music, 1.0);
@@ -1019,6 +1061,7 @@ pub(crate) mod tests {
             pages: bits,
             panel: None,
             row: false,
+            key: false,
         };
         assert_eq!(t.next_unseen(all[0], &on), None, "antes hay que pasar una a mano");
         t.see(v(all[0]), all[0], 1.0);
@@ -1038,7 +1081,11 @@ pub(crate) mod tests {
     fn the_row_on_trial_is_only_drawn() {
         use notchi_core::settings::needs;
         use notchi_core::taskbar_row::effects;
-        let mut st = AppState::new(Settings::default(), notchi_core::store::Store::default());
+        let off = Settings {
+            taskbar_row: false,
+            ..Settings::default()
+        };
+        let mut st = AppState::new(off, notchi_core::store::Store::default());
         let before = (
             serde_json::to_string(&st.settings).unwrap(),
             effects(&st.settings),

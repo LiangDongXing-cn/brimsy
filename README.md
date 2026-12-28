@@ -78,7 +78,7 @@ Connect a coding tool and a mascot shows what it is doing: thinking, reading, wr
 </tr>
 </table>
 
-Before one runs out of room, or into a limit of your plan, you hear it in time. A click on a working mascot takes you to its window.
+Before one runs out of room, or into a limit of your plan, you hear it in time. A click on a working mascot takes you to its window, and in the Claude and Codex apps straight to its own conversation.
 
 Want to know how far along they are? Turn on the **Agents page** in Settings → AI helpers.
 
@@ -109,11 +109,11 @@ The events are `working`, `reading`, `writing`, `running`, `searching`, `waiting
 
 <p align="center"><img src=".github/readme/mascots-en.webp" width="100%" alt="Bolitas humming along, Michi the cat after a drink, Pixel the robot writing and Boo the ghost reading"></p>
 
-They take the clock's place while you are away, sway to your music, get nervous when the battery runs low and doze off when nothing happens. They eat your downloads, put on headphones when yours connect and wear sunglasses when the screen is bright. Besides these four there are Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Pick one, give it a name and one of eight colours, and choose how lively it is. Each AI helper can have its own. You can also turn them off.
+They take the clock's place while you are away, sway to your music, get nervous when the battery runs low and doze off when nothing happens. They eat your downloads, put on headphones when yours connect and wear sunglasses when the screen is bright. Besides these four there are Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Pick one, give it a name and one of eight colours, and choose what it does and what it leaves alone. Each AI helper can have its own. You can also turn them off.
 
-## Your taskbar, if you like
+## Your taskbar, in the notch
 
-An experiment, off until you turn it on in Settings → Taskbar: the top row of the open notch gets Start (which also does sums), search, the system icons, a clock and the notifications. Everything opens inside the notch. Swipe down on a page to open a panel, sideways to go round them and up to go back; arrows do the same without a touchpad.
+The top row of the open notch has Start (which also does sums), search, the system icons, a clock and the notifications. Everything opens inside the notch. Swipe down on a page to open a panel, sideways to go round them and up to go back; arrows do the same without a touchpad. The Windows key can open its Start too, once you say so, and Settings → Taskbar turns the row off.
 
 <table>
 <tr>

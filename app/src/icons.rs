@@ -85,6 +85,7 @@ pub enum Icon {
     /// Las secciones de la ventana de ajustes (D108): pantalla, paleta,
     /// cuatro cuadros (páginas), campana (avisos), la cara de la mascota e "i".
     Monitor,
+    Laptop,
     Palette,
     Grid,
     Bell,
@@ -296,6 +297,10 @@ pub fn parts(icon: Icon) -> &'static [Part] {
             s("M12 16.5v4"),
             s("M8.5 20.5h7"),
         ],
+        Laptop => p![
+            s("M6.2 5h11.6a1.4 1.4 0 0 1 1.4 1.4V15H4.8V6.4A1.4 1.4 0 0 1 6.2 5z"),
+            s("M2.4 15h19.2v1.4a2.1 2.1 0 0 1-2.1 2.1h-15a2.1 2.1 0 0 1-2.1-2.1z"),
+        ],
         Palette => p![
             s("M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6c0-.5-.2-.9-.5-1.2c-.3-.3-.5-.7-.5-1.2c0-.9.8-1.7 1.7-1.7h2A4.5 4.5 0 0 0 21 10.8C21 6.5 17 3 12 3z"),
             f("M6.2 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0"),
@@ -475,6 +480,7 @@ mod tests {
         Icon::Scales,
         Icon::CapsLock,
         Icon::Monitor,
+        Icon::Laptop,
         Icon::Palette,
         Icon::Grid,
         Icon::Bell,

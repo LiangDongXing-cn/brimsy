@@ -410,6 +410,8 @@ mod tests {
     fn it_changes_the_pc_only_when_it_is_set() {
         let mut s = Settings {
             top_bar: TopBar::Always,
+            taskbar_row: false,
+            taskbar_win_key: true,
             ..Settings::default()
         };
         // Todo encendido, pero sin la fila: ni la de prueba hace nada.

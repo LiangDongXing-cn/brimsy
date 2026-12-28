@@ -77,6 +77,10 @@ pub struct Signal {
     /// La ventana en la que trabaja (su app, su terminal); 0 si no se sabe.
     #[serde(default)]
     pub window: i64,
+    /// La conversación, como la llama su app; vacía si no se puede abrir una
+    /// sola. No se guarda ni se apunta en el log.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "String::is_empty")]
+    pub talk: String,
     /// Por dónde va (0 a 100) y con qué está: solo lo dicen las herramientas del
     /// usuario. `None`, no lo dice: sigue valiendo lo de antes.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
@@ -312,6 +316,7 @@ impl Signal {
                 _ => false,
             },
             window: 0,
+            talk: talk_id(Who::of(&display_name(who)), &h.session_id),
             progress: None,
             detail: None,
         })
@@ -344,6 +349,7 @@ impl Signal {
             at: 0,
             asked: false,
             window: 0,
+            talk: String::new(),
             progress: None,
             detail: None,
         })
@@ -387,7 +393,36 @@ impl Signal {
         let s: Signal = serde_json::from_slice(bytes).ok()?;
         let who = clean(&s.who, WHO_MAX);
         let folder = clean(&s.folder, FOLDER_MAX);
-        (!who.is_empty()).then(|| Signal { who, folder, ..s }.tidy())
+        let talk = talk_id(Who::of(&who), &s.talk);
+        (!who.is_empty()).then(|| Signal { who, folder, talk, ..s }.tidy())
+    }
+}
+
+/// La conversación `id` de la app de `who`, o nada si no es de las que se
+/// pueden abrir: acaba en una dirección, y puede venir de otro proceso.
+pub fn talk_id(who: Who, id: &str) -> String {
+    let plain = |s: &str| (8..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let good = match who {
+        // La de su app de escritorio; la de una terminal no se abre desde fuera.
+        Who::Built(Helper::Claude) => id.strip_prefix("local_").is_some_and(plain),
+        Who::Built(Helper::Codex) => plain(id) && id.matches('-').count() == 4,
+        _ => false,
+    };
+    if good {
+        id.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// La dirección que abre esa conversación en su app.
+pub fn talk_link(who: Who, id: &str) -> Option<String> {
+    let id = talk_id(who, id);
+    match who {
+        _ if id.is_empty() => None,
+        Who::Built(Helper::Claude) => Some(format!("claude://claude.ai/epitaxy/{id}")),
+        Who::Built(Helper::Codex) => Some(format!("codex://threads/{id}")),
+        _ => None,
     }
 }
 
@@ -812,6 +847,7 @@ mod tests {
             at: 0,
             asked: false,
             window: 0,
+            talk: String::new(),
             progress: None,
             detail: None,
         }
@@ -967,6 +1003,38 @@ mod tests {
         // Un Brimsy más viejo no la manda.
         let old = r#"{"who":"Claude","session":1,"act":"Done"}"#;
         assert_eq!(Signal::decode(old.as_bytes()).unwrap().window, 0);
+    }
+
+    #[test]
+    fn a_conversation_opens_in_its_own_app_and_nothing_else_does() {
+        let (claude, codex) = (Who::Built(Helper::Claude), Who::Built(Helper::Codex));
+        let local = "local_0a1b2c3d-0000-4000-8000-000000000001";
+        let uuid = "0a1b2c3d-0000-7000-8000-000000000001";
+        let link = |who, id: &str| talk_link(who, id);
+        assert_eq!(link(claude, local).unwrap(), format!("claude://claude.ai/epitaxy/{local}"));
+        assert_eq!(link(codex, uuid).unwrap(), format!("codex://threads/{uuid}"));
+        for bad in [
+            "",
+            "local_",
+            "local_../../x",
+            "local_12345678?x=1",
+            "local_12345678 90",
+            "C:\\x.exe",
+        ] {
+            assert_eq!((link(claude, bad), link(codex, bad)), (None, None), "{bad}");
+        }
+        assert_eq!(link(claude, uuid), None, "la de una terminal");
+        assert_eq!(link(Who::Built(Helper::Cursor), uuid), None);
+        // Codex la dice en su hook; Claude, no.
+        let from = |who| Signal::from_hook(who, format!(r#"{{"hook_event_name":"Stop","session_id":"{uuid}"}}"#).as_bytes());
+        assert_eq!(from("codex").unwrap().talk, uuid);
+        assert_eq!(from("claude").unwrap().talk, "");
+        let sent = |talk: &str| Signal {
+            talk: talk.into(),
+            ..sig(1, Act::Think)
+        };
+        let read = |talk| Signal::decode(sent(talk).encode().as_bytes()).unwrap().talk;
+        assert_eq!((read(local).as_str(), read("local_&calc.exe").as_str()), (local, ""));
     }
 
     #[test]

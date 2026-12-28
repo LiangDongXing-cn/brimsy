@@ -14,7 +14,7 @@ use crate::rows::{even, SoftRows};
 use crate::state::AppState;
 use crate::ui::{wid, wid_n, CursorKind, FieldLook, KeyInput, PillStyle, Ui, WidgetId};
 use notchi_core::clip_search::{ClipSearch, MAX_QUERY};
-use notchi_core::cliphist::{age_label, Clip, ClipImage};
+use notchi_core::cliphist::{age_label, Clip, ClipHistory, ClipImage};
 use notchi_core::fade::Glide;
 use notchi_core::geom::{lerp, palette, Color, Point, Rect};
 use notchi_core::i18n::Text;
@@ -254,6 +254,14 @@ impl ClipUi {
         }
     }
 
+    /// La primera imagen sin elegir, si se ve entera.
+    pub fn free_card(&self, clips: &ClipHistory, body: Rect) -> Option<Rect> {
+        let i = clips.ordered_images().position(|c| !self.selection.contains(c.id))?;
+        let card = card_rect(body, i, clips.images.len(), self.scroll.at());
+        let left = body.x + STRIP.x;
+        (card.x >= left - 1.0 && card.right() <= left + STRIP.w + 1.0).then_some(card)
+    }
+
     /// Recoge el texto entero (al abrir el notch o cambiar de página).
     pub fn fold(&mut self) {
         self.reader = Reader::default();
@@ -443,6 +451,13 @@ fn say(ui: &mut Ui, row: Rect, text: &str, color: Color) {
 /// La medida y cuándo se copió: "1920 × 1080 · 5 min".
 fn image_label(c: &ClipImage, wall: i64) -> String {
     format!("{} × {} · {}", c.w, c.h, age_label(wall, c.at))
+}
+
+/// Los botones de la imagen elegida: copiar su texto, abrirla y quitarla.
+pub fn tools_rect(body: Rect) -> Rect {
+    let row = Rect::new(body.x + TOP_ROW.x, body.y + TOP_ROW.y, TOP_ROW.w, TOP_ROW.h);
+    let w = 3.0 * PILL_H + 2.0 * 2.0;
+    Rect::new(row.right() - w, row.center().y - PILL_H / 2.0, w, PILL_H)
 }
 
 fn draw_images(ui: &mut Ui, st: &mut AppState, body: Rect) {

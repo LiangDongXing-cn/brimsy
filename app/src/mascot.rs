@@ -128,7 +128,7 @@ fn draw_white_eye(ui: &mut Ui, pose: &Pose, eye: Point, side: f32, r: f32, pupil
     } else if open < 0.15 {
         draw_lid(ui, eye, bend, line, k);
     } else {
-        let r = r * (1.0 + 0.14 * pose.wide);
+        let r = r * pose.eyes(0.14);
         let h = (2.0 * r * open).max(1.5);
         let at = Rect::from_center(eye, 2.0 * r, h);
         if tint == MascotTint::White {
@@ -139,6 +139,7 @@ fn draw_white_eye(ui: &mut Ui, pose: &Pose, eye: Point, side: f32, r: f32, pupil
         ui.c.fill_rrect(at, r.min(h / 2.0), Color::white(1.0));
         if open > 0.55 {
             let at = Point::new(eye.x + pose.look * 0.32 * r, eye.y + pose.look_y * 0.3 * r);
+            let pupil = pupil * pose.pupils();
             ui.c.fill_circle(at, pupil, Color::black(1.0));
             ui.c.fill_circle(
                 Point::new(at.x + 0.32 * pupil, at.y - 0.32 * pupil),
@@ -157,11 +158,11 @@ fn draw_bead(ui: &mut Ui, pose: &Pose, eye: Point, side: f32, size: (f32, f32), 
     } else if open < 0.15 {
         draw_lid(ui, eye, bend, dark, 0.6);
     } else {
-        let k = 1.0 + 0.18 * pose.wide;
+        let k = pose.beads(0.18);
         let at = Rect::from_center(eye, size.0 * k, (size.1 * k * open).max(1.3));
         ui.c.fill_rrect(at, at.w.min(at.h) / 2.0, dark);
         if open > 0.55 {
-            ui.c.fill_circle(Point::new(eye.x + 0.7, eye.y - 0.8 * k), 0.8, Color::white(0.96));
+            ui.c.fill_circle(Point::new(eye.x + 0.7, eye.y - 0.8 * k), 0.8 * pose.pupils(), Color::white(0.96));
         }
     }
 }
@@ -273,11 +274,6 @@ fn draw_turned(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: Masc
 
 fn draw_face(ui: &mut Ui, body: Rect, pose: Pose, kind: MascotKind, tint: MascotTint) {
     let c = Point::new(body.center().x + pose.sway, body.center().y + pose.bob);
-    if let Some((wear, k)) = pose.wear {
-        let before = ui.c.swap_look(look::CLASSIC);
-        wear::draw_behind(ui, c, kind, wear, k);
-        ui.c.swap_look(before);
-    }
     match kind {
         MascotKind::Bolitas => bolitas::draw(ui, c, pose, tint),
         MascotKind::Michi => michi::draw(ui, c, pose, tint),

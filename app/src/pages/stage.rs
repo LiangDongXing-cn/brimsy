@@ -2,6 +2,7 @@
 //! en lo que hay que pulsar, y los dedos, el puntero o las teclas haciéndolo
 //! antes que nadie. Nada de esto se pulsa: debajo está el notch de verdad.
 
+use super::clipboard::tools_rect;
 use super::coach::Ways;
 use super::header::{arrow_rects, dots_rect, gear_index, icon_bar_rects, panel_arrow_spots, DOTS_Y};
 use super::tour::Photo;
@@ -62,6 +63,8 @@ pub enum Device {
     /// Uno de sus botones del lado.
     Side(usize),
     Key(&'static str),
+    /// Ctrl, sin soltarla, y un clic.
+    CtrlClick,
     /// La tecla de Windows y las demás, a la vez.
     Chord,
     /// Hecho.
@@ -160,15 +163,32 @@ fn cue(st: &AppState, lay: Rect, task: Task, since: f64) -> Cue {
             spot: None,
             act: Act::Snip,
         },
-        Task::Found => {
-            let n = st.demo.as_ref().map_or(1, |d| d.images());
-            let card = card_rect(page_of(lay), 0, n, 0.0);
+        // Con otra página delante no hay nada que señalar.
+        Task::Found | Task::Tools | Task::Several if st.page != PageKind::Clipboard || st.panel.is_some() => Cue::default(),
+        Task::Tools if st.demo.as_ref().is_some_and(|d| d.chosen().count > 0) => {
+            let bar = tools_rect(page_of(lay)).inset(-3.0, -2.0);
             Cue {
                 dark: DIM,
-                spot: Some((card.inset(-2.0, -2.0), 12.0)),
+                spot: Some((bar, bar.h / 2.0)),
                 act: Act::None,
             }
         }
+        Task::Found | Task::Tools | Task::Several => match st.demo.as_ref().and_then(|d| d.free_card(page_of(lay))) {
+            Some(card) => Cue {
+                dark: DIM,
+                spot: Some((card.inset(-2.0, -2.0), 12.0)),
+                act: Act::Click(card.center()),
+            },
+            None => Cue::default(),
+        },
+        Task::Look => match st.demo.as_ref().and_then(|d| d.tick_at()) {
+            Some(at) if st.page == PageKind::Todo && st.panel.is_none() => Cue {
+                dark: DIM,
+                spot: round(at, 24.0),
+                act: Act::Click(at),
+            },
+            _ => Cue::default(),
+        },
         Task::Open => match st.ui.header.row_at {
             Some((_, one)) if !w.pull => Cue {
                 // Primero la fila, y luego lo que se pulsa.
@@ -200,7 +220,7 @@ fn cue(st: &AppState, lay: Rect, task: Task, since: f64) -> Cue {
             spot: None,
             act: Act::Party,
         },
-        Task::Look | Task::Choose => Cue::default(),
+        Task::Choose => Cue::default(),
     }
 }
 
@@ -227,6 +247,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, lay: Rect, live: bool) {
     if let (Some((r, radius)), Some(_)) = (spot, c.spot) {
         draw_ring(ui, r, radius, if calm { 1.1 } else { t });
     }
+    let acts = !matches!(c.act, Act::None);
     let mut nudge = (0.0, 0.0);
     // El puntero, sobre los puntos, asoma en la tira de debajo.
     let under = if matches!(c.act, Act::Visit(..)) { POINTER_H } else { 0.0 };
@@ -280,7 +301,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, lay: Rect, live: bool) {
     let s = &mut st.ui.tour.stage;
     let settling = follow(s, nudge, now);
     let moves = task.is_some_and(|k| match k {
-        Task::Look | Task::Keep => false,
+        Task::Look => acts,
+        Task::Keep => false,
         Task::Done => t < PARTY_S,
         _ => true,
     });
@@ -519,7 +541,7 @@ fn draw_photo(ui: &mut Ui, st: &mut AppState, lay: Rect) {
             p.ready = Some(now);
         }
     }
-    let n = st.demo.as_ref().map_or(1, |d| d.images()) + usize::from(!photo.landed);
+    let n = st.demo.as_ref().map_or(1, |d| d.chosen().all) + usize::from(!photo.landed);
     let card = card_rect(page_of(lay), 0, n, 0.0);
     let to = Rect::new(
         card.x + super::clipboard::PIC_IN,
@@ -551,6 +573,9 @@ const MOUSE: (f32, f32) = (24.0, 36.0);
 const KEY_H: f32 = 26.0;
 const KEY_GAP: f32 = 4.0;
 
+const CTRL: &str = "Ctrl";
+const CTRL_GAP: f32 = 9.0;
+
 fn key_style() -> TextStyle {
     TextStyle::new(11.0).weight(Weight::Semibold).center()
 }
@@ -569,6 +594,7 @@ pub fn device_w(ui: &mut Ui, d: &Device) -> f32 {
         Device::Pad(_) => PAD.0,
         Device::Mouse { .. } | Device::Side(_) => MOUSE.0,
         Device::Key(label) => key_w(ui, label),
+        Device::CtrlClick => key_w(ui, CTRL) + CTRL_GAP + MOUSE.0,
         Device::Chord => chord().map(|k| key_w(ui, k)).iter().sum::<f32>() + 2.0 * KEY_GAP,
         Device::Tick => KEY_H,
     }
@@ -619,6 +645,12 @@ pub fn draw_device(ui: &mut Ui, d: &Device, at: Point, t: f64) {
                 label,
                 show::hold(pick(STILL.3)).0,
             );
+        }
+        Device::CtrlClick => {
+            let c = show::click(pick(STILL.1));
+            let w = key_w(ui, CTRL);
+            draw_key(ui, Rect::new(at.x, at.y - KEY_H / 2.0, w, KEY_H), CTRL, c.alpha);
+            draw_mouse(ui, Point::new(at.x + w + CTRL_GAP, at.y), Some(0), c.down, c.wave);
         }
         Device::Chord => {
             let mut x = at.x;
@@ -731,6 +763,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// El recorte, sus botones y otro más; y en Tareas, la que falta por marcar.
+    #[test]
+    fn a_snip_and_a_task_are_shown_where_they_are() {
+        let lay = Rect::new(0.0, 0.0, 420.0, 140.0);
+        let mut st = state(false);
+        let mut demo = crate::demo::Demo::new(&st.settings, st.now, st.wall, st.local);
+        demo.show_images();
+        st.demo = Some(Box::new(demo));
+        assert!(cue(&st, lay, Task::Found, 0.0).spot.is_none(), "en otra página, nada");
+        st.page = PageKind::Clipboard;
+        let at = |st: &AppState, task| cue(st, lay, task, 0.0).spot.expect("sin luz").0;
+        let first = at(&st, Task::Found);
+        assert_eq!(at(&st, Task::Tools), first, "sin elegir no hay botones");
+        st.demo.as_mut().unwrap().choose_first();
+        let (bar, other) = (at(&st, Task::Tools), at(&st, Task::Several));
+        assert!(bar.center().y < first.y && bar.w > 60.0, "{bar:?}");
+        assert!(other.x > first.right() - 6.0, "la de al lado: {other:?}");
+        st.page = PageKind::Todo;
+        assert!(cue(&st, lay, Task::Look, 0.0).spot.is_none(), "aún no se ha dibujado");
     }
 
     #[test]

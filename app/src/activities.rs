@@ -293,7 +293,7 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
         }
         // El icono dice de qué es la batería: el PC, los auriculares, el ratón…
         PeekKind::Charger { .. } => {
-            ui.c.icon(Icon::Monitor, Rect::from_center(icon_c, 22.0, 22.0), palette::TEXT);
+            ui.c.icon(Icon::Laptop, Rect::from_center(icon_c, 22.0, 22.0), palette::TEXT);
         }
         PeekKind::Network { online, .. } => {
             let (icon, color) = if *online {

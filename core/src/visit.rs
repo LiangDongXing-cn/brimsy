@@ -6,9 +6,9 @@
 use crate::agent::Act;
 #[cfg(test)]
 use crate::agent_hooks::Helper;
+use crate::antics::Antics;
 use crate::mascot::{ducking, hops, rising, Extra, Pose, DUCK_S, ENTER_S, MORPH_S};
 use crate::seats::Guise;
-use crate::settings::MascotMood;
 
 /// Lo que espera una visita a que el notch quede libre (s).
 pub const WAIT_S: f64 = 15.0;
@@ -92,11 +92,16 @@ impl Moment {
         }
     }
 
-    pub fn wanted(self, mood: MascotMood) -> bool {
-        match mood {
-            MascotMood::Quiet => false,
-            MascotMood::Normal => self != Moment::Music,
-            MascotMood::Playful => true,
+    /// Si es de lo que la mascota hace.
+    pub fn wanted(self, a: Antics) -> bool {
+        match self {
+            Moment::Sip | Moment::Proud => a.celebrates,
+            Moment::Worried | Moment::Relieved => a.worries,
+            Moment::Music => a.music,
+            Moment::Curious => a.lingers,
+            Moment::Petted | Moment::Dizzy => a.petted,
+            // Cosa de los ayudantes, que tienen sus ajustes.
+            Moment::Work(_) => true,
         }
     }
 
@@ -468,8 +473,8 @@ impl Visits {
 
     /// Pasó `m`. Con el notch libre sale ya; si no, espera un poco (la música
     /// no: es cosa del instante). `true` si sale.
-    pub fn offer(&mut self, m: Moment, mood: MascotMood, free: bool, now: f64) -> bool {
-        let comes = self.admit(m, mood, free, now);
+    pub fn offer(&mut self, m: Moment, does: impl Into<Antics>, free: bool, now: f64) -> bool {
+        let comes = self.admit(m, does.into(), free, now);
         if comes {
             self.act_out(m, now);
         }
@@ -477,8 +482,8 @@ impl Visits {
     }
 
     /// Si sale ya, sin sacarla; si el notch está ocupado, la apunta.
-    pub fn admit(&mut self, m: Moment, mood: MascotMood, free: bool, now: f64) -> bool {
-        if !m.wanted(mood) {
+    pub fn admit(&mut self, m: Moment, does: Antics, free: bool, now: f64) -> bool {
+        if !m.wanted(does) {
             return false;
         }
         if m == Moment::Music {
@@ -609,7 +614,7 @@ impl BatteryWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use MascotMood::*;
+    use crate::settings::MascotMood::*;
 
     #[test]
     fn quiet_never_visits_and_music_is_only_for_playful() {

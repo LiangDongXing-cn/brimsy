@@ -17,16 +17,16 @@ pub fn draw(ui: &mut Ui, c: Point, pose: Pose, tint: MascotTint) {
         } else if open < 0.15 {
             draw_lid(ui, Point::new(ex, cy), bend, line, 1.0);
         } else {
-            let r = EYE_R * (1.0 + 0.2 * pose.wide);
+            let r = EYE_R * pose.eyes(0.2);
             let h = (2.0 * r * open).max(1.6);
             ui.c.fill_rrect(Rect::new(ex - r, cy - h / 2.0, 2.0 * r, h), r.min(h / 2.0), white);
             if open > 0.6 {
                 let px = ex + PUPIL_DX + pose.look * LOOK_DX;
                 let py = cy + 0.5 + pose.look_y * LOOK_DY;
                 if let Some(iris) = iris {
-                    ui.c.fill_circle(Point::new(px, py), PUPIL_R + 1.5, iris);
+                    ui.c.fill_circle(Point::new(px, py), PUPIL_R * pose.pupils() + 1.5, iris);
                 }
-                ui.c.fill_circle(Point::new(px, py), PUPIL_R, Color::black(1.0));
+                ui.c.fill_circle(Point::new(px, py), PUPIL_R * pose.pupils(), Color::black(1.0));
             }
         }
         let cheek = Rect::from_center(Point::new(c.x + side * CHEEK_DX, cy + CHEEK_DY), CHEEK_W, CHEEK_H);
