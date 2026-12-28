@@ -8673,9 +8673,10 @@ mod tests {
     #[test]
     fn downloads_need_the_switch_and_the_page() {
         let mut s = Settings::default();
-        assert!(!shelf_takes_downloads(&s), "apagado de serie");
+        assert!(shelf_takes_downloads(&s), "de serie");
+        s.shelf_downloads = false;
+        assert!(!shelf_takes_downloads(&s));
         s.shelf_downloads = true;
-        assert!(shelf_takes_downloads(&s));
         s.pages.shelf = false;
         assert!(!shelf_takes_downloads(&s));
         let done = PeekKind::Download {

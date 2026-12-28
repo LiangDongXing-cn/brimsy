@@ -80,7 +80,7 @@ Connect a coding tool and a mascot shows what it is doing: thinking, reading, wr
 
 Before one runs out of room, or into a limit of your plan, you hear it in time. A click on a working mascot takes you to its window, and in the Claude and Codex apps straight to its own conversation.
 
-Want to know how far along they are? Turn on the **Agents page** in Settings → AI helpers.
+Want to know how far along they are? Turn on the **Agents page** in Settings → Pages → Agents.
 
 <table>
 <tr>

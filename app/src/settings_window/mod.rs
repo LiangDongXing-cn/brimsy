@@ -115,6 +115,8 @@ pub enum Section {
     Music,
     Pomodoro,
     Water,
+    Shelf,
+    Clipboard,
     Todo,
     /// Los calendarios del usuario y el aviso antes de una cita.
     Calendar,
@@ -126,7 +128,7 @@ pub enum Section {
 
 impl Section {
     #[allow(dead_code)]
-    pub const ALL: [Section; 27] = [
+    pub const ALL: [Section; 29] = [
         Section::General,
         Section::Hiding,
         Section::Shortcuts,
@@ -150,8 +152,10 @@ impl Section {
         Section::Music,
         Section::Pomodoro,
         Section::Water,
+        Section::Shelf,
         Section::Todo,
         Section::Calendar,
+        Section::Clipboard,
         Section::About,
         Section::News,
     ];
@@ -174,13 +178,15 @@ impl Section {
             Section::Huds => t!("Volumen y teclas", "Volume and keys"),
             Section::Breaks => t!("Pausas", "Breaks"),
             Section::Agents => t!("Ayudantes de IA", "AI helpers"),
-            Section::AgentPage => t!("Página Agentes", "Agents page"),
+            Section::AgentPage => t!("Agentes", "Agents"),
             Section::AgentNotices => t!("Avisos y mascota", "Notices and mascot"),
             Section::Devices => t!("Dispositivos", "Devices"),
             Section::Mascot => t!("Mascota", "Mascot"),
             Section::Music => t!("Música y vídeo", "Music & video"),
             Section::Pomodoro => "Pomodoro",
             Section::Water => t!("Agua", "Water"),
+            Section::Shelf => t!("Estante", "Shelf"),
+            Section::Clipboard => t!("Portapapeles", "Clipboard"),
             Section::Todo => t!("Tareas", "Tasks"),
             Section::Calendar => t!("Calendario", "Calendar"),
             Section::About => t!("Acerca de", "About"),
@@ -213,6 +219,8 @@ impl Section {
             Section::Music => Icon::Music,
             Section::Pomodoro => Icon::Timer,
             Section::Water => Icon::Drop,
+            Section::Shelf => Icon::Tray,
+            Section::Clipboard => Icon::Clipboard,
             Section::Todo => Icon::ListChecks,
             Section::Calendar => Icon::Calendar,
             Section::About => Icon::Info,
@@ -1370,15 +1378,17 @@ mod tests {
                 "Volume and keys",
                 "Breaks",
                 "AI helpers",
-                "Agents page",
+                "Agents",
                 "Notices and mascot",
                 "Devices",
                 "Mascot",
                 "Music & video",
                 "Pomodoro",
                 "Water",
+                "Shelf",
                 "Tasks",
                 "Calendar",
+                "Clipboard",
                 "About",
                 "What's new"
             ]

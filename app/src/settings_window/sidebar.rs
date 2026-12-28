@@ -28,9 +28,12 @@ const GROUPS: [&[Section]; 6] = [
         Section::Music,
         Section::Pomodoro,
         Section::Water,
+        Section::Shelf,
         Section::Todo,
         Section::Calendar,
         Section::Devices,
+        Section::Clipboard,
+        Section::AgentPage,
     ],
     &[
         Section::Notices,
@@ -40,7 +43,7 @@ const GROUPS: [&[Section]; 6] = [
         Section::Huds,
         Section::Breaks,
     ],
-    &[Section::Agents, Section::AgentPage, Section::AgentNotices],
+    &[Section::Agents, Section::AgentNotices],
     &[Section::About, Section::News],
 ];
 
@@ -317,7 +320,7 @@ mod tests {
         // En el mismo grupo no se toca nada; en uno de una sección, se recoge.
         s.enter(2, None);
         assert!(s.folds[2].is_open());
-        assert_eq!(s.step(Section::Devices, true), Section::Notices);
+        assert_eq!(s.step(Section::AgentPage, true), Section::Notices);
         assert!(s.folds.iter().all(|f| !f.is_open()));
     }
 

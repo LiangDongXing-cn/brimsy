@@ -114,8 +114,8 @@ pub fn about(p: PageKind) -> &'static str {
             "Keep track of what you drink, with reminders if you like."
         ),
         PageKind::Shelf => t!(
-            "Arrastre aquí un archivo para tenerlo a mano.",
-            "Drag a file here to keep it at hand."
+            "Sus descargas pueden llegar aquí solas. O arrastre un archivo.",
+            "Your downloads can land here by themselves. Or drag a file in."
         ),
         PageKind::Todo => t!(
             "Sus tareas, con fecha y aviso si quiere.",

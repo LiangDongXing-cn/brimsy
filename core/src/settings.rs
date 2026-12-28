@@ -1337,9 +1337,9 @@ pub struct Settings {
     /// mascota, en vez del aviso del programa que recorta.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub snip_notice: bool,
-    /// Poner cada descarga terminada en el Estante. Apagado de serie: llena el
-    /// Estante sin que nadie se lo pida.
-    #[serde(deserialize_with = "or_bool::<_, false>")]
+    /// Poner cada descarga terminada en el Estante. De serie; quien ya usaba
+    /// Brimsy sin tenerlo escrito sigue como estaba.
+    #[serde(default = "no", deserialize_with = "or_bool::<_, false>")]
     pub shelf_downloads: bool,
     /// Avisar de versiones nuevas preguntando a GitHub al arrancar y cada seis
     /// horas. Encendido de serie; quien lo apagó lo tiene escrito y sigue así.
@@ -1431,7 +1431,7 @@ impl Default for Settings {
             keep_clipboard: false,
             clip_images: true,
             snip_notice: true,
-            shelf_downloads: false,
+            shelf_downloads: true,
             update_check: true,
         }
     }

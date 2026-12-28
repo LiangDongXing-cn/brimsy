@@ -301,6 +301,8 @@ pub fn draw(
         Section::Music => music(ui, ctl, &mut p, &mut s),
         Section::Pomodoro => pomodoro(ui, ctl, &mut p, &mut s),
         Section::Water => water(ui, ctl, &mut p, &mut s),
+        Section::Shelf => shelf(ui, ctl, &mut p, &mut s),
+        Section::Clipboard => clipboard(ui, ctl, &mut p, &mut s),
         Section::Todo => todo(ui, ctl, &mut p, &mut s),
         Section::Calendar => calendar::calendar(ui, ctl, &mut p, &mut s),
         Section::About => about::about(ui, ctl, &mut p, &mut s),
@@ -1007,7 +1009,10 @@ fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             "Drag a page, or use the arrows, to change the order. At least one page always stays on."
         ),
     );
-    p.header(ui, ctl, t!("Estante", "Shelf"));
+}
+
+/// Lo que llega solo al Estante, y qué guarda.
+fn shelf(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     ctl.enable(ui, s.pages.shelf);
     switch_row(
@@ -1017,15 +1022,30 @@ fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         "set.shelf.downloads",
         Some((Icon::Tray, Color::hex(0xFF9F0A))),
         t!("Descargas en el estante", "Downloads on the shelf"),
-        Some(t!(
-            "Cada archivo que descarga, en cuanto termina",
-            "Every file you download, as soon as it's done"
-        )),
+        Some(if s.pages.shelf {
+            t!(
+                "Cada archivo que descarga, en cuanto termina",
+                "Every file you download, as soon as it's done"
+            )
+        } else {
+            t!("Su página está apagada", "Its page is off")
+        }),
         &mut s.shelf_downloads,
     );
     ctl.enable(ui, true);
-    // El historial del portapapeles (D142): de serie, solo en memoria.
-    p.header(ui, ctl, t!("Privacidad", "Privacy"));
+    p.note(
+        ui,
+        ctl,
+        &tf!(
+            "El estante guarda dónde está cada archivo, no una copia: hasta {}. Quitar uno de aquí no lo borra del PC.",
+            "The shelf remembers where each file is, not a copy: up to {}. Taking one off here does not delete it from your PC.",
+            notchi_core::shelf::MAX_ITEMS
+        ),
+    );
+}
+
+/// El historial del portapapeles (D142): de serie, solo en memoria.
+fn clipboard(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let rows = p.card(ui, ctl, &[RowKind::TwoLine; 2]);
     switch_row(
         ui,

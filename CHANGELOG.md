@@ -30,6 +30,8 @@ What changed for the people who use Brimsy. The newest version is on top.
 
 ### Better
 - *Notifications and HUD* in Settings has parts of its own on the left, like the other groups: *Do not disturb*, *Apps and snips*, *PC and devices*, *Sound*, *Volume and keys* and *Breaks*.
+- Every page has its own part under *Pages* in Settings, now also the Shelf, the Clipboard and Agents.
+- What you download lands on the Shelf from the start in a new install. Nothing changes if you already use Brimsy; the switch is in *Settings → Pages → Shelf*.
 - Every page, shortcut and choice in Settings says in a line what it is for.
 - The charger notice shows a laptop instead of a monitor.
 

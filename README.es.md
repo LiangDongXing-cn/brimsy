@@ -80,7 +80,7 @@ Conecte una herramienta de programación y una mascota enseña qué hace: pensar
 
 Antes de que uno se quede sin sitio, o llegue a un límite de su plan, se le avisa a tiempo. Un clic en una mascota que trabaja lleva a su ventana y, en las apps de Claude y de Codex, a su propia conversación.
 
-¿Quiere saber cuánto llevan? Encienda la **página Agentes** en Configuración → Ayudantes de IA.
+¿Quiere saber cuánto llevan? Encienda la **página Agentes** en Configuración → Páginas → Agentes.
 
 <table>
 <tr>
