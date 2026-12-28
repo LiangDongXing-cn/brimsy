@@ -122,7 +122,7 @@ mod tests {
     use super::*;
 
     /// Lo que no es de ninguna sección, o no se restablece.
-    const KEPT: [&str; 11] = [
+    const KEPT: [&str; 12] = [
         "settings_version",
         "autostart",
         "autostart_asked",
@@ -133,6 +133,8 @@ mod tests {
         "claude_link",
         "agent_links",
         "links_asked",
+        // Restablecer no vuelve a dar la bienvenida.
+        "tour_offers",
         // Conecta con fuera: se apaga y se enciende a mano.
         "update_check",
         // Lo que apuntó el usuario: no es un gusto que se restablezca.

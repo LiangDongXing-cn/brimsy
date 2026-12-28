@@ -15,6 +15,7 @@ pub mod shelf;
 pub mod stopclock;
 pub mod taskbar;
 pub mod todo;
+pub mod tour;
 pub mod water;
 
 use crate::state::AppState;

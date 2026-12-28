@@ -264,6 +264,13 @@ pub enum AppEvent {
     /// Solo en pruebas (`STABAR_SIMULATE`): la pregunta de arranque con
     /// Windows de un complemento (D148), sin mirar la clave Run.
     SimAskAutostart,
+    /// La visita guiada, pedida en Ajustes.
+    TakeTour,
+    /// Escape, mientras se ve la visita (el notch no tiene el teclado).
+    Escape,
+    /// Solo pruebas: la visita en este paso (1, el saludo) y con estos
+    /// ayudantes de IA fingidos.
+    SimTour(usize, notchi_core::agent_hooks::Links),
     /// Los que Notchi tenía conectados, están en este PC y aquí no lo están.
     NotchiLinks(notchi_core::agent_hooks::Links),
     /// Solo pruebas: una visita de la mascota.

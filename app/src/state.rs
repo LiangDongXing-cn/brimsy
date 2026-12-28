@@ -34,6 +34,8 @@ pub enum Mode {
     Planner,
     /// El panel de un botón de la fila de la barra de tareas.
     Panel(notchi_core::panels::Kind),
+    /// La visita guiada, por un paso.
+    Tour(notchi_core::tour::Step),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +51,8 @@ pub enum PeekKind {
     /// "¿Iniciar Notchi con Windows?", una vez, como complemento de Rusty
     /// Files (D148): No y Sí.
     AskAutostart,
+    /// El saludo de la visita guiada: verla o saltarla.
+    Tour,
     /// "¿Conectar sus ayudantes de IA?", los que tenía en Notchi: No y Sí.
     AskLinks,
     /// Ha salido una versión nueva (su número).
@@ -304,6 +308,7 @@ pub struct PageUiState {
     pub panels: crate::pages::panels::PanelsUi,
     pub devices: crate::pages::devices::DevicesUi,
     pub agents: crate::pages::agents::AgentsUi,
+    pub tour: crate::pages::tour::TourUi,
 }
 
 pub struct AppState {

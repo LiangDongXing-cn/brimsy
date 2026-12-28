@@ -92,6 +92,8 @@ const STAYS: &[&str] = &[
     // De este PC, o preguntas que ya se contestaron en él.
     "monitor",
     "autostart_asked",
+    // Si este PC es nuevo para Brimsy.
+    "tour_offers",
     "links_asked",
     // Lo que escribió el usuario: su nombre y sus herramientas.
     "mascot_name",

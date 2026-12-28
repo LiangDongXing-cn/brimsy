@@ -1116,6 +1116,10 @@ pub struct Settings {
     /// Contestó si quería aquí los ayudantes de IA que tenía en Notchi.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub links_asked: bool,
+    /// Las veces que aún se ofrece sola la visita guiada (`tour::OFFERS`). Lo
+    /// pone el primer arranque de una instalación nueva: sin la clave, ninguna.
+    #[serde(deserialize_with = "or_u32::<_, 0>")]
+    pub tour_offers: u32,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub mascot: bool,
     #[serde(deserialize_with = "or_bool::<_, false>")]
@@ -1356,6 +1360,7 @@ impl Default for Settings {
             language_chosen: false,
             autostart_asked: false,
             links_asked: false,
+            tour_offers: 0,
             pages: PageToggles::default(),
             notices: NoticeToggles::default(),
             alert_sound: AlertSound::Notchi,
@@ -1635,6 +1640,7 @@ impl Settings {
     pub fn sanitized(mut self) -> Self {
         let short = |s: &str| short_name(s, MASCOT_NAME_MAX);
         self.mascot_name = short(&self.mascot_name);
+        self.tour_offers = self.tour_offers.min(crate::tour::OFFERS);
         // A mano puede haber `id` que no valen o repetidos.
         let mut seen: Vec<String> = Vec::new();
         self.custom_helpers.retain(|c| {

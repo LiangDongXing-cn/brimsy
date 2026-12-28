@@ -62,6 +62,8 @@ pub fn starting(play: Option<Play>, calm: bool) -> Option<(Play, f64)> {
 pub fn peek_width(k: &PeekKind, s: &Settings) -> f32 {
     if *k == PeekKind::Water && Play::Thirsty.comes(s) {
         WATER_W
+    } else if *k == PeekKind::Tour {
+        crate::pages::tour::HELLO_W
     } else {
         310.0
     }

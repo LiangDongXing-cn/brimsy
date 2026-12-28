@@ -134,6 +134,15 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if let Some(p) = v.get("snip").and_then(Value::as_str) {
         return Some(AppEvent::SimSnip(p.into()));
     }
+    if let Some(n) = v.get("tour") {
+        use notchi_core::agent_hooks::{Helper, Links};
+        let mut found = Links::default();
+        let ids = v.get("helpers").and_then(Value::as_array);
+        for id in ids.into_iter().flatten().filter_map(Value::as_str) {
+            *found.at(Helper::ALL.into_iter().find(|h| h.id() == id)?) = true;
+        }
+        return Some(AppEvent::SimTour(n.as_u64()? as usize, found));
+    }
     if v.get("ask_autostart").is_some() {
         return Some(AppEvent::SimAskAutostart);
     }
@@ -302,6 +311,7 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::SimDownload { .. } => "download",
         AppEvent::SimSnip(_) => "snip",
         AppEvent::SimAskAutostart => "ask_autostart",
+        AppEvent::SimTour(..) => "tour",
         AppEvent::NotchiLinks(_) => "notchi_links",
         AppEvent::SimVisit(_) => "visit",
         AppEvent::SimSettings(_) => "settings",
@@ -367,6 +377,11 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(matches!(parse(r#"{"ask_autostart":true}"#), Some(AppEvent::SimAskAutostart)));
+        let Some(AppEvent::SimTour(4, found)) = parse(r#"{"tour":4,"helpers":["claude","codex"]}"#) else {
+            panic!("no es la visita")
+        };
+        assert!(found.get(notchi_core::agent_hooks::Helper::Codex) && !found.get(notchi_core::agent_hooks::Helper::Cursor));
+        assert!(parse(r#"{"tour":4,"helpers":["nobody"]}"#).is_none());
         assert!(parse(r#"{"nada":1}"#).is_none());
         assert!(parse("no es json").is_none());
     }
