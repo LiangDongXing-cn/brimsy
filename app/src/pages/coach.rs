@@ -224,7 +224,7 @@ pub fn ask(task: Task, page: PageKind, w: Ways, aside: Option<Trigger>) -> Optio
             let key = aside.and_then(trigger_name).unwrap_or_default();
             let line = Line::new(
                 t!("¿Tapo algo?", "Am I in the way?"),
-                tf!("Mantenga {}, suelte y vuelva aquí.", "Hold {}, let go and come back here.", key),
+                tf!("Mantenga {} y suelte: vuelvo solo.", "Hold {} and let go: I come right back.", key),
                 Button::Skip,
             );
             match aside {

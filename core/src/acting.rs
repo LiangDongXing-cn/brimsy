@@ -34,6 +34,9 @@ pub enum Play {
     /// Bloq Mayús: grita, y deja de gritar.
     Shout,
     Calm,
+    /// El brillo pasa a ser mucho, gafas de sol; o muy poco, ojos como platos.
+    Dazzled,
+    Dusk,
 }
 
 /// Lo que cae sobre la mascota, o la gota que mira.
@@ -45,7 +48,7 @@ pub struct Thing {
 }
 
 impl Play {
-    pub const ALL: [Play; 9] = [
+    pub const ALL: [Play; 11] = [
         Play::Catch,
         Play::Loaded,
         Play::Thirsty,
@@ -55,6 +58,8 @@ impl Play {
         Play::Listen,
         Play::Shout,
         Play::Calm,
+        Play::Dazzled,
+        Play::Dusk,
     ];
 
     /// Lo que se mueve; después se queda como acabó.
@@ -69,6 +74,7 @@ impl Play {
             Play::Listen => 2.15,
             Play::Shout => 0.9,
             Play::Calm => 0.7,
+            Play::Dazzled | Play::Dusk => 1.9,
         }
     }
 
@@ -78,7 +84,7 @@ impl Play {
     pub fn comes(self, s: &Settings) -> bool {
         match self {
             Play::Oops => true,
-            Play::Shout | Play::Calm => plays_along(s),
+            Play::Shout | Play::Calm | Play::Dazzled | Play::Dusk => plays_along(s),
             _ => around(s) && s.mascot_mood != MascotMood::Quiet,
         }
     }
@@ -213,6 +219,31 @@ impl Play {
                     ..awake
                 }
             }
+            // Se asoma, la luz le da en los ojos, se pone las gafas y se va.
+            Play::Dazzled => {
+                let on = smooth((t - 0.5) / 0.22);
+                let squint = smooth((t - 0.2) / 0.14) * (1.0 - on);
+                Pose {
+                    hidden: come_and_go(t, end),
+                    open: 1.0 - 0.75 * squint,
+                    look: -0.8 * (1.0 - on),
+                    cheeks: 0.75 + 0.2 * on,
+                    tilt: -5.5 * on,
+                    wear: (on > 0.0).then_some((Wear::Shades, on)),
+                    ..awake
+                }
+            }
+            // Se asoma y mira a un lado y a otro, sin ver gran cosa.
+            Play::Dusk => {
+                let on = smooth((t - 0.2) / 0.16);
+                let hunt = on * smooth((end - 0.35 - t) / 0.3);
+                Pose {
+                    hidden: come_and_go(t, end),
+                    wide: 0.9 * on,
+                    look: 0.8 * hunt * ((t - 0.2) * 6.5).sin(),
+                    ..awake
+                }
+            }
             // Suelta el aire con los ojos cerrados.
             Play::Calm => {
                 let out = smooth(t / 0.18) * smooth((end - t) / 0.25);
@@ -256,17 +287,17 @@ pub fn plays_along(s: &Settings) -> bool {
     around(s) && s.mascot_mood == MascotMood::Playful
 }
 
-/// La que mira la barra del brillo en `level`: `shades` y `dark`, de 0 a 1, lo
-/// puestas que están las gafas y lo oscuro que lo ve.
-pub fn light_pose(level: u8, shades: f32, dark: f32) -> Pose {
-    Pose {
-        look: (-1.0 + 0.5 * level.min(100) as f32 / 100.0) * (1.0 - shades),
-        wide: 0.9 * dark,
-        smile: 0.0,
-        cheeks: 0.75 + 0.2 * shades,
-        tilt: -5.0 * shades,
-        wear: (shades > 0.0).then_some((Wear::Shades, shades)),
-        ..Pose::awake()
+/// 1 fuera de la vista: se asoma al empezar y se agacha al acabar.
+fn come_and_go(t: f32, end: f32) -> f32 {
+    1.0 - smooth(t / 0.24) * smooth((end - t) / 0.26)
+}
+
+/// La escena de un brillo que pasa de `from` a `to`: solo al cruzar el límite.
+pub fn light_play(from: u8, to: u8) -> Option<Play> {
+    match (from, to) {
+        (f, t) if f < BRIGHT && t >= BRIGHT => Some(Play::Dazzled),
+        (f, t) if f > DARK && t <= DARK => Some(Play::Dusk),
+        _ => None,
     }
 }
 
@@ -353,9 +384,18 @@ mod tests {
     }
 
     #[test]
-    fn the_glasses_are_only_there_while_it_is_bright() {
-        assert_eq!(light_pose(50, 0.0, 0.0).wear, None);
-        assert_eq!(light_pose(95, 1.0, 0.0).wear, Some((Wear::Shades, 1.0)));
-        assert!(light_pose(5, 0.0, 1.0).wide > 0.8);
+    fn the_light_only_counts_when_it_crosses_the_line() {
+        assert_eq!(light_play(80, 90), Some(Play::Dazzled));
+        assert_eq!(light_play(90, 100), None, "ya había mucha");
+        assert_eq!(light_play(100, 80), None, "de vuelta, nada");
+        assert_eq!(light_play(20, 15), Some(Play::Dusk));
+        assert_eq!(light_play(10, 0), None);
+        assert_eq!(light_play(0, 100), Some(Play::Dazzled));
+        for p in [Play::Dazzled, Play::Dusk] {
+            assert_eq!((p.pose(0.0).hidden, p.pose(p.secs()).hidden), (1.0, 1.0), "llega y se va");
+            assert_eq!(p.pose(1.0).hidden, 0.0);
+        }
+        assert_eq!(Play::Dazzled.pose(1.0).wear, Some((Wear::Shades, 1.0)));
+        assert!(Play::Dusk.pose(1.0).wide > 0.8);
     }
 }

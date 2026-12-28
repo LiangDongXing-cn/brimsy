@@ -1,8 +1,8 @@
 //! Silenciar el micrófono desde cualquier sitio, y saber cómo está
 //! (`notchi_core::microphone`). Un hilo hace las dos cosas: nace la primera vez
-//! que hacen falta y duerme en un `recv`. Solo mientras importa (un programa usa
-//! el micrófono, o se ve el panel de sonido) le pide a Windows que avise de los
-//! cambios; nada sondea.
+//! que hacen falta y duerme en un `recv`. Mientras importa (un programa usa el
+//! micrófono, se ve el panel de sonido, o la tecla de silencio saca su HUD) le
+//! pide a Windows que avise de los cambios; nada sondea.
 //!
 //! Al irse, el micrófono se queda como lo dejó el usuario.
 
@@ -82,7 +82,7 @@ impl Drop for Microphone {
 }
 
 fn work(sink: &EventSink, rx: &Receiver<Msg>, tx: Sender<Msg>) {
-    let tell = |state, asked| sink.send(AppEvent::Microphone { state, asked });
+    let tell = |state, asked| sink.send(AppEvent::Microphone { news: false, state, asked });
     let all: IMMDeviceEnumerator = match unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
         Ok(all) => all,
         Err(e) => {
@@ -139,7 +139,13 @@ fn work(sink: &EventSink, rx: &Receiver<Msg>, tx: Sender<Msg>) {
             let now = look_at(&all);
             if now != last {
                 last = now;
-                tell(now, false);
+                // Otro dispositivo no es que alguien lo haya callado.
+                let news = !devices;
+                sink.send(AppEvent::Microphone {
+                    news,
+                    state: now,
+                    asked: false,
+                });
             }
         }
     }

@@ -1061,7 +1061,7 @@ pub static TABLE: &[Entry] = &[
     ("La tecla de Windows abrirá su Inicio.", "The Windows key will open its Start.", "La touche Windows ouvrira son Démarrer."),
     ("Se cambia cuando quiera en Configuración.", "You can change it any time in Settings.", "Modifiable dans Paramètres."),
     ("¿Tapo algo?", "Am I in the way?", "Je vous gêne ?"),
-    ("Mantenga {}, suelte y vuelva aquí.", "Hold {}, let go and come back here.", "Maintenez {}, relâchez et revenez ici."),
+    ("Mantenga {} y suelte: vuelvo solo.", "Hold {} and let go: I come right back.", "Maintenez {}, relâchez\u{a0}: je reviens."),
     ("Ahora, los ajustes", "Now the settings", "Et les paramètres"),
     ("Señale los puntos y pulse el engranaje.", "Point at the dots and click the gear.", "Survolez les points, puis cliquez sur l’engrenage."),
     ("¡Eso es todo!", "That's it!", "C’est tout !"),

@@ -10,7 +10,7 @@ use crate::icons::Icon;
 use crate::mascot::{crown_and_mouth, draw_mascot};
 use crate::state::{AppState, HudKind, PeekKind};
 use crate::ui::Ui;
-use notchi_core::acting::{light_pose, plays_along, Play, Thing, BRIGHT, DARK, LEAD_S};
+use notchi_core::acting::{Play, Thing, LEAD_S};
 use notchi_core::devices::DeviceKind;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::mascot::Pose;
@@ -23,7 +23,8 @@ pub const TEXT_X: f32 = 80.0;
 const ROOM: (f32, f32) = (60.0, 30.0);
 /// El aviso de beber: a su texto y su botón les hace falta lo que ocupa ella.
 const WATER_W: f32 = 334.0;
-/// Lo que crece el HUD del brillo para ella.
+/// Un HUD, y lo que crece el del brillo mientras sale ella.
+const HUD_W: f32 = 220.0;
 const LIGHT_W: f32 = 54.0;
 /// Contesta a lo que acaba de pasar y dura poco.
 const FPS: f64 = 60.0;
@@ -69,12 +70,17 @@ pub fn peek_width(k: &PeekKind, s: &Settings) -> f32 {
     }
 }
 
-pub fn hud_width(k: &HudKind, s: &Settings) -> f32 {
-    220.0 + if watches(k, s) { LIGHT_W } else { 0.0 }
+pub fn hud_width(k: &HudKind, scene: Option<(Play, f64)>) -> f32 {
+    let watched = matches!(k, HudKind::Brightness(_)) && light_left(scene) > 0.0;
+    HUD_W + if watched { LIGHT_W } else { 0.0 }
 }
 
-fn watches(k: &HudKind, s: &Settings) -> bool {
-    matches!(k, HudKind::Brightness(_)) && plays_along(s)
+/// Lo que le queda a la que se asoma por el brillo (s).
+pub fn light_left(scene: Option<(Play, f64)>) -> f64 {
+    match scene {
+        Some((p @ (Play::Dazzled | Play::Dusk), at)) => at + LEAD_S + p.secs() - clock::mono(),
+        _ => 0.0,
+    }
 }
 
 /// Por dónde va `play` (s). Un aviso que ya se va, o sin efectos de animación
@@ -206,26 +212,22 @@ pub fn draw_keys(ui: &mut Ui, st: &AppState, body: Rect, k: &HudKind, value: &st
     true
 }
 
-/// La que mira la barra del brillo, a la derecha: gafas de sol con mucha luz,
-/// ojos como platos con poca. Devuelve el sitio que queda para la barra.
-pub fn watch_light(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) -> Rect {
-    let HudKind::Brightness(level) = *k else { return body };
-    if !watches(k, &st.settings) {
+/// La que se asoma junto a la barra cuando el brillo cruza el límite. Devuelve
+/// el sitio de la barra, que no cambia de tamaño mientras el HUD crece y
+/// encoge.
+pub fn watch_light(ui: &mut Ui, st: &AppState, body: Rect, k: &HudKind) -> Rect {
+    if !matches!(k, HudKind::Brightness(_)) {
         return body;
     }
-    let on = |yes: bool| if yes { 1.0 } else { 0.0 };
-    let (bright, dark) = (on(level >= BRIGHT), on(level <= DARK));
-    // Van en el estado: al irse, el HUD se dibuja con otros controles.
-    let secs = if ui.input.calm { 0.0 } else { 0.24 };
-    let (shades, on_way) = st.light[0].toward(bright, secs, ui.now);
-    let (dark, opening) = st.light[1].toward(dark, secs, ui.now);
-    if on_way || opening {
-        ui.request_anim();
+    let bar = Rect::new(body.x, body.y, body.w.min(HUD_W), body.h);
+    if let Some((play, _)) = st.scene.filter(|s| light_left(Some(*s)) > 0.0) {
+        let pose = pose(ui, st, play);
+        let face = Point::new(bar.right() + LIGHT_W / 2.0 - 5.0, body.center().y);
+        ui.c.clip(body);
+        draw_mascot(ui, Rect::from_center(face, ROOM.0, ROOM.1), pose);
+        ui.c.unclip();
     }
-    let left = Rect::new(body.x, body.y, body.w - LIGHT_W, body.h);
-    let face = Point::new(left.right() + LIGHT_W / 2.0 - 5.0, body.center().y);
-    draw_mascot(ui, Rect::from_center(face, ROOM.0, ROOM.1), light_pose(level, shades, dark));
-    left
+    bar
 }
 
 #[cfg(test)]
@@ -241,11 +243,18 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(peek_width(&PeekKind::Water, &s), 310.0);
-        assert_eq!(hud_width(&HudKind::Brightness(50), &s), 220.0);
         s.mascot_mood = MascotMood::Playful;
         assert_eq!(peek_width(&PeekKind::Water, &s), WATER_W);
-        assert_eq!(hud_width(&HudKind::Brightness(50), &s), 220.0 + LIGHT_W);
-        assert_eq!(hud_width(&HudKind::CapsLock(true), &s), 220.0);
+    }
+
+    #[test]
+    fn the_brightness_bar_only_grows_while_she_is_there() {
+        let now = clock::mono();
+        let bar = HudKind::Brightness(95);
+        assert_eq!(hud_width(&bar, None), HUD_W);
+        assert_eq!(hud_width(&bar, Some((Play::Dazzled, now))), HUD_W + LIGHT_W);
+        assert_eq!(hud_width(&bar, Some((Play::Dazzled, now - 5.0))), HUD_W, "ya se fue");
+        assert_eq!(hud_width(&HudKind::CapsLock(true), Some((Play::Dazzled, now))), HUD_W);
     }
 
     #[test]

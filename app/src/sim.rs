@@ -104,7 +104,8 @@ pub fn parse(json: &str) -> Option<AppEvent> {
             "none" => State::Missing,
             _ => return None,
         };
-        return Some(AppEvent::Microphone { state, asked: false });
+        let news = v.get("news").and_then(|n| n.as_bool()) == Some(true);
+        return Some(AppEvent::Microphone { news, state, asked: false });
     }
     if let Some(k) = v.get("show_panel") {
         return serde_json::from_value(k.clone()).ok().map(AppEvent::SimPanel);
@@ -490,7 +491,11 @@ mod tests {
         use notchi_core::microphone::State;
         for (word, is) in [("live", State::Live), ("muted", State::Muted), ("none", State::Missing)] {
             match parse(&format!(r#"{{"mic":"{word}"}}"#)) {
-                Some(AppEvent::Microphone { state, asked: false }) => assert_eq!(state, is),
+                Some(AppEvent::Microphone {
+                    state,
+                    asked: false,
+                    news: false,
+                }) => assert_eq!(state, is),
                 other => panic!("{other:?}"),
             }
         }

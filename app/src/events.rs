@@ -170,7 +170,9 @@ pub enum AppEvent {
     InUse(notchi_core::panels::InUse),
     /// Cómo está el micrófono; `asked` si contesta a quien lo acaba de callar
     /// (o lo contrario).
+    /// `news`: lo cambió otro, con una tecla del teclado o desde un programa.
     Microphone {
+        news: bool,
         state: notchi_core::microphone::State,
         asked: bool,
     },

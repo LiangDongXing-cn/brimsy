@@ -1059,7 +1059,7 @@ pub static TABLE: &[Entry] = &[
     ("La tecla de Windows abrirá su Inicio.", "The Windows key will open its Start.", "De Windows-toets opent dan Start hier."),
     ("Se cambia cuando quiera en Configuración.", "You can change it any time in Settings.", "Je past het altijd aan in Instellingen."),
     ("¿Tapo algo?", "Am I in the way?", "Zit ik in de weg?"),
-    ("Mantenga {}, suelte y vuelva aquí.", "Hold {}, let go and come back here.", "Houd {} in, laat los, kom terug."),
+    ("Mantenga {} y suelte: vuelvo solo.", "Hold {} and let go: I come right back.", "Houd {} in en laat los: ik kom terug."),
     ("Ahora, los ajustes", "Now the settings", "Nu de instellingen"),
     ("Señale los puntos y pulse el engranaje.", "Point at the dots and click the gear.", "Wijs de stipjes aan, klik op het tandwiel."),
     ("¡Eso es todo!", "That's it!", "Dat was het!"),

@@ -7,7 +7,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 ### New
 - Six new mascots in *Settings → Mascot*: Kero the frog, Ollie the owl, Nimbi the cloud, Spike the hedgehog, Pinchy the crab and Bibi the bee. Each has its own colours, or the one you give it, and does everything the others do.
 - Your mascot joins in with the notices. It eats a download that goes to the Shelf, or ends up with it on its head when the Shelf is full; looks thirstily at a drop when it is time to drink; searches around when the internet is gone and jumps when it is back; puts on headphones when yours connect; and is startled when an AI helper stops on an error. For a mascot that is *Normal* or *Playful* in *Settings → Mascot*; a *Quiet* one stays out of them.
-- A *Playful* mascot also reacts to your keys: it shouts with Caps Lock, puts on sunglasses when the screen is very bright and opens its eyes wide when it is nearly dark.
+- A *Playful* mascot also reacts to your keys: it shouts with Caps Lock, and when you turn the screen very bright or nearly dark it pops up for a moment, with sunglasses or with wide eyes.
 - With several sessions of the same AI helper, ten of them now get a figure of their own.
 - Go straight to the window an AI helper works in: a button on its card on the Agents page, or a click on the mascot while it works in the closed notch. Before, only a notice could take you there.
 - A notice when an AI helper is nearly full: once when a conversation passes 85%, and once when a limit of your plan passes 90%, with the time it resets. For Claude Code and Codex; for Claude Code's limits, turn on *Read its limits*. *Nearly full* in *Settings → AI helpers* turns it off.
@@ -27,6 +27,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 - The notch can follow you to another display: choose *Where the mouse is* or *Where you work* in *Settings → Display*. It moves after a moment, up out of one display and down into the other, and never while you use it, while it shows a notice, or to a display with a full-screen game or video. With the full-width bar on, it stays on the main display.
 
 ### Fixed
+- The microphone key of your keyboard shows in the notch too, like the volume keys. Before, it only showed while a program used the microphone.
 - A step of your own tool that arrives just after its `done` no longer makes it look busy again.
 - An event that is in two calendars no longer shows twice when another one starts at the same time.
 

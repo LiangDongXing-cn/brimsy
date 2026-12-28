@@ -656,6 +656,8 @@ pub struct App {
     microphone: Option<services::microphone::Microphone>,
     /// Se le ha pedido que avise de los cambios.
     mic_heard: bool,
+    /// Windows avisa de los cambios del micrófono.
+    mic_ear: bool,
     /// El puntero está sobre el punto del micrófono, que se pulsa: ahí no abre.
     on_mic: bool,
     /// Arranca con el primer icono que se pide.
@@ -854,6 +856,7 @@ impl App {
             panel_service: None,
             microphone: None,
             mic_heard: false,
+            mic_ear: false,
             on_mic: false,
             app_icons: None,
             sides_told: None,
@@ -1965,6 +1968,7 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_SERVICES);
                 }
                 services::keys::set_aside_keys(self.st.settings.aside.keys());
+                self.sync_mic();
                 self.sync_windows(None);
                 if self.services.is_none() {
                     let notice = self.st.settings.appointment_notice > 0;
@@ -2386,7 +2390,8 @@ impl App {
             AppEvent::Brightness(n) => {
                 let before = self.brightness.replace(n);
                 let calm = !brightness_news(clock::mono(), self.charger_changed_at, self.resumed_at);
-                if before.is_some_and(|b| b != n) && !calm {
+                if let Some(b) = before.filter(|b| *b != n && !calm) {
+                    self.light_crosses(b, n);
                     self.offer_hud(HudKind::Brightness(n));
                 }
             }
@@ -2612,12 +2617,17 @@ impl App {
                 self.check_rest();
                 self.request_frame();
             }
-            AppEvent::Microphone { state, asked } => {
+            AppEvent::Microphone { state, asked, news } => {
                 // Uno que se cruzó con el fin de la llamada ya no cuenta.
                 if self.simulate || self.mic_heard {
                     self.mic_is(state);
                 }
-                if asked {
+                if news {
+                    pinfo!("microphone: {state:?}, from outside");
+                }
+                // El panel de sonido ya lo enseña.
+                let news = news && self.st.settings.huds.volume && state.muted().is_some();
+                if asked || news && self.st.panel != Some(notchi_core::panels::Kind::Volume) {
                     self.offer_hud(HudKind::Did(Did::Mic(state)));
                 }
             }
@@ -4354,6 +4364,16 @@ impl App {
 
     /// Un HUD: sale ya (sustituye a un aviso del sistema o a otro HUD), se
     /// reinicia si es del mismo tipo, o se pierde (D88, D92).
+    /// La mascota se asoma si el brillo cruza el límite; una que ya está fuera
+    /// no vuelve a empezar.
+    fn light_crosses(&mut self, from: u8, to: u8) {
+        let play = notchi_core::acting::light_play(from, to).filter(|p| p.comes(&self.st.settings));
+        let same = play.is_some() && self.st.scene.map(|s| s.0) == play && crate::acting::light_left(self.st.scene) > 0.0;
+        if play.is_some() && !same {
+            self.st.scene = crate::acting::starting(play, self.input.calm);
+        }
+    }
+
     fn offer_hud(&mut self, k: HudKind) {
         if !hud_allowed(&k, &self.st.settings) {
             return;
@@ -4368,10 +4388,13 @@ impl App {
                 // El trago de la mascota se ve entero.
                 let secs = match (&k, &self.st.sip) {
                     (HudKind::Did(Did::Drank(..)), Some(v)) => (v.until() - clock::mono() + 0.3).max(HUD_S),
+                    // La que se asoma por el brillo, también.
+                    (HudKind::Brightness(_), _) => (crate::acting::light_left(self.st.scene) + 0.4).max(HUD_S),
                     _ => HUD_S,
                 };
-                // El brillo no es una escena: sigue a la barra.
-                self.st.scene = crate::acting::starting(crate::acting::of_hud(&k), self.input.calm);
+                if !matches!(k, HudKind::Brightness(_)) {
+                    self.st.scene = crate::acting::starting(crate::acting::of_hud(&k), self.input.calm);
+                }
                 self.hud = Some(k);
                 unsafe {
                     SetTimer(self.hwnd, TIMER_HUD, (secs * 1000.0) as u32, None);
@@ -4675,20 +4698,24 @@ impl App {
     }
 
     /// El micrófono importa: un programa lo usa y se ve, o está abierto el
-    /// panel de sonido. Solo entonces se pide a Windows que avise.
+    /// panel de sonido. Si no, solo se escucha por si lo calla la tecla del
+    /// teclado, que saca su HUD como la del volumen.
     fn sync_mic(&mut self) {
         let s = &self.st.settings;
         let shown = self.st.mic_dot().is_some() && (s.in_use_dot || s.taskbar_row);
         let want = shown || self.st.panel == Some(notchi_core::panels::Kind::Volume);
-        if self.simulate || want == self.mic_heard {
+        let ear = want || s.huds.volume;
+        if self.simulate || (want, ear) == (self.mic_heard, self.mic_ear) {
             return;
         }
-        self.mic_heard = want;
+        // Volver a pedirlo lo lee otra vez: hace falta si ahora se enseña.
+        let ask = ear != self.mic_ear || want && !self.mic_heard;
+        (self.mic_heard, self.mic_ear) = (want, ear);
         if !want {
             self.st.mic = Default::default();
         }
-        if let Some(m) = self.microphone() {
-            m.listen(want);
+        if let Some(m) = self.microphone().filter(|_| ask) {
+            m.listen(ear);
         }
     }
 
@@ -4706,7 +4733,11 @@ impl App {
         if self.simulate {
             // El de este PC no se toca.
             let state = State::of(self.st.mic.pressed().as_slice());
-            self.on_event(AppEvent::Microphone { state, asked: true });
+            self.on_event(AppEvent::Microphone {
+                news: false,
+                state,
+                asked: true,
+            });
         } else if let Some(m) = self.microphone() {
             m.press();
         }
@@ -4793,7 +4824,8 @@ impl App {
         let back = if away { BACK_MARGIN } else { 0.0 };
         let at = Around {
             near: p.is_some_and(|p| near.contains(p)) && !choosing,
-            over: away && p.is_some_and(|p| r.contains(p)),
+            // En la visita se suelta para que vuelva, y el puntero sigue ahí.
+            over: away && !self.st.ui.tour.teaches_aside() && p.is_some_and(|p| r.contains(p)),
             busy: self.text_focus || self.planner_open || self.fullscreen || dragging,
             close: gap <= self.st.settings.aside.reach.dp() + back,
             open: self.expanded,
@@ -4833,6 +4865,7 @@ impl App {
     /// que hay debajo. Al volver sale lo que esperaba.
     fn set_aside(&mut self, away: bool) {
         pinfo!("aside: {}", if away { "away" } else { "back" });
+        let shown = !away && self.st.ui.tour.teaches_aside();
         self.st.ui.tour.stepped_aside(away, clock::mono());
         window::set_click_through(self.hwnd, away);
         if away {
@@ -4854,6 +4887,10 @@ impl App {
             }
             // Ya estaba cerrado: saca lo que esperaba.
             self.collapse();
+            // Enseñado, la visita sigue sin tener que ir a buscarla.
+            if shown {
+                self.expand();
+            }
         }
         self.request_frame();
     }
@@ -6949,7 +6986,7 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
         ),
         Mode::Peek(PeekKind::Snip) => Geom::new(crate::snip_peek::W, 60.0, 19.0),
         Mode::Peek(k) => Geom::new(crate::acting::peek_width(k, &st.settings), 60.0, 19.0),
-        Mode::Hud(k) => Geom::new(crate::acting::hud_width(k, &st.settings), 36.0, 16.0),
+        Mode::Hud(k) => Geom::new(crate::acting::hud_width(k, st.scene), 36.0, 16.0),
         Mode::Planner => Geom::new(st.planner_size.0, st.planner_size.1, 32.0),
         Mode::Panel(k) => Geom::new(
             st.settings.notch_width.dp(),
