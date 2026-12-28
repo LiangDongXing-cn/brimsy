@@ -67,16 +67,14 @@ pub(super) fn calendar(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settin
         add_row(ui, ctl, rows[list.len()], &list);
     }
     notice(ui, ctl, p, s);
-    if !s.taskbar_row {
-        p.note(
-            ui,
-            ctl,
-            t!(
-                "El calendario se abre desde la hora de la barra de tareas del notch, que está apagada: se enciende en Apariencia.",
-                "The calendar opens from the clock in the notch's taskbar, which is off: turn it on under Appearance."
-            ),
-        );
-    }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "El calendario se abre con un clic en la hora, arriba en el notch abierto.",
+            "The calendar opens with a click on the time, at the top of the open notch."
+        ),
+    );
 }
 
 fn add_row(ui: &mut Ui, ctl: &mut Ctl, r: Rect, list: &[calendars::Row]) {

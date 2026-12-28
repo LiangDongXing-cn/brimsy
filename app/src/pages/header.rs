@@ -8,7 +8,7 @@ use crate::gfx::TextStyle;
 use crate::icons::Icon;
 use crate::pages::PageKind;
 use crate::state::AppState;
-use crate::ui::{wid, wid_n, Ui};
+use crate::ui::{wid, wid_n, CursorKind, Ui};
 use crate::winfmt;
 use notchi_core::fade::Glide;
 use notchi_core::geom::{palette, Color, Point, Rect};
@@ -518,14 +518,24 @@ fn status_bar(ui: &mut Ui, st: &mut AppState, body: Rect, cy: f32, shift: f32, p
     }
     let date = winfmt::date_short(&st.local);
     let time = winfmt::time_short(&st.local, st.settings.time_format);
-    let date_st = TextStyle::footnote().color(palette::TEXT_DIM);
+    let mut date_st = TextStyle::footnote().color(palette::TEXT_DIM);
     let time_st = TextStyle::footnote().weight(crate::gfx::Weight::Semibold).tabular();
     let dw = ui.c.measure(&date, &date_st, 200.0).0;
+    let tw = ui.c.measure(&time, &time_st, 80.0).0;
     let x0 = body.x + shift + date_x(pc);
+    // La fecha y la hora abren el calendario, como la hora de la fila: sin ella
+    // no habría por dónde llegar.
+    let zone = Rect::new(x0 - 4.0, cy - 12.0, dw + 6.0 + tw + 8.0, 24.0);
+    let over = ui.interact(wid("hdr.clock"), zone, CursorKind::Hand);
+    let near = ui.ease(wid("hdr.clock.near"), 0.0, over.hovered as u8 as f32, 0.12);
+    date_st = date_st.color(Color::lerp(palette::TEXT_DIM, palette::TEXT, near));
+    if over.clicked {
+        st.cmd(Command::OpenPanel(crate::services::rusty_dock::Panel::Calendar));
+    }
     ui.c.text(&date, Rect::new(x0, cy - 10.0, dw + 2.0, 20.0), &date_st);
     ui.c.text(&time, Rect::new(x0 + dw + 6.0, cy - 10.0, 80.0, 20.0), &time_st);
     // "No molestar": la luna tras la hora, y un clic lo quita.
-    let moon_x = x0 + dw + 6.0 + ui.c.measure(&time, &time_st, 80.0).0 + 5.0;
+    let moon_x = x0 + dw + 6.0 + tw + 5.0;
     if st.settings.dnd && moon_x + MOON < body.right() {
         let r = Rect::new(moon_x, cy - MOON / 2.0, MOON, MOON);
         if ui.icon_button(wid("hdr.dnd"), r, Icon::MoonFill, palette::TEXT_DIM, 12.0).clicked {

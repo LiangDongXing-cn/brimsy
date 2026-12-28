@@ -839,7 +839,7 @@ pub static TABLE: &[Entry] = &[
     ("Se renueva cada media hora", "Renewed every half hour", "Wordt elk half uur vernieuwd"),
     ("No se pudo leer; se ve la última copia", "Could not be read; showing the last copy", "Kon niet worden gelezen; je ziet de laatste kopie"),
     ("No se pudo leer. ¿Es su dirección iCal?", "Could not be read. Is this its iCal address?", "Kon niet worden gelezen. Is dit het iCal-adres?"),
-    ("El calendario se abre desde la hora de la barra de tareas del notch, que está apagada: se enciende en Apariencia.", "The calendar opens from the clock in the notch's taskbar, which is off: turn it on under Appearance.", "De kalender open je met de klok in de taakbalk van de notch, en die staat uit: zet hem aan bij Uiterlijk."),
+    ("El calendario se abre con un clic en la hora, arriba en el notch abierto.", "The calendar opens with a click on the time, at the top of the open notch.", "De kalender open je met een klik op het uur, boven in de open notch."),
     ("Con su dirección iCal; se guarda cifrada", "With its iCal address, stored encrypted", "Met het iCal-adres; dat wordt versleuteld bewaard"),
     ("Eso no es una dirección iCal", "That is not an iCal address", "Dat is geen iCal-adres"),
     ("Solo direcciones https o webcal", "Only https or webcal addresses", "Alleen https- of webcal-adressen"),
