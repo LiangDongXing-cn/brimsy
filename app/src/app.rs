@@ -130,6 +130,8 @@ const TIMER_TOUR: usize = 34;
 /// La penumbra de la visita, que se pone o se quita.
 const TIMER_DIM: usize = 35;
 const SNIP_MS: u32 = 200;
+/// Lo que se queda abierto el notch con el recorte de la visita ya en su sitio.
+const SNIP_STAYS_S: f64 = 12.0;
 /// Lo que tarda el puntero, como mucho, en notar que el notch encogió (s).
 const SHRANK_S: f64 = 1.0;
 /// El sitio del notch cerrado, para el dock: bajo él abre sus paneles.
@@ -658,6 +660,8 @@ pub struct App {
     mic_heard: bool,
     /// Windows avisa de los cambios del micrófono.
     mic_ear: bool,
+    /// Hasta cuándo se queda abierto tras el recorte de la visita.
+    snip_until: f64,
     /// El puntero está sobre el punto del micrófono, que se pulsa: ahí no abre.
     on_mic: bool,
     /// Arranca con el primer icono que se pide.
@@ -857,6 +861,7 @@ impl App {
             microphone: None,
             mic_heard: false,
             mic_ear: false,
+            snip_until: 0.0,
             on_mic: false,
             app_icons: None,
             sides_told: None,
@@ -2035,6 +2040,9 @@ impl App {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_SNIP);
                 }
+                if self.st.ui.tour.photo.is_some() && !self.expanded {
+                    self.open_for_photo();
+                }
                 // Lo que se dejó pendiente al taparlo el recorte.
                 if self.hovering && self.cursor_on_target() {
                     self.track_leave();
@@ -3006,6 +3014,7 @@ impl App {
         if !self.expanded {
             self.expanded = true;
             self.on_mic = false;
+            self.photo_from_the_start();
             if self.st.page == PageKind::Pomodoro {
                 self.st.open_clocks();
             }
@@ -3053,7 +3062,7 @@ impl App {
     /// ni el planificador (que no se cierra al apartar el ratón), ni un
     /// arrastre de archivos encima (D83).
     fn free_to_collapse(&self) -> bool {
-        !self.text_focus && self.input.pressed_id.is_none() && !self.planner_open && self.st.drop_zone.is_none()
+        !self.text_focus && self.input.pressed_id.is_none() && !self.planner_open && self.st.drop_zone.is_none() && !self.photo_keeps_open()
     }
 
     // ------------------------------------------------------------ shelf

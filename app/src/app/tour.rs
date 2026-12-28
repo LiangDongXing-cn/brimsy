@@ -175,6 +175,11 @@ impl App {
             }
         }
         if p.landed && !s.moving && self.st.ui.tour.snapped(now) {
+            // Quien recorta tiene el puntero lejos: le queda un rato para verlo.
+            self.snip_until = now + SNIP_STAYS_S;
+            unsafe {
+                SetTimer(self.hwnd, TIMER_AUTO_CLOSE, (SNIP_STAYS_S * 1000.0) as u32 + 50, None);
+            }
             self.tour_won(Won::Page);
         }
     }
@@ -206,12 +211,41 @@ impl App {
     }
 
     fn start_photo(&mut self, p: Photo) {
-        if !self.expanded {
-            self.expand();
-        }
+        self.st.ui.tour.photo = Some(p);
+        self.open_for_photo();
         self.st.ui.tour.at_images = true;
         self.show_demo_images();
-        self.st.ui.tour.photo = Some(Photo { at: clock::mono(), ..p });
+        if !self.expanded {
+            // Lo que recorta aún tapa la pantalla: se abre cuando se quite.
+            unsafe {
+                SetTimer(self.hwnd, TIMER_SNIP, SNIP_MS, None);
+            }
+        }
+    }
+
+    /// Abre el notch para la foto, o lo deja abierto si ya se iba a cerrar.
+    pub(super) fn open_for_photo(&mut self) {
+        if self.expanded {
+            self.hover.open_now();
+            self.sync_hover_timer();
+            self.photo_from_the_start();
+        } else {
+            self.expand();
+        }
+    }
+
+    /// La foto empieza cuando se puede ver: con el notch cerrado se gastaría.
+    pub(super) fn photo_from_the_start(&mut self) {
+        if let Some(p) = self.st.ui.tour.photo.as_mut().filter(|p| !p.landed) {
+            p.at = clock::mono();
+        }
+    }
+
+    /// Mientras se hace la foto, y un rato después, el notch no se cierra
+    /// porque el puntero esté en otra parte.
+    pub(super) fn photo_keeps_open(&self) -> bool {
+        let t = &self.st.ui.tour;
+        t.photo.is_some() || t.asked() == Some(Task::Found) && clock::mono() < self.snip_until
     }
 
     /// La imagen que la foto esperaba ya está guardada: falta su miniatura.
