@@ -4,6 +4,33 @@
 //! dónde va cada cosa; dibujarlo y pulsarlo es de la app.
 
 use crate::geom::Rect;
+use crate::settings::{Settings, TopBar};
+
+/// Lo que la fila cambia en el PC, aparte de verse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Effects {
+    /// Sigue lo que cuenta el dock de Rusty Files.
+    pub follows_dock: bool,
+    /// El dock quita sus islas de los lados.
+    pub hides_dock: bool,
+    /// La tecla de Windows abre el Inicio del notch.
+    pub win_key: bool,
+    /// La barra a lo ancho, que guarda sitio a las ventanas.
+    pub bar: TopBar,
+}
+
+/// Solo salen de los ajustes guardados: la fila de prueba de la visita guiada
+/// no llega aquí, así que ni se queda con la tecla de Windows, ni guarda sitio,
+/// ni toca el dock.
+pub fn effects(s: &Settings) -> Effects {
+    let on = s.taskbar_row;
+    Effects {
+        follows_dock: on,
+        hides_dock: on && s.taskbar_hides_dock,
+        win_key: on && s.taskbar_win_key,
+        bar: if on { s.top_bar } else { TopBar::Off },
+    }
+}
 
 /// Un botón de estado, con el nombre que le da Rusty Files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,6 +404,28 @@ mod tests {
             assert_eq!(l.search.is_some(), search, "cabe con todos los botones");
             assert!(l.search.is_none_or(|s| s.right() <= l.chevron.x - aside));
         }
+    }
+
+    #[test]
+    fn it_changes_the_pc_only_when_it_is_set() {
+        let mut s = Settings {
+            top_bar: TopBar::Always,
+            ..Settings::default()
+        };
+        // Todo encendido, pero sin la fila: ni la de prueba hace nada.
+        assert!(s.taskbar_win_key && s.taskbar_hides_dock);
+        let none = Effects {
+            follows_dock: false,
+            hides_dock: false,
+            win_key: false,
+            bar: TopBar::Off,
+        };
+        assert_eq!(effects(&s), none);
+        s.taskbar_row = true;
+        assert!(effects(&s).win_key && effects(&s).hides_dock && effects(&s).follows_dock);
+        assert_eq!(effects(&s).bar, TopBar::Always);
+        (s.taskbar_win_key, s.taskbar_hides_dock) = (false, false);
+        assert!(!effects(&s).win_key && !effects(&s).hides_dock);
     }
 
     #[test]
