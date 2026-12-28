@@ -1,15 +1,19 @@
-//! La visita guiada en marcha: cuándo se ofrece sola, qué hace cada botón y
-//! cuándo deja sitio a otra cosa. Los pasos, en `notchi_core::tour`; el
-//! dibujo, en `pages::tour`.
+//! La visita guiada en marcha: cuándo se ofrece sola, qué cuenta como hecho,
+//! qué hace cada botón y cuándo deja sitio a otra cosa. Los pasos, en
+//! `notchi_core::tour`; el dibujo, en `pages::tour` y `pages::coach`.
 
 use super::*;
 use crate::commands::TourCmd;
 use crate::pages::tour::Phase;
 use notchi_core::agent_hooks::Links;
-use notchi_core::tour::{Has, Step, Tour};
+use notchi_core::panels::Kind;
+use notchi_core::tour::{Has, Step, Tour, View, Won};
 use std::sync::OnceLock;
 
 static SINK: OnceLock<EventSink> = OnceLock::new();
+
+/// Lo que tarda la tira en seguir a un panel de otro alto (s).
+const COACH_GLIDE_S: f64 = 0.24;
 
 /// Por dónde llega lo que se pide en Ajustes (una vez, al arrancar).
 pub fn init(sink: EventSink) {
@@ -24,12 +28,113 @@ pub fn ask() {
 }
 
 impl App {
-    /// El paso que toca enseñar en el notch abierto. Un panel, el planificador
-    /// o un archivo que se arrastra van antes.
+    /// El planificador o un archivo que se arrastra van antes que la visita.
+    fn tour_free(&self) -> bool {
+        self.expanded && !self.planner_open && self.st.drop_zone.is_none()
+    }
+
+    /// La elección que toca enseñar en lugar de la página. Un panel va antes.
     pub(super) fn tour_step(&self) -> Option<Step> {
-        let free = self.expanded && !self.planner_open && self.st.panel.is_none() && self.st.drop_zone.is_none();
-        let t = &self.st.ui.tour;
-        t.step().filter(|_| free && t.phase == Phase::On)
+        self.st.ui.tour.choice().filter(|_| self.tour_free() && self.st.panel.is_none())
+    }
+
+    /// Lo que la tira alarga el notch en `m`.
+    pub(super) fn coach_h(&self, m: &Mode) -> f32 {
+        let over = matches!(m, Mode::Open(_) | Mode::Lyrics | Mode::Panel(_));
+        if over && self.tour_free() && self.st.ui.tour.coaching() {
+            pages::coach::H
+        } else {
+            0.0
+        }
+    }
+
+    /// `g` con la tira debajo, sin salirse de la pantalla.
+    pub(super) fn with_coach(&self, g: Geom, m: &Mode) -> Geom {
+        let h = self.coach_h(m);
+        if h == 0.0 {
+            return g;
+        }
+        let most = self.st.planner_size.1.max(pages::PAGE_H + h);
+        Geom::new(g.w, (g.h + h).min(most), g.r)
+    }
+
+    /// Dónde va la tira en este frame, cuánto se ve y si se usa (`true`) o ya
+    /// se va, tapada por el borde que sube.
+    pub(super) fn coach_look(&mut self, lay: Rect, content: f32, now: f64) -> Option<(Rect, f32, bool)> {
+        let live = self.coach_shown > 0.0;
+        self.coach_leaves &= !live && !self.island.settled();
+        let faded = if self.input.calm {
+            0.0
+        } else {
+            outgoing_left(now - self.coach_since)
+        };
+        let alpha = match &self.outgoing {
+            _ if live && self.coach_steady => 1.0,
+            _ if live => content * (1.0 - faded),
+            _ if !self.coach_leaves => return None,
+            // El notch se cierra: se va con lo de encima.
+            Some((_, t0, _, from)) => from * outgoing_left(now - t0),
+            // La página sigue igual: la tapa el borde que sube. Una elección,
+            // en cambio, puede ocupar su sitio.
+            None if self.expanded && self.tour_step().is_none() => 1.0,
+            None => faded,
+        };
+        // Sigue a lo de encima cuando cambia de tamaño.
+        let secs = if self.input.calm { 0.0 } else { COACH_GLIDE_S };
+        let (y, w) = self.st.ui.tour.strip.toward(live.then(|| (lay.bottom(), lay.w)), secs, now);
+        Some((Rect::new(lay.center().x - w / 2.0, y, w, pages::coach::H), alpha, live))
+    }
+
+    /// Tras cada frame: lo que se acaba de hacer en el notch, y si ya toca lo
+    /// siguiente.
+    pub(super) fn look_at_tour(&mut self) {
+        let now = clock::mono();
+        if self.st.ui.tour.phase == Phase::On && self.tour_free() {
+            let v = View {
+                page: self.st.page.index() as u8,
+                pages: pages::bits(&self.st.settings.pages),
+                panel: self.st.panel,
+                row: self.st.settings.taskbar_row,
+            };
+            if let Some(won) = self.st.ui.tour.see(v, self.st.page, now) {
+                self.tour_won(won);
+            }
+        }
+        self.settle_tour();
+        self.take_row_back();
+    }
+
+    fn tour_won(&mut self, won: Won) {
+        pdebug!("tour: {won:?}, now {:?}", self.st.ui.tour.step());
+        self.time_tour();
+        self.request_frame();
+    }
+
+    /// Un solo aviso para pasar a lo siguiente, si algo espera.
+    pub(super) fn time_tour(&mut self) {
+        if let Some(due) = self.st.ui.tour.due() {
+            let ms = ((due - clock::mono()) * 1000.0).max(1.0) as u32 + 10;
+            unsafe {
+                SetTimer(self.hwnd, TIMER_TOUR, ms, None);
+            }
+        }
+    }
+
+    pub(super) fn settle_tour(&mut self) {
+        if self.st.ui.tour.settle(clock::mono()) {
+            self.request_frame();
+        }
+    }
+
+    /// La fila de prueba se fue sin quedarse: su panel, también. Aquí acaba
+    /// todo lo que la visita abrió, se deje como se deje.
+    fn take_row_back(&mut self) {
+        let lent = self.st.ui.tour.lends_row();
+        if std::mem::replace(&mut self.row_lent, lent) && !lent && !self.st.settings.taskbar_row {
+            self.close_panel();
+            self.left = None;
+            self.request_frame();
+        }
     }
 
     /// El saludo de una instalación nueva, cuando el notch esté libre. Solo
@@ -67,6 +172,8 @@ impl App {
 
     fn tour_has(&self, found: Links) -> Has {
         Has {
+            pages: pages::bits(&self.st.settings.pages).count_ones() > 1,
+            aside: pages::tour::aside_key(&self.st.settings).is_some(),
             mascot: self.st.settings.mascot,
             helpers: found.any(),
             // En una prueba la clave de este PC no quita el paso.
@@ -74,8 +181,9 @@ impl App {
         }
     }
 
-    /// Solo pruebas: en el paso `n` (1, el saludo) y con estos ayudantes.
-    pub(super) fn sim_tour(&mut self, n: usize, helpers: Links) {
+    /// Solo pruebas: en el paso `n` (1, el saludo), con estos ayudantes y con
+    /// las partes de antes de `part` ya hechas.
+    pub(super) fn sim_tour(&mut self, n: usize, helpers: Links, part: usize) {
         self.st.ui.tour.made_up = Some(helpers);
         match Step::ALL.get(n.saturating_sub(1)).copied().unwrap_or(Step::Done) {
             Step::Hello if self.expanded => pwarn!("sim: the greeting needs a closed notch"),
@@ -83,7 +191,34 @@ impl App {
                 self.dismiss_peek();
                 self.greet();
             }
-            step => self.open_tour(Tour::begin_at(self.tour_has(helpers), step), helpers),
+            step => {
+                let mut tour = Tour::begin_at(self.tour_has(helpers), step);
+                let on = self.st.page.index() as u8;
+                let v = View {
+                    page: on,
+                    pages: pages::bits(&self.st.settings.pages),
+                    panel: None,
+                    row: self.st.settings.taskbar_row,
+                };
+                let panel = |k| View { panel: Some(k), ..v };
+                // La fila: abrir, el de al lado, cerrar y decidir. Las páginas:
+                // la primera vez, y las demás.
+                let done = match (tour.step(), part) {
+                    (Step::Pages, 2..) => vec![View { page: on ^ 1, ..v }, v],
+                    (Step::Row, 2) => vec![panel(Kind::More)],
+                    (Step::Row, 3) => vec![panel(Kind::Start), panel(Kind::More)],
+                    (Step::Row, 4..) => vec![panel(Kind::Start), panel(Kind::More), v],
+                    _ => Vec::new(),
+                };
+                let opens = tour.step() == Step::Row && (2..4).contains(&part);
+                for v in done {
+                    tour.see(v);
+                }
+                self.open_tour(tour, helpers);
+                if opens && self.expanded {
+                    self.open_panel(Kind::More);
+                }
+            }
         }
     }
 
@@ -95,6 +230,7 @@ impl App {
         if self.text_focus {
             self.blur_text();
         }
+        self.look_at_touchpad();
         self.st.ui.tour.start(tour, found, &self.st.settings, clock::mono());
         self.expand();
         // Abrir pudo pedir una página (un recorte a la vista): aquí no.
@@ -110,18 +246,52 @@ impl App {
         }
     }
 
-    /// Se pidió otra cosa: la visita espera a que el notch se cierre.
+    /// Se pidió una página que una elección taparía: espera a que el notch se
+    /// cierre. Lo que se practica va sobre las páginas y no estorba.
     pub(super) fn tour_gives_way(&mut self) {
-        if self.st.ui.tour.phase == Phase::On {
-            self.st.ui.tour.phase = Phase::Aside;
+        let t = &mut self.st.ui.tour;
+        if t.choice().is_some() {
+            t.phase = Phase::Aside;
         }
     }
 
-    /// Cerrado el notch, la próxima vez sigue donde estaba.
+    /// Cerrado el notch, la próxima vez sigue donde estaba; la despedida no se
+    /// repite.
     pub(super) fn tour_comes_back(&mut self) {
-        if self.st.ui.tour.phase == Phase::Aside {
-            self.st.ui.tour.phase = Phase::On;
+        let t = &mut self.st.ui.tour;
+        match t.phase {
+            Phase::Aside => t.phase = Phase::On,
+            Phase::On if t.step() == Some(Step::Done) => t.phase = Phase::Over,
+            _ => {}
         }
+    }
+
+    /// Se abrió la ventana de ajustes: si era lo que se pedía, sigue su guía.
+    pub(super) fn tour_in_settings(&mut self) {
+        let t = &mut self.st.ui.tour;
+        if t.phase != Phase::On || t.step() != Some(Step::Settings) {
+            return;
+        }
+        if let Some(w) = &mut self.settings_win {
+            pinfo!("tour: on in the settings window");
+            t.phase = Phase::InSettings;
+            w.start_guide();
+        }
+    }
+
+    /// La guía de los ajustes acabó. La despedida, solo si el notch sigue
+    /// abierto: nunca sale sobre lo que se esté haciendo.
+    pub(super) fn guide_done(&mut self) {
+        let t = &mut self.st.ui.tour;
+        if t.phase != Phase::InSettings {
+            return;
+        }
+        t.phase = Phase::On;
+        t.turn(true, clock::mono());
+        if !self.expanded {
+            t.phase = Phase::Over;
+        }
+        self.request_frame();
     }
 
     pub(super) fn turn_tour(&mut self, forward: bool) {
@@ -129,8 +299,8 @@ impl App {
             if forward {
                 self.tour_passed(left);
             }
-            self.request_frame();
         }
+        self.request_frame();
     }
 
     /// Dejar atrás una pregunta es contestarla: no se hace otra vez.
@@ -149,10 +319,12 @@ impl App {
     /// Escape vale mientras se ve: abierto, o con el puntero en el saludo (si
     /// no, el Escape de otro programa lo quitaría sin que nadie lo mirara).
     pub(super) fn tour_takes_escape(&self) -> bool {
-        self.tour_step().is_some() || (self.peek == Some(PeekKind::Tour) && self.hovering)
+        // Escribiendo, Escape es del campo.
+        let coached = self.coach_h(&self.mode) > 0.0 && !self.text_focus;
+        self.tour_step().is_some() || coached || (self.peek == Some(PeekKind::Tour) && self.hovering)
     }
 
-    /// Saltar, Hecho o Escape. Lo que quedara por preguntar se pregunta en el
+    /// La cruz, Hecho o Escape. Lo que quedara por preguntar se pregunta en el
     /// próximo arranque, como siempre.
     pub(super) fn end_tour(&mut self) {
         self.no_more_offers();
@@ -162,7 +334,10 @@ impl App {
         }
         let Some(step) = self.st.ui.tour.step() else { return };
         pinfo!("tour: ended at {step:?}");
-        self.tour_passed(step);
+        // Con el "¡Bien!" aún a la vista, la pregunta no llegó a salir.
+        if self.st.ui.tour.choice().is_some() {
+            self.tour_passed(step);
+        }
         self.st.ui.tour.phase = Phase::Over;
         // Abierto desde Ajustes, sin nadie encima: se cierra solo.
         self.let_go();
@@ -173,6 +348,23 @@ impl App {
             TourCmd::Begin => self.take_tour(),
             TourCmd::End => self.end_tour(),
             TourCmd::Turn(forward) => self.turn_tour(forward),
+            TourCmd::Jumped => {
+                self.st.ui.tour.jumped(clock::mono());
+                self.tour_won(Won::Task);
+            }
+            TourCmd::Keep(on) => {
+                pinfo!("tour: the row {}", if on { "stays" } else { "goes" });
+                if on {
+                    let mut s = self.st.settings.clone();
+                    s.taskbar_row = true;
+                    self.apply_settings(s);
+                }
+                self.turn_tour(true);
+                if on {
+                    self.st.ui.tour.cheer(Won::Task, self.st.page, 0, clock::mono());
+                    self.tour_won(Won::Task);
+                }
+            }
             TourCmd::Face(kind) => {
                 let mut s = self.st.settings.clone();
                 s.mascot_kind = kind;
@@ -201,11 +393,6 @@ impl App {
                 self.refresh_settings_window();
                 self.turn_tour(true);
             }
-            TourCmd::Settings => {
-                self.end_tour();
-                self.collapse();
-                self.open_settings();
-            }
         }
     }
 }
@@ -231,11 +418,13 @@ mod tests {
     fn steps_glide_like_pages_and_the_page_comes_in_at_the_end() {
         let pages = Settings::default().pages;
         let go = |a: Mode, b: Mode| slide_forward(&a, &b, &pages);
-        assert_eq!(go(Mode::Tour(Step::Move), Mode::Tour(Step::Face)), Some(true));
-        assert_eq!(go(Mode::Tour(Step::Done), Mode::Tour(Step::Startup)), Some(false));
-        assert_eq!(go(Mode::Tour(Step::Done), Mode::Open(PageKind::Music)), Some(true));
-        assert_eq!(go(Mode::Tour(Step::Move), Mode::Planner), None);
-        assert_eq!(wheel_page(&Mode::Tour(Step::Move)), None, "la rueda no cambia la página de debajo");
+        assert_eq!(go(Mode::Tour(Step::Face), Mode::Tour(Step::Helpers)), Some(true));
+        assert_eq!(go(Mode::Tour(Step::Startup), Mode::Tour(Step::Helpers)), Some(false));
+        assert_eq!(go(Mode::Tour(Step::Startup), Mode::Open(PageKind::Music)), Some(true));
+        assert_eq!(go(Mode::Open(PageKind::Music), Mode::Tour(Step::Face)), Some(true));
+        assert_eq!(go(Mode::Closed, Mode::Tour(Step::Face)), None, "al abrirse, el fundido");
+        assert_eq!(go(Mode::Tour(Step::Face), Mode::Planner), None);
+        assert_eq!(wheel_page(&Mode::Tour(Step::Face)), None, "la rueda no cambia la página de debajo");
     }
 
     #[test]
@@ -255,7 +444,7 @@ mod tests {
             let s = st.settings.clone();
             st.ui.tour.start(Tour::begin(Has::default()), all, &s, 0.0);
             assert_eq!(
-                geom_for_mode(&Mode::Tour(Step::Move), &st, false),
+                geom_for_mode(&Mode::Tour(Step::Face), &st, false),
                 Geom::new(w.dp(), pages::PAGE_H, 32.0)
             );
             let tall = geom_for_mode(&Mode::Tour(Step::Helpers), &st, false).h;

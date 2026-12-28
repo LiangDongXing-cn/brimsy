@@ -125,6 +125,8 @@ const UPDATE_BUSY_S: u64 = 10 * 60;
 const ASIDE_MS: u32 = 30;
 /// Mientras un recorte de pantalla tapa el notch abierto: si ya acabó.
 const TIMER_SNIP: usize = 29;
+/// La visita guiada pasa a lo siguiente, tras el "¡Bien!".
+const TIMER_TOUR: usize = 34;
 const SNIP_MS: u32 = 200;
 /// Lo que tarda el puntero, como mucho, en notar que el notch encogió (s).
 const SHRANK_S: f64 = 1.0;
@@ -699,6 +701,14 @@ pub struct App {
     /// Falta ofrecer la visita guiada en este arranque: espera a que el notch
     /// esté libre.
     tour_due: bool,
+    /// La fila de la barra de tareas se ve de prueba, por la visita guiada.
+    row_lent: bool,
+    /// Lo que la tira de la visita alarga el notch; si se queda quieta mientras
+    /// cambia lo de encima; si ya se va; y desde cuándo está o no está.
+    coach_shown: f32,
+    coach_steady: bool,
+    coach_leaves: bool,
+    coach_since: f64,
     /// Ya se anotó `rest: asleep` en este reposo.
     asleep_logged: bool,
 }
@@ -863,6 +873,11 @@ impl App {
             battery_watch: BatteryWatch::default(),
             notchi_links: Default::default(),
             tour_due: false,
+            row_lent: false,
+            coach_shown: 0.0,
+            coach_steady: false,
+            coach_leaves: false,
+            coach_since: 0.0,
             asleep_logged: false,
         })
     }
@@ -1994,6 +2009,13 @@ impl App {
                 self.aside.key &= self.st.settings.aside.keys().any(down) && !win_held();
                 self.aside_step();
             }
+            TIMER_TOUR => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_TOUR);
+                }
+                self.settle_tour();
+                self.time_tour();
+            }
             TIMER_SNIP if !services::fullscreen::snipping() => {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_SNIP);
@@ -2448,7 +2470,6 @@ impl App {
             }
             AppEvent::SimAskAutostart => self.offer_system(PeekKind::AskAutostart),
             AppEvent::TakeTour => self.take_tour(),
-            AppEvent::GuideDone => pinfo!("guide: over"),
             AppEvent::SimGuide(n) => {
                 self.open_settings();
                 if let Some(w) = &mut self.settings_win {
@@ -2460,7 +2481,8 @@ impl App {
                     self.end_tour();
                 }
             }
-            AppEvent::SimTour(n, helpers) => self.sim_tour(n, helpers),
+            AppEvent::GuideDone => self.guide_done(),
+            AppEvent::SimTour(n, helpers, part) => self.sim_tour(n, helpers, part),
             AppEvent::SimVisit(m) => self.offer_visit(m),
             AppEvent::UpdateDue(s) => {
                 if self.update_wanted() {
@@ -2637,7 +2659,8 @@ impl App {
     /// Con la fila de la barra de tareas puesta, sigue lo que cuenta el dock de
     /// Rusty Files (una vez: el hilo dura lo que el proceso).
     fn watch_row(&mut self) {
-        if self.row_watched || !self.st.settings.taskbar_row || !self.sees_rusty_files() {
+        let follows = notchi_core::taskbar_row::effects(&self.st.settings).follows_dock;
+        if self.row_watched || !follows || !self.sees_rusty_files() {
             return;
         }
         if let Some(file) = crate::addon::dock_row_path() {
@@ -2652,8 +2675,7 @@ impl App {
     /// reinició); si este programa termina, vuelven solas.
     fn tell_sides(&mut self) {
         let row = self.st.dock_row.as_ref();
-        let s = &self.st.settings;
-        let away = s.taskbar_row && s.taskbar_hides_dock;
+        let away = notchi_core::taskbar_row::effects(&self.st.settings).hides_dock;
         let want = row.and_then(|r| r.pid).filter(|_| away).map(|dock| {
             let half = (CLOSED_SPOT.0 / 2.0 * self.gfx.scale()).round() as i32;
             let mid = (self.monitor.rect.left + self.monitor.rect.right) / 2;
@@ -2676,8 +2698,7 @@ impl App {
     /// deja de abrir el suyo; en pantalla completa el notch no se abre, y la
     /// tecla vuelve a quien la tenía.
     fn sync_win_key(&mut self) {
-        let s = &self.st.settings;
-        let on = s.taskbar_row && s.taskbar_win_key && !self.fullscreen;
+        let on = notchi_core::taskbar_row::effects(&self.st.settings).win_key && !self.fullscreen;
         services::keys::take_win_key(on);
         let row = self.st.dock_row.as_ref().filter(|r| r.lends_start);
         let want = row.and_then(|r| r.pid).filter(|_| on);
@@ -2694,8 +2715,7 @@ impl App {
     /// Pone, quita o pone al día la barra a lo ancho de la pantalla.
     fn sync_bar(&mut self) {
         use notchi_core::settings::TopBar as Bar;
-        let s = &self.st.settings;
-        let mode = if s.taskbar_row { s.top_bar } else { Bar::Off };
+        let mode = notchi_core::taskbar_row::effects(&self.st.settings).bar;
         if mode == Bar::Off {
             self.bar = None;
             self.st.row_in_bar = false;
@@ -2791,7 +2811,7 @@ impl App {
     fn pulled_panel(&self) -> Option<notchi_core::panels::Kind> {
         let s = &self.st.settings;
         let there = |k| pages::taskbar::shows(&self.st, k);
-        s.pull_down.kind(there).filter(|_| s.taskbar_row)
+        s.pull_down.kind(there).filter(|_| self.st.row_shown())
     }
 
     fn look_at_touchpad(&mut self) {
@@ -3358,7 +3378,8 @@ impl App {
             self.expanded,
             self.planner_open,
             self.st.page,
-            self.st.settings.lyrics_mode,
+            // Con la letra desplegada no hay fila que enseñar.
+            self.st.settings.lyrics_mode && !self.st.ui.tour.lends_row(),
             self.st.media.is_some(),
             self.peek.as_ref(),
             self.hud.as_ref(),
@@ -3372,7 +3393,13 @@ impl App {
         if self.aside.away() {
             return Geom::new(ASIDE_GEOM.0, ASIDE_GEOM.1, ASIDE_GEOM.2);
         }
-        self.glide_geom(geom_for_mode(m, &self.st, self.hovering && !self.expanded))
+        self.glide_geom(self.with_coach(geom_for_mode(m, &self.st, self.hovering && !self.expanded), m))
+    }
+
+    /// Lo que se ve, sin la tira de la visita.
+    fn page_geom(&self) -> Geom {
+        let g = self.island.target();
+        Geom::new(g.w, g.h - self.coach_shown, g.r)
     }
 
     // ------------------------------------------------------------ frame
@@ -3384,7 +3411,10 @@ impl App {
     }
 
     fn taller_page(&self) -> bool {
-        self.expanded && (pages::extra(self.st.page, &self.st) > 0.0 || self.st.ui.tour.extra_now() > 0.0)
+        // La tira que se acaba de ir aún está en el contorno hasta el frame
+        // siguiente.
+        let tour = &self.st.ui.tour;
+        self.coach_shown > 0.0 || self.expanded && (pages::extra(self.st.page, &self.st) > 0.0 || tour.extra_now() > 0.0 || tour.coaching())
     }
 
     /// Dibuja y muestra un frame. `tick` es el vblank que lo disparó.
@@ -3421,6 +3451,7 @@ impl App {
         }
         let target = self.target_mode();
         let mut retarget = false;
+        let coached = self.coach_shown > 0.0;
         if target != self.mode {
             let new_content = activities::content_key(&target) != activities::content_key(&self.mode);
             // Un cambio que se da la vuelta a medio fundido (el puntero volvió
@@ -3436,11 +3467,11 @@ impl App {
             let forward = slide_forward(&self.mode, &target, &self.st.settings.pages).filter(|_| self.island.content_alpha() > 0.99);
             if let Some(forward) = forward {
                 let s = PageSlide::start(forward, now, self.slide.as_ref().map(|(_, _, s)| s));
-                self.slide = Some((self.mode.clone(), self.island.target(), s));
+                self.slide = Some((self.mode.clone(), self.page_geom(), s));
             } else if new_content {
                 self.slide = None;
                 self.st.ui.header.just_opened = wheel_page(&self.mode).is_none();
-                self.outgoing = Some((self.mode.clone(), now, self.island.target(), self.island.content_alpha()));
+                self.outgoing = Some((self.mode.clone(), now, self.page_geom(), self.island.content_alpha()));
                 self.row_stays = has_row(&self.mode) && has_row(&target);
             }
             let g = self.geom_for(&target);
@@ -3460,7 +3491,7 @@ impl App {
         } else {
             // El tamaño puede cambiar dentro de un modo (la elevación del hover).
             let g = self.geom_for(&self.mode);
-            if g != self.island.target() {
+            if g != self.island.target() || self.coach_h(&self.mode) != self.coach_shown {
                 self.note_shrink(g);
                 self.island.set_target(g, now, false);
                 retarget = true;
@@ -3470,6 +3501,15 @@ impl App {
         // frame anterior fuera uno ambiental más lento.
         if retarget {
             dt = dt.min(period);
+            self.coach_shown = self.coach_h(&self.mode);
+            self.coach_steady = coached;
+            if coached != (self.coach_shown > 0.0) {
+                (self.coach_leaves, self.coach_since) = (coached, now);
+                // La que llega sale en su sitio, no se desliza hasta él.
+                if !coached {
+                    self.st.ui.tour.strip.start_over();
+                }
+            }
         }
         let dt = dt.clamp(0.0, 0.05) as f32;
         self.island.step(dt, now);
@@ -3508,7 +3548,7 @@ impl App {
         // el contorno los va descubriendo.
         let lay = match mode {
             Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Panel(_) | Mode::Tour(_) => {
-                let tgt = self.island.target();
+                let tgt = self.page_geom();
                 Rect::new(body.center().x - tgt.w / 2.0, body.y, tgt.w, tgt.h)
             }
             _ => self.closed_lay(&mode, body),
@@ -3579,7 +3619,8 @@ impl App {
                 SetTimer(self.hwnd, TIMER_GLASS_FLIP, ms, None);
             }
         }
-        self.st.row_apart = self.row_stays && self.st.settings.taskbar_row && content_alpha < 1.0;
+        self.st.row_apart = self.row_stays && self.st.row_shown() && content_alpha < 1.0;
+        let coach = self.coach_look(lay, content_alpha, now);
         let mut drawn = false;
         let (repaint, anim, focus, ui_live, live_fps) = match self.gfx.begin(dirty) {
             Ok(mut canvas) => {
@@ -3701,6 +3742,32 @@ impl App {
                 } else {
                     draw_content(&mut canvas, &mut self.input, &mut hits, &mut self.st, &mode, lay, now)
                 };
+                let out = match coach {
+                    Some((r, alpha, true)) => {
+                        let (input, st) = (&mut self.input, &mut self.st);
+                        let mut strip = |c: &mut Canvas| draw_with(c, input, &mut hits, now, |ui| pages::coach::draw(ui, st, r, true));
+                        let still = windows::Foundation::Numerics::Matrix3x2::identity();
+                        both(
+                            out,
+                            if alpha < 1.0 {
+                                canvas.layered(r, alpha, still, strip)
+                            } else {
+                                strip(&mut canvas)
+                            },
+                        )
+                    }
+                    Some((r, alpha, false)) => {
+                        let st = &mut self.st;
+                        let still = windows::Foundation::Numerics::Matrix3x2::identity();
+                        canvas.layered(r, alpha, still, |c| {
+                            let mut ghost_input = Input::default();
+                            let mut ghost_hits = Vec::new();
+                            pages::coach::draw(&mut Ui::new(c, &mut ghost_input, &mut ghost_hits, now), st, r, false);
+                        });
+                        out
+                    }
+                    None => out,
+                };
                 wheel_left = self.input.wheel;
                 if morphing {
                     canvas.pop_shape_mask();
@@ -3816,6 +3883,7 @@ impl App {
         // página): ese frame tiene que llegar aunque nada más se mueva.
         let had_cmds = !self.st.cmds.is_empty();
         self.run_commands();
+        self.look_at_tour();
         if self.blur_on_release && !self.input.down {
             self.blur_on_release = false;
             // Lo que se pulsó pudo poner el cursor en otro campo.
@@ -4682,7 +4750,7 @@ impl App {
         use notchi_core::step_aside::{Around, BACK_MARGIN};
         let dragging = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0;
         // En el Shelf abierto, Ctrl y Mayús eligen varios archivos.
-        let choosing = self.expanded && self.st.page == PageKind::Shelf;
+        let choosing = self.expanded && self.st.page == PageKind::Shelf && !self.st.ui.tour.teaches_aside();
         let away = self.aside.away();
         let r = if away { self.aside_spot } else { self.target_hover_rect() };
         let p = self.cursor_dip();
@@ -4735,6 +4803,7 @@ impl App {
     /// que hay debajo. Al volver sale lo que esperaba.
     fn set_aside(&mut self, away: bool) {
         pinfo!("aside: {}", if away { "away" } else { "back" });
+        self.st.ui.tour.stepped_aside(away, clock::mono());
         window::set_click_through(self.hwnd, away);
         if away {
             self.collapse();
@@ -5233,6 +5302,11 @@ impl App {
 
     /// Abre la ventana de ajustes, o la trae al frente si ya está (D106).
     fn open_settings(&mut self) {
+        self.show_settings();
+        self.tour_in_settings();
+    }
+
+    fn show_settings(&mut self) {
         if let Some(w) = &self.settings_win {
             w.bring_to_front();
             return;
@@ -5417,7 +5491,7 @@ impl App {
         self.watch_row();
         self.tell_sides();
         self.sync_win_key();
-        if !new.taskbar_row {
+        if !self.st.row_shown() {
             self.close_panel();
             self.left = None;
         }
@@ -7647,6 +7721,9 @@ fn wheel_page(m: &Mode) -> Option<PageKind> {
 fn slide_forward(from: &Mode, to: &Mode, toggles: &notchi_core::settings::PageToggles) -> Option<bool> {
     if let (Mode::Panel(a), Mode::Panel(b)) = (from, to) {
         return b.is_after(*a);
+    }
+    if let (Mode::Open(_) | Mode::Lyrics | Mode::Panel(_), Mode::Tour(_)) = (from, to) {
+        return Some(true);
     }
     if let Mode::Tour(a) = from {
         // Al acabar entra la página, como una más.

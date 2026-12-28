@@ -1,9 +1,12 @@
 //! La visita guiada (`notchi_core::tour`): el saludo en un aviso y, con el
-//! notch abierto, un paso por página, con la mascota de guía. Los puntos, las
-//! flechas y los botones se quedan quietos; lo que se desliza es el paso.
+//! notch abierto, una página por cada cosa que se elige, con la mascota de
+//! guía. Las flechas y los botones se quedan quietos; lo que se desliza es el
+//! paso. Lo que se practica va sobre las páginas de verdad, con la tira de
+//! `coach`.
 
-use super::header::{arrow, arrow_rects, dot_lefts, DOT, DOT_ACTIVE, DOT_H, LOW_S};
-use super::{PAGE_H, PAGE_W};
+use super::coach::{self, Line, Ways, QUIT_X};
+use super::header::{arrow, arrow_rects, LOW_S};
+use super::{PageKind, PAGE_H, PAGE_W};
 use crate::commands::{Command, TourCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
@@ -12,11 +15,12 @@ use crate::state::AppState;
 use crate::ui::{wid, wid_n, PillStyle, Ui};
 use notchi_core::agent::Act;
 use notchi_core::agent_hooks::{Helper, Links};
+use notchi_core::fade::Glide;
 use notchi_core::geom::{palette, Color, Point, Rect};
 use notchi_core::mascot::{hops, Pose, MORPH_S};
 use notchi_core::settings::{MascotKind, Settings};
 use notchi_core::step_aside::Trigger;
-use notchi_core::tour::{faces, Step, Tour, FACES};
+use notchi_core::tour::{faces, Step, Task, Tour, View, Won, FACES};
 use notchi_core::visit::{Moment, Visit};
 use notchi_core::wave::Wave;
 use notchi_core::{t, tf};
@@ -44,10 +48,16 @@ const SAY_H: f32 = 34.0;
 const PICK_Y: f32 = 73.0;
 const PILL_H: f32 = 22.0;
 const PILL_GAP: f32 = 8.0;
-/// Los botones de abajo, a los lados de los puntos.
-const FOOT_Y: f32 = 110.0;
-const FOOT_X: f32 = 30.0;
-const DOTS_Y: f32 = 133.0;
+/// Los botones de abajo, y la línea de lo que falta: lo mismo que en la tira.
+const FOOT_Y: f32 = 107.0;
+const LINE_Y: f32 = 133.0;
+const LINE: (f32, f32) = (72.0, 3.0);
+/// La cruz que acaba la visita.
+const QUIT: f32 = 20.0;
+/// Lo que se ve el "¡Bien!" (s), y lo que se deja para leer la última
+/// página antes de seguir solo.
+const NICE_S: f64 = 1.1;
+const READ_S: f64 = 3.5;
 const TILE: (f32, f32) = (48.0, 32.0);
 const TILE_GAP: f32 = 7.0;
 /// Los ayudantes, en dos columnas; cada fila de más alarga la página.
@@ -65,6 +75,42 @@ pub enum Phase {
     /// Se pidió otra cosa (una página con su tecla, soltar un archivo): deja
     /// sitio hasta que el notch se cierre.
     Aside,
+    /// Sigue en la ventana de ajustes, con su guía.
+    InSettings,
+}
+
+/// Dónde está la tira (y, ancho): sigue a lo que tiene encima, que cambia de
+/// tamaño de un panel a otro.
+#[derive(Debug, Default)]
+pub struct Strip {
+    glides: [Glide; 2],
+    to: (f32, f32),
+    /// Aún se mueve.
+    pub moves: bool,
+}
+
+impl Strip {
+    pub fn start_over(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Hacia `to`; sin él (ya se va), hacia donde iba.
+    pub fn toward(&mut self, to: Option<(f32, f32)>, secs: f64, now: f64) -> (f32, f32) {
+        self.to = to.unwrap_or(self.to);
+        let (y, a) = self.glides[0].toward(self.to.0, secs, now);
+        let (w, b) = self.glides[1].toward(self.to.1, secs, now);
+        self.moves = a || b;
+        (y, w)
+    }
+}
+
+/// Lo que se ve tras conseguir algo, antes de pedir lo siguiente. Lo que se
+/// haga mientras tanto ya cuenta.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hold {
+    Nice,
+    /// La última página, con cuántas eran.
+    Page(PageKind, u32),
 }
 
 #[derive(Debug, Default)]
@@ -85,6 +131,12 @@ pub struct TourUi {
     /// Cuándo salió el saludo.
     pub greeted: f64,
     arrows: [Wave; 2],
+    hold: Option<(Hold, f64)>,
+    /// Lo que dice la tira, y su altura, que sigue a la de lo de encima.
+    pub shown: coach::Shown,
+    pub strip: Strip,
+    /// Hasta dónde llega la línea de lo andado.
+    done: Glide,
 }
 
 impl TourUi {
@@ -107,11 +159,127 @@ impl TourUi {
         self.tour.filter(|_| self.phase != Phase::Over).map(|t| t.step())
     }
 
-    /// El paso siguiente o el anterior; devuelve el que deja, si se movió.
+    fn going(&self) -> Option<&Tour> {
+        self.tour.as_ref().filter(|_| self.phase == Phase::On)
+    }
+
+    /// Lo que se elige en una página propia, si toca.
+    pub fn choice(&self) -> Option<Step> {
+        self.going().map(|t| t.step()).filter(|s| s.is_choice() && self.hold.is_none())
+    }
+
+    /// Toca la tira: algo que se practica, o lo que se acaba de conseguir.
+    pub fn coaching(&self) -> bool {
+        self.going().is_some_and(|t| self.hold.is_some() || !t.step().is_choice())
+    }
+
+    /// La fila se ve de prueba.
+    pub fn lends_row(&self) -> bool {
+        self.phase != Phase::Over && self.tour.is_some_and(|t| t.lends_row())
+    }
+
+    /// Con el Estante abierto, Mayús elige varios archivos; aquí se está
+    /// pidiendo que aparte el notch.
+    pub fn teaches_aside(&self) -> bool {
+        self.going().is_some_and(|t| t.step() == Step::Aside)
+    }
+
+    /// Seguir, hecho o sin hacer, o volver a la elección anterior; devuelve el
+    /// que deja, si se movió. Con la última página a la vista, seguir es
+    /// haberla leído.
     pub fn turn(&mut self, forward: bool, now: f64) -> Option<Step> {
-        let left = self.tour.as_mut().filter(|_| self.phase == Phase::On)?.turn(forward)?;
+        if self.phase != Phase::On {
+            return None;
+        }
+        if self.hold.take().is_some() {
+            self.arrive_at_choice(now);
+            return None;
+        }
+        let tour = self.tour.as_mut()?;
+        let left = if forward { tour.go_on() } else { tour.back() }?;
         self.arrive(now);
         Some(left)
+    }
+
+    /// Lo que enseña el notch: puede que con eso ya esté hecho.
+    pub fn see(&mut self, v: View, page: PageKind, now: f64) -> Option<Won> {
+        let won = self.tour.as_mut().filter(|_| self.phase == Phase::On)?.see(v)?;
+        self.cheer(won, page, v.pages.count_ones(), now);
+        Some(won)
+    }
+
+    /// Se pulsó el icono de una página, en la cabecera.
+    pub fn jumped(&mut self, now: f64) {
+        if let Some(won) = self.tour.as_mut().filter(|_| self.phase == Phase::On).and_then(|t| t.jumped()) {
+            self.cheer(won, PageKind::Music, 0, now);
+        }
+    }
+
+    /// El notch se aparta o vuelve. Vuelve cerrado: no hay nada que celebrar.
+    pub fn stepped_aside(&mut self, away: bool, now: f64) {
+        if let Some(t) = self.tour.as_mut().filter(|_| self.phase == Phase::On) {
+            if t.stepped_aside(away).is_some() {
+                self.arrive(now);
+            }
+        }
+    }
+
+    pub fn cheer(&mut self, won: Won, page: PageKind, pages: u32, now: f64) {
+        let moment = match won {
+            Won::Page => Moment::Petted,
+            Won::LastPage => {
+                self.hold = Some((Hold::Page(page, pages), now + READ_S));
+                Moment::Proud
+            }
+            Won::Task => {
+                self.hold = Some((Hold::Nice, now + NICE_S));
+                Moment::Proud
+            }
+        };
+        self.act = Some((moment, now));
+    }
+
+    /// Cuándo pasa a lo siguiente, si está esperando.
+    pub fn due(&self) -> Option<f64> {
+        self.hold.map(|(_, until)| until)
+    }
+
+    /// Ya se vio lo conseguido: a lo siguiente. Dice si cambió.
+    pub fn settle(&mut self, now: f64) -> bool {
+        if self.hold.is_none_or(|(_, until)| now < until) {
+            return false;
+        }
+        self.hold = None;
+        self.arrive_at_choice(now);
+        true
+    }
+
+    /// Entra su página: la mascota mira qué hay.
+    fn arrive_at_choice(&mut self, now: f64) {
+        if self.choice().is_some() {
+            self.arrive(now);
+        }
+    }
+
+    /// Lo que dice la tira ahora. `None`: lo de antes.
+    pub fn line(&self, st: &AppState) -> Option<Line> {
+        match self.hold {
+            Some((Hold::Nice, _)) => return Some(coach::nice()),
+            Some((Hold::Page(p, n), _)) => {
+                return Some(Line {
+                    say: coach::about(p).into(),
+                    button: Some(coach::Button::Next),
+                    count: Some((n, n)),
+                })
+            }
+            None => {}
+        }
+        let t = self.going()?;
+        let mut line = coach::ask(t.task(), st.page, Ways::of(st), aside_key(&st.settings))?;
+        if t.task() == Task::Look {
+            line.count = Some(t.count(super::bits(&st.settings.pages)));
+        }
+        Some(line)
     }
 
     fn arrive(&mut self, now: f64) {
@@ -160,7 +328,7 @@ impl TourUi {
 
     /// Lo que se alarga ahora.
     pub fn extra_now(&self) -> f32 {
-        self.step().map_or(0.0, |s| self.extra(s))
+        self.choice().map_or(0.0, |s| self.extra(s))
     }
 }
 
@@ -184,7 +352,7 @@ fn approval(h: Helper) -> Option<&'static str> {
 }
 
 /// Lo que se mantiene pulsado para apartar el notch.
-fn aside_key(s: &Settings) -> Option<&'static str> {
+pub fn aside_key(s: &Settings) -> Option<&'static str> {
     [s.aside.first, s.aside.second].into_iter().find_map(|k| match k {
         Trigger::Off => None,
         Trigger::Shift => Some(t!("Mayús", "Shift")),
@@ -195,58 +363,32 @@ fn aside_key(s: &Settings) -> Option<&'static str> {
     })
 }
 
-/// El título de un paso y lo que dice la mascota.
-fn words(step: Step, s: &Settings, approve: Option<Helper>) -> (&'static str, String) {
+/// El título de una elección y lo que dice la mascota.
+fn words(step: Step, approve: Option<Helper>) -> (&'static str, &'static str) {
     match step {
-        Step::Hello | Step::Move => (
-            t!("Así se mueve por aquí", "Getting around"),
-            t!(
-                "Señale el notch para abrirlo. Ahora deslice, gire la rueda o pulse la flecha: así se pasa de página.",
-                "Point at the notch to open it. Now swipe, scroll or click the arrow: that turns the page."
-            )
-            .to_string(),
-        ),
         Step::Face => (
             t!("Elija su mascota", "Choose your mascot"),
             t!(
                 "Le enseña qué pasa en su PC. En Configuración hay más, con colores y nombre.",
                 "It shows you what your PC is up to. Settings has more of them, with colors and a name."
-            )
-            .to_string(),
+            ),
         ),
         Step::Helpers => (
             t!("Sus ayudantes de IA", "Your AI helpers"),
             match approve.and_then(approval) {
-                Some(how) => how.to_string(),
+                Some(how) => how,
                 None => t!(
                     "Encienda los que quiera: el notch le avisa cuando acaban o le necesitan.",
                     "Switch on the ones you want: the notch tells you when they are done or need you."
-                )
-                .to_string(),
+                ),
             },
         ),
-        Step::Startup => (
+        _ => (
             t!("¿Iniciar con Windows?", "Start with Windows?"),
             t!(
                 "Así el notch ya está ahí al iniciar sesión. Se cambia en Configuración.",
                 "Then the notch is there as soon as you sign in. You can change it in Settings."
-            )
-            .to_string(),
-        ),
-        Step::Done => (
-            t!("¡Eso es todo!", "That's it!"),
-            match aside_key(s) {
-                Some(key) => tf!(
-                    "Mantenga {} y me aparto. Bajo las páginas, el engranaje abre Configuración.",
-                    "Hold {} and I step aside. The gear under the pages opens Settings.",
-                    key
-                ),
-                None => t!(
-                    "Bajo las páginas, el engranaje abre Configuración.",
-                    "The gear under the pages opens Settings."
-                )
-                .to_string(),
-            },
+            ),
         ),
     }
 }
@@ -341,45 +483,41 @@ fn page(body: Rect) -> Rect {
 /// Lo que se desliza: el guía, lo que dice y lo que se elige.
 pub fn draw_step(ui: &mut Ui, st: &mut AppState, body: Rect, step: Step) {
     let body = page(body);
-    guide(ui, st, Point::new(body.x + GUIDE.x, body.y + GUIDE.y));
-    let (title, say) = words(step, &st.settings, st.ui.tour.approve);
+    guide(ui, st, Point::new(body.x + GUIDE.x, body.y + GUIDE.y), GUIDE_GROW);
+    let (title, say) = words(step, st.ui.tour.approve);
     let x = body.x + TEXT_X;
     ui.c.text(title, Rect::new(x, body.y + TITLE_Y, TEXT_W, 20.0), &title_style());
-    ui.c.text(&say, Rect::new(x, body.y + SAY_Y, TEXT_W, SAY_H), &say_style());
+    ui.c.text(say, Rect::new(x, body.y + SAY_Y, TEXT_W, SAY_H), &say_style());
     let at = Point::new(x, body.y + PICK_Y);
     match step {
         Step::Face => pick_face(ui, st, at),
         Step::Helpers => pick_helpers(ui, st, at),
         Step::Startup => {
-            let yes = pick(ui, at, "tour.startup", t!("Sí", "Yes"), None, PillStyle::Primary(palette::BLUE));
+            let yes = pick(ui, at, "tour.startup", t!("Sí", "Yes"), PillStyle::Primary(palette::BLUE));
             let at = Point::new(yes.1 + PILL_GAP, at.y);
-            let no = pick(ui, at, "tour.startup_no", t!("Ahora no", "Not now"), None, PillStyle::Neutral);
+            let no = pick(ui, at, "tour.startup_no", t!("Ahora no", "Not now"), PillStyle::Neutral);
             if yes.0 || no.0 {
                 st.cmd(Command::Tour(TourCmd::Startup(yes.0)));
             }
         }
-        Step::Done => {
-            let label = t!("Configuración", "Settings");
-            if pick(ui, at, "tour.settings", label, Some(Icon::Gear), PillStyle::Neutral).0 {
-                st.cmd(Command::Tour(TourCmd::Settings));
-            }
-        }
-        Step::Hello | Step::Move => {}
+        _ => {}
     }
 }
 
 /// Un botón en `at`: si se pulsó, y dónde acaba.
-fn pick(ui: &mut Ui, at: Point, id: &str, label: &str, icon: Option<Icon>, style: PillStyle) -> (bool, f32) {
-    let w = ui.pill_width(label, icon.is_some(), true);
+fn pick(ui: &mut Ui, at: Point, id: &str, label: &str, style: PillStyle) -> (bool, f32) {
+    let w = ui.pill_width(label, false, true);
     let r = Rect::new(at.x, at.y + 4.0, w, PILL_H);
-    (ui.pill(wid(id), r, label, icon, style).clicked, r.right())
+    (ui.pill(wid(id), r, label, None, style).clicked, r.right())
 }
 
 /// La mascota, que hace lo suyo al llegar y luego se queda quieta.
-fn guide(ui: &mut Ui, st: &AppState, c: Point) {
+pub(super) fn guide(ui: &mut Ui, st: &AppState, c: Point, grow: f32) {
     let s = &st.settings;
     if !s.mascot {
-        return ui.c.icon(Icon::Sparkle, Rect::from_center(c, 34.0, 34.0), palette::TEXT);
+        return ui
+            .c
+            .icon(Icon::Sparkle, Rect::from_center(c, 30.0 * grow, 30.0 * grow), palette::TEXT);
     }
     let (moment, t0) = st.ui.tour.act.unwrap_or((Moment::Curious, f64::NEG_INFINITY));
     let rest = match moment {
@@ -396,7 +534,7 @@ fn guide(ui: &mut Ui, st: &AppState, c: Point) {
         pose.toward(rest, ((ui.now - end) / MORPH_S) as f32)
     };
     let outer = ui.c.save_transform();
-    ui.c.scale_about(c, GUIDE_GROW);
+    ui.c.scale_about(c, grow);
     draw_look(ui, Rect::from_center(c, ROOM.0, ROOM.1), pose, s.mascot_kind, s.mascot_tint);
     ui.c.restore_transform(outer);
 }
@@ -437,63 +575,61 @@ fn pick_helpers(ui: &mut Ui, st: &mut AppState, at: Point) {
     }
 }
 
-/// Lo que se queda quieto: flechas, puntos, Saltar y Siguiente.
+/// La cruz que acaba la visita, en `c`.
+pub(super) fn quit(ui: &mut Ui, c: Point) -> bool {
+    let (id, r) = (wid("tour.quit"), Rect::from_center(c, QUIT, QUIT));
+    let clicked = ui.icon_button(id, r, Icon::Close, palette::TEXT_FAINT, 8.0).clicked;
+    crate::tips::tip(ui, id, r, || t!("Acabar la visita", "Stop the tour").into());
+    clicked
+}
+
+/// Lo andado, como una raya corta centrada en `c`.
+pub(super) fn progress_line(ui: &mut Ui, st: &mut AppState, c: Point) {
+    let Some(tour) = st.ui.tour.tour else { return };
+    let r = Rect::from_center(c, LINE.0, LINE.1);
+    ui.c.fill_rrect(r, LINE.1 / 2.0, Color::white(0.14));
+    // Nunca menos que un punto.
+    let to = tour.progress(super::bits(&st.settings.pages));
+    let secs = if ui.input.calm { 0.0 } else { LOW_S };
+    let (k, moving) = st.ui.tour.done.toward(to, secs, ui.now);
+    if moving {
+        ui.request_anim();
+    }
+    ui.c.fill_rrect(
+        Rect::new(r.x, r.y, LINE.1 + (LINE.0 - LINE.1) * k, LINE.1),
+        LINE.1 / 2.0,
+        palette::BLUE,
+    );
+}
+
+/// Lo que se queda quieto: flechas, lo andado, Siguiente y la cruz.
 pub fn draw_frame(ui: &mut Ui, st: &mut AppState, whole: Rect) {
     let Some(tour) = st.ui.tour.tour else { return };
     let extra = st.ui.tour.extra(tour.step());
     let [left, right] = arrow_rects(Rect::new(whole.x, whole.y, whole.w, PAGE_H));
     let waves = &mut st.ui.tour.arrows;
     let mut turn = None;
-    if !tour.is_first() && arrow(ui, "tour.prev", left, left.center(), Icon::ChevronLeft, &mut waves[0]) {
+    if tour.before().is_some() && arrow(ui, "tour.prev", left, left.center(), Icon::ChevronLeft, &mut waves[0]) {
         turn = Some(false);
     }
-    if !tour.is_last() && arrow(ui, "tour.next", right, right.center(), Icon::ChevronRight, &mut waves[1]) {
+    if arrow(ui, "tour.next", right, right.center(), Icon::ChevronRight, &mut waves[1]) {
         turn = Some(true);
     }
     // Siguen al borde de abajo, como los puntos de las páginas.
     let low = ui.ease(wid("tour.low"), 0.0, extra, LOW_S);
-    let body = page(whole).offset(0.0, low);
-    let widths: Vec<f32> = tour
-        .steps()
-        .map(|s| {
-            let to = if s == tour.step() { DOT_ACTIVE } else { DOT };
-            ui.ease(wid_n("tour.dot", s as u64), DOT, to, LOW_S)
-        })
-        .collect();
-    let lefts = dot_lefts(body.center().x, &widths);
-    for (x, w) in lefts.iter().zip(&widths) {
-        let lit = (w - DOT) / (DOT_ACTIVE - DOT);
-        let r = Rect::new(*x, body.y + DOTS_Y - DOT_H / 2.0, *w, DOT_H);
-        ui.c.fill_rrect(r, DOT_H / 2.0, Color::white(0.45 + 0.55 * lit));
-    }
-    let y = body.y + FOOT_Y;
-    if !tour.is_last() {
-        let r = Rect::new(body.x + FOOT_X, y, ui.pill_width(skip(), false, true), PILL_H);
-        if ui.pill(wid("tour.skip"), r, skip(), None, PillStyle::Utility).clicked {
-            st.cmd(Command::Tour(TourCmd::End));
-        }
+    let whole = whole.offset(0.0, low);
+    progress_line(ui, st, Point::new(whole.center().x, whole.y + LINE_Y));
+    let y = whole.y + FOOT_Y;
+    if quit(ui, Point::new(whole.right() - QUIT_X, y + PILL_H / 2.0)) {
+        st.cmd(Command::Tour(TourCmd::End));
     }
     // En la pregunta, seguir es contestarla.
     if tour.step() != Step::Startup {
-        let label = if tour.is_last() {
-            t!("Hecho", "Done")
-        } else {
-            t!("Siguiente", "Next")
-        };
-        let style = if tour.is_first() {
-            // Lo que se pide es el gesto; el botón está por si no sale.
-            PillStyle::Neutral
-        } else {
-            PillStyle::Primary(palette::BLUE)
-        };
+        let label = t!("Siguiente", "Next");
         let w = ui.pill_width(label, false, true);
-        let r = Rect::new(body.right() - FOOT_X - w, y, w, PILL_H);
-        if ui.pill(wid("tour.go"), r, label, None, style).clicked {
-            if tour.is_last() {
-                st.cmd(Command::Tour(TourCmd::End));
-            } else {
-                turn = Some(true);
-            }
+        let r = Rect::new(whole.right() - QUIT_X - QUIT / 2.0 - PILL_GAP - w, y, w, PILL_H);
+        if ui.pill(wid("tour.go"), r, label, None, PillStyle::Primary(palette::BLUE)).clicked {
+            turn = Some(true);
         }
     }
     if let Some(forward) = turn {
@@ -502,15 +638,16 @@ pub fn draw_frame(ui: &mut Ui, st: &mut AppState, whole: Rect) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::gfx::Gfx;
     use crate::ui::Input;
     use notchi_core::i18n::{scoped, Lang};
+    use notchi_core::tour::Has;
     use windows::Win32::Foundation::{HWND, RECT};
 
     /// Mide con las letras de verdad, sin ventana.
-    fn with_ui(f: impl FnOnce(&mut Ui)) {
+    pub(crate) fn with_ui(f: impl FnOnce(&mut Ui)) {
         let mut gfx = Gfx::software(96.0, HWND::default()).unwrap();
         gfx.set_surface(600, 240).unwrap();
         let mut canvas = gfx.begin(RECT::default()).unwrap();
@@ -529,26 +666,20 @@ mod tests {
     fn every_sentence_fits_in_its_two_lines() {
         with_ui(|ui| {
             in_every_language(ui, |ui, l| {
-                let mut s = Settings::default();
                 let mut long = Vec::new();
-                let mut check = |step: Step, s: &Settings, approve: Option<Helper>| {
-                    let (title, say) = words(step, s, approve);
+                let mut check = |step: Step, approve: Option<Helper>| {
+                    let (title, say) = words(step, approve);
                     let (w, _) = ui.c.measure(title, &title_style(), 1000.0);
-                    let (_, h) = ui.c.measure(&say, &say_style(), TEXT_W);
+                    let (_, h) = ui.c.measure(say, &say_style(), TEXT_W);
                     if w > TEXT_W || h > SAY_H {
                         long.push(format!("{title}: {say}"));
                     }
                 };
-                for step in &Step::ALL[1..] {
-                    check(*step, &s, None);
+                for step in Step::ALL.into_iter().filter(|s| s.is_choice()) {
+                    check(step, None);
                 }
                 for h in Helper::ALL {
-                    check(Step::Helpers, &s, Some(h));
-                }
-                for k in Trigger::ALL {
-                    s.aside.first = k;
-                    s.aside.second = Trigger::Off;
-                    check(Step::Done, &s, None);
+                    check(Step::Helpers, Some(h));
                 }
                 assert!(long.is_empty(), "{l:?}: {long:#?}");
             });
@@ -556,18 +687,14 @@ mod tests {
     }
 
     #[test]
-    fn the_buttons_leave_room_for_each_other_and_the_dots() {
+    fn the_buttons_leave_room_for_each_other_and_the_line() {
         with_ui(|ui| {
             in_every_language(ui, |ui, l| {
-                let all = DOT_ACTIVE + 4.0 * (DOT + super::super::header::DOT_GAP);
-                let room = PAGE_W / 2.0 - all / 2.0 - FOOT_X - 6.0;
-                for label in [skip(), t!("Siguiente", "Next"), t!("Hecho", "Done")] {
-                    let w = ui.pill_width(label, false, true);
-                    assert!(w <= room, "{l:?} {label}: {w} > {room}");
-                }
+                let room = PAGE_W / 2.0 - LINE.0 / 2.0 - QUIT_X - QUIT / 2.0 - PILL_GAP;
+                let w = ui.pill_width(t!("Siguiente", "Next"), false, true);
+                assert!(w <= room, "{l:?}: {w} > {room}");
                 let two = ui.pill_width(t!("Sí", "Yes"), false, true) + ui.pill_width(t!("Ahora no", "Not now"), false, true);
                 assert!(two + PILL_GAP <= TEXT_W, "{l:?}: {two}");
-                assert!(ui.pill_width(t!("Configuración", "Settings"), true, true) <= TEXT_W);
             });
             let room = (TEXT_W - HELPER_GAP) / 2.0 - SWITCH.0 - 6.0;
             for h in Helper::ALL {
@@ -614,15 +741,105 @@ mod tests {
         assert_eq!(t.step(), None);
         let has = notchi_core::tour::Has::default();
         t.start(Tour::begin(has), Links::default(), &Settings::default(), 0.0);
-        assert_eq!(t.step(), Some(Step::Move));
+        assert_eq!(t.step(), Some(Step::Row));
         t.phase = Phase::Aside;
         assert_eq!(t.turn(true, 1.0), None, "apartada no se mueve");
-        assert_eq!(t.step(), Some(Step::Move));
+        assert_eq!(t.step(), Some(Step::Row));
         t.phase = Phase::On;
-        assert_eq!(t.turn(true, 1.0), Some(Step::Move));
+        assert_eq!(t.turn(true, 1.0), Some(Step::Row));
         t.phase = Phase::Over;
         assert_eq!(t.step(), None);
         assert_eq!(t.extra_now(), 0.0);
+    }
+
+    fn at(step: Step, has: Has) -> TourUi {
+        let mut t = TourUi::default();
+        t.start(Tour::begin_at(has, step), Links::default(), &Settings::default(), 0.0);
+        t
+    }
+
+    const ALL: Has = Has {
+        pages: true,
+        aside: true,
+        mascot: true,
+        helpers: true,
+        startup: true,
+    };
+
+    #[test]
+    fn what_was_done_is_said_before_the_next_thing() {
+        let mut t = at(Step::Startup, ALL);
+        assert_eq!((t.choice(), t.coaching()), (Some(Step::Startup), false));
+        t.turn(true, 1.0);
+        assert_eq!((t.choice(), t.coaching()), (None, true), "el engranaje, en la tira");
+
+        let mut t = at(Step::Jump, ALL);
+        t.jumped(1.0);
+        assert_eq!(t.step(), Some(Step::Row), "ya cuenta");
+        assert!(t.lends_row() && t.due().is_some());
+        // Aún se lee.
+        assert!(!t.settle(1.5));
+        assert!(t.settle(3.0) && t.due().is_none());
+
+        // Antes de una elección, la tira se queda lo que dura.
+        let has = Has { aside: false, ..ALL };
+        let mut t = at(Step::Row, has);
+        t.cheer(Won::Task, PageKind::Music, 0, 1.0);
+        t.tour.as_mut().unwrap().go_on();
+        assert_eq!((t.step(), t.choice(), t.coaching()), (Some(Step::Face), None, true));
+        t.settle(3.0);
+        assert_eq!((t.choice(), t.coaching()), (Some(Step::Face), false));
+    }
+
+    #[test]
+    fn next_after_the_last_page_does_not_skip_what_follows() {
+        let mut t = at(Step::Pages, ALL);
+        let v = |page| View {
+            page,
+            pages: 0b11,
+            panel: None,
+            row: false,
+        };
+        for p in [0, 1, 0] {
+            t.see(v(p), PageKind::Music, 1.0);
+        }
+        assert_eq!(t.step(), Some(Step::Jump));
+        // Solo era haberla leído.
+        assert_eq!(t.turn(true, 1.2), None);
+        assert_eq!((t.step(), t.due()), (Some(Step::Jump), None));
+        assert_eq!(t.turn(true, 1.3), Some(Step::Jump));
+    }
+
+    #[test]
+    fn the_row_on_trial_is_only_drawn() {
+        use notchi_core::settings::needs;
+        use notchi_core::taskbar_row::effects;
+        let mut st = AppState::new(Settings::default(), notchi_core::store::Store::default());
+        let before = (
+            serde_json::to_string(&st.settings).unwrap(),
+            effects(&st.settings),
+            needs(&st.settings),
+        );
+        assert!(!st.row_shown());
+        for end in [Phase::Over, Phase::On] {
+            st.ui.tour = at(Step::Row, ALL);
+            assert!(st.row_shown());
+            let now = (
+                serde_json::to_string(&st.settings).unwrap(),
+                effects(&st.settings),
+                needs(&st.settings),
+            );
+            assert!(now == before, "ni un ajuste, ni un servicio, ni la tecla");
+            // Acabar la visita, o saltar el paso.
+            st.ui.tour.phase = end;
+            st.ui.tour.turn(true, 1.0);
+            assert!(!st.row_shown());
+        }
+        st.ui.tour = at(Step::Row, ALL);
+        st.ui.tour.phase = Phase::Aside;
+        assert!(st.row_shown(), "sigue en su paso");
+        // Al arrancar otra vez no hay visita en marcha.
+        assert!(!AppState::new(st.settings.clone(), notchi_core::store::Store::default()).row_shown());
     }
 
     #[test]
