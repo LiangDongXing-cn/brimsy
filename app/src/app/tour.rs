@@ -260,7 +260,11 @@ impl App {
     /// porque el puntero esté en otra parte.
     pub(super) fn photo_keeps_open(&self) -> bool {
         let t = &self.st.ui.tour;
-        t.photo.is_some() || t.asked() == Some(Task::Found) && clock::mono() < self.snip_until
+        match t.asked() {
+            Some(Task::Snap) => t.photo.is_some(),
+            Some(Task::Found) => clock::mono() < self.snip_until,
+            _ => false,
+        }
     }
 
     /// La imagen que la foto esperaba ya está guardada: falta su miniatura.
@@ -558,6 +562,7 @@ impl App {
             self.tour_passed(step);
         }
         self.st.ui.tour.phase = Phase::Over;
+        self.st.ui.tour.photo = None;
         // Abierto desde Ajustes, sin nadie encima: se cierra solo.
         self.let_go();
     }

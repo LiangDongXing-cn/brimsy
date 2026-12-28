@@ -133,8 +133,13 @@ impl Parser<'_> {
         }
         let mut number = String::new();
         while let Some(c) = self.take(&['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ',']) {
-            number.push(if c == ',' { '.' } else { c });
+            number.push(c);
         }
+        // En inglés "1,000" es mil; en los demás idiomas, uno.
+        let number = match crate::i18n::point() == "." && has_thousands(&number) {
+            true => number.replace(',', ""),
+            false => number.replace(',', "."),
+        };
         // Con dos comas, o solo una coma, no es un número.
         number.parse().ok()
     }
@@ -155,10 +160,20 @@ impl Parser<'_> {
     }
 }
 
+/// Si sus comas separan miles: "1,000" o "12,345,678.9", no "0,125".
+fn has_thousands(number: &str) -> bool {
+    let mut groups = number.split('.').next().unwrap_or_default().split(',');
+    let first = groups.next().unwrap_or_default();
+    let mut rest = groups.peekable();
+    (1..=3).contains(&first.len()) && !first.starts_with('0') && rest.peek().is_some() && rest.all(|g| g.len() == 3)
+}
+
 /// `a + b`, sin lo que queda de redondear: 0,1 + 0,2 − 0,3 es cero.
 fn near_zero(a: f64, b: f64) -> f64 {
     let sum = a + b;
-    if sum.abs() < a.abs().max(b.abs()) * 1e-15 {
+    // Los enteros se restan sin redondear: ahí todo lo que queda es de verdad.
+    let whole = a.fract() == 0.0 && b.fract() == 0.0;
+    if !whole && sum.abs() < a.abs().max(b.abs()) * 1e-15 {
         0.0
     } else {
         sum
@@ -304,6 +319,24 @@ mod tests {
         assert_eq!(en(&format!("{}1", "2^".repeat(45))), None);
         assert_eq!(en(&"1+".repeat(200_000)), None);
         is(&format!("{}1", "1+".repeat(49)), "50");
+    }
+
+    #[test]
+    fn whole_numbers_keep_their_last_units() {
+        is("1000000000000001-1000000000000000", "1");
+        is("9007199254740992-9007199254740984", "8");
+        is("0.1+0.2-0.3", "0");
+    }
+
+    #[test]
+    fn a_comma_groups_thousands_in_english_only() {
+        is("1,000+500", "1500");
+        is("1,234,567.5*2", "2469135");
+        is("0,125*8", "1");
+        is("1,5*2", "3");
+        let _nl = scoped(Lang::Nl);
+        assert_eq!(answer("1,000+500").as_deref(), Some("501"));
+        assert_eq!(answer("2,125*4").as_deref(), Some("8,5"));
     }
 
     #[test]

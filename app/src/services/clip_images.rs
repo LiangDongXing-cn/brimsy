@@ -157,8 +157,11 @@ fn worker(rx: Receiver<Job>) {
                 });
             }
             Job::Read(id, name, sink) => {
-                let image = std::fs::read(dir.join(&name)).ok().and_then(|b| decode(&b).ok());
-                let got = image.map_or(ocr::Got::Failed, |(w, h, px)| ocr::read(w, h, px));
+                // Primero el motor: sin él sobra abrir la imagen, que puede ser grande.
+                let got = ocr::engine().map_or(ocr::Got::NoEngine, |engine| {
+                    let image = std::fs::read(dir.join(&name)).ok().and_then(|b| decode(&b).ok());
+                    image.map_or(ocr::Got::Failed, |(w, h, px)| ocr::read(&engine, w, h, px))
+                });
                 sink.send(AppEvent::ImageRead { id, got });
             }
             Job::Copy(names, owner) => {

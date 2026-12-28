@@ -109,8 +109,18 @@ fn body(ui: &mut Ui, st: &mut AppState, area: Rect, apps: Option<&Apps>) -> Opti
     // Las flechas mueven el elegido, también mientras se escribe.
     let mut by = 0isize;
     if ui.input.focused == Some(field()) {
+        // Sin programas entre los que ir, como en una cuenta, las de los lados
+        // son del texto.
+        let sideways = ui
+            .input
+            .keys
+            .iter()
+            .any(|k| matches!(k, KeyInput::Move(Motion::Left | Motion::Right, false)));
+        let typed = &st.ui.panels.find;
+        let in_text = sideways && !typed.trim().is_empty() && apps.is_some_and(|a| find(&a.all, typed).is_empty());
         ui.input.keys.retain(|k| {
             by += match k {
+                KeyInput::Move(..) if in_text => return true,
                 KeyInput::Down => across as isize,
                 KeyInput::Up => -(across as isize),
                 KeyInput::Move(Motion::Right, false) => 1,

@@ -243,7 +243,8 @@ pub fn apply_media(st: &mut AppState, session: Option<MediaSession>) -> bool {
     };
     match (st.media.take(), session) {
         (Some(old), Some(mut new)) if !changed => {
-            if new.art.is_none() {
+            // La misma canción en otro programa trae su propia imagen.
+            if new.art.is_none() && old.app_id == new.app_id {
                 new.art = old.art;
                 new.art_color = old.art_color;
                 new.video_pending = old.video_pending;
@@ -740,6 +741,13 @@ mod tests {
         // Misma canción, informe nuevo sin carátula: la conserva.
         assert!(!apply_media(&mut st, Some(session("A", "X"))));
         assert!(st.media.as_ref().unwrap().art.is_some());
+        // En otro programa, la de aquel: esta fuera, y la letra sigue.
+        let art = st.media.as_ref().unwrap().art.clone();
+        let mut there = session("A", "X");
+        there.app_id = "otra.exe".into();
+        assert!(!apply_media(&mut st, Some(there)));
+        assert!(st.media.as_ref().unwrap().art.is_none());
+        st.media.as_mut().unwrap().art = art;
         // Otra canción: carátula y letra fuera.
         st.lyrics.status = LyricsStatus::Found;
         assert!(apply_media(&mut st, Some(session("B", "X"))));

@@ -187,7 +187,7 @@ No account and no telemetry. Your settings and data stay in `%APPDATA%\Brimsy`.
 <summary><b>What it looks at on your PC, and why</b></summary>
 
 - **Clipboard.** Texts stay in memory; images wait in `%LOCALAPPDATA%\Brimsy\clips`. Both are gone when Brimsy closes, unless you turn on *Save clipboard history*.
-- **Keyboard.** It never records what you type. To show Caps Lock and the keyboard language it looks at each key and lets it through; with those two displays off, it doesn't look at the keyboard at all.
+- **Keyboard.** It never records what you type. To show Caps Lock and the keyboard language, and for the keys that move the notch aside, open its Start or stop the tour (Shift, the Windows key, Escape), it looks at each key and lets it through. With all of that off, it doesn't look at the keyboard at all.
 - **Microphone and camera.** The dot only knows which program uses them, from Windows' own list. Brimsy never listens or looks. Clicking the dot, or its key, mutes the microphone in Windows.
 - **Your calendars.** Only if you add one: every half hour Brimsy asks the address you pasted for the calendar, over a secure connection. The address and the copy are encrypted for your Windows account, and removing the calendar deletes both.
 - **Taskbar panels** show your networks, Windows' notifications and the events of the calendars Rusty Files keeps on this PC and those you add. They are read while a panel is open and not sent anywhere. With the row on, or with app notifications in the notch, Brimsy also keeps count of Windows' notifications while the notch is closed. When you click one, it reads from Windows' own list what that click should open, and keeps none of it. A Wi-Fi password you type goes to Windows and nowhere else.

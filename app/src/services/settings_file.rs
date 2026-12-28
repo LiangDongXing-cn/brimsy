@@ -195,7 +195,10 @@ pub fn keep(now: Vec<u8>, incoming: Incoming) {
 /// con todo de fábrica.
 fn in_folder(path: &Path, folder: &Path) -> bool {
     let real = |p: &Path| p.canonicalize().ok();
-    path.parent().and_then(real).is_some_and(|dir| Some(dir) == real(folder))
+    match (path.parent().and_then(real), real(folder)) {
+        (Some(dir), Some(folder)) => dir.starts_with(folder),
+        _ => false,
+    }
 }
 
 /// Uno de más que el límite, que ya lo dice: un archivo enorme no se lee.
@@ -322,6 +325,10 @@ mod tests {
         assert!(in_folder(&ours.join("settings.json"), &ours));
         assert!(in_folder(&other.join("..").join("DATA").join("new.json"), &ours));
         assert!(!in_folder(&other.join("settings.json"), &ours));
+        // Ni en lo de dentro: en la de los calendarios se barre lo que sobra.
+        let inside = ours.join("calendars");
+        std::fs::create_dir_all(&inside).unwrap();
+        assert!(in_folder(&inside.join("mine.json"), &ours));
         assert!(!in_folder(&base.join("settings.json"), &ours));
         assert!(!in_folder(Path::new("settings.json"), &base.join("missing")));
         let _ = std::fs::remove_dir_all(&base);

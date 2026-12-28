@@ -330,7 +330,11 @@ impl App {
         if m != self.monitor {
             pinfo!("monitor: {:?} dpi {}", m.rect, m.dpi);
             self.monitor = m;
+            self.gfx.drop_frozen_glass();
             self.set_dpi(m.dpi);
+        }
+        if let Some(w) = &self.fullscreen_watch {
+            w.set_monitor(m.handle);
         }
         // La frecuencia también puede haber cambiado (60 <-> 144 Hz).
         self.clock.set_monitor(m.handle);

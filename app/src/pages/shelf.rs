@@ -450,6 +450,11 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         }
     };
     ui.c.text(&label, label_r, &style.color(color));
+    // Lo que se dice un momento se quita solo, también sin mover el puntero.
+    let c = &st.ui.shelf;
+    if now < c.copied_until || c.clear_armed_until > 0.0 {
+        ui.request_live_fps(4.0);
+    }
 
     st.cmds.extend(cmds);
 }

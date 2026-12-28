@@ -169,11 +169,17 @@ fn collect(path: &Path, name: String, folder: bool, temp: &Path, list: &mut Vec<
             for inside in fs::read_dir(&path)? {
                 let inside = inside?;
                 let (at, link) = (inside.path(), inside.file_type()?.is_symlink());
-                if at == temp {
+                // Por el nombre, que es único: la ruta puede venir escrita de otra forma.
+                if temp.file_name() == Some(&inside.file_name()) {
                     continue;
                 }
                 let is_folder = if link {
-                    fs::metadata(&at)?.is_dir()
+                    match fs::metadata(&at) {
+                        Ok(m) => m.is_dir(),
+                        // Lleva a algo que ya no está: no hay nada que guardar.
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                        Err(e) => return Err(e),
+                    }
                 } else {
                     inside.file_type()?.is_dir()
                 };

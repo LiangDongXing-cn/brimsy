@@ -28,6 +28,7 @@ version = "=0.58.0"
 features = [
     "Foundation",
     "Foundation_Collections",
+    "Globalization",
     "Foundation_Numerics",
     "Devices_Bluetooth",
     "Devices_Bluetooth_GenericAttributeProfile",

@@ -227,7 +227,8 @@ fn draw_watch(ui: &mut Ui, st: &mut AppState, body: Rect) {
     };
     // Una vuelta del anillo es un minuto.
     let count_w = face(ui, body, (elapsed % 60.0 / 60.0) as f32, color, &fmt_elapsed(elapsed), label);
-    if running {
+    if elapsed > 0.0 {
+        // También parado: es lo que se midió.
         let mut r = at(COUNT);
         r.x += count_w;
         ui.c.text(&fmt_tenth(elapsed), r, &count_style().color(palette::TEXT_DIM));

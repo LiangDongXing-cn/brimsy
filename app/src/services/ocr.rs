@@ -4,12 +4,20 @@
 //! falló; nunca lo que se leyó.
 
 use crate::services::imaging::{to_pbgra, wic_factory};
+use crate::services::media::{wait, OpErr};
 use notchi_core::ocr::{join_lines, read_size};
+use std::time::Duration;
 use windows::core::{Interface, Result as WinResult};
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
+use windows::Win32::Foundation::E_ABORT;
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSCRIPTS};
 use windows::Win32::Graphics::Imaging::{GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource};
+
+/// Lo que se espera a Windows. Lo normal es menos de un segundo; mientras, las
+/// demás imágenes esperan en la cola.
+const PATIENCE: Duration = Duration::from_secs(15);
 
 /// Lo que dio de sí una imagen.
 #[derive(Clone)]
@@ -33,15 +41,34 @@ impl std::fmt::Debug for Got {
     }
 }
 
+/// El de los idiomas del usuario. Si Windows no tiene el suyo, uno que lea las
+/// mismas letras: un texto en neerlandés se lee bien con el de inglés.
+pub fn engine() -> Option<OcrEngine> {
+    // Sin idioma que valga no da un error, sino nada: es lo mismo aquí.
+    if let Ok(e) = OcrEngine::TryCreateFromUserProfileLanguages() {
+        return Some(e);
+    }
+    if !writes_latin() {
+        return None;
+    }
+    let all: Vec<_> = OcrEngine::AvailableRecognizerLanguages().ok()?.into_iter().collect();
+    let tag = |l: &windows::Globalization::Language| l.LanguageTag().map(|t| t.to_string_lossy()).unwrap_or_default();
+    let other = all.iter().find(|l| tag(l).starts_with("en"))?;
+    OcrEngine::TryCreateFromLanguage(other).ok()
+}
+
+/// Si el usuario de Windows escribe con letras latinas.
+fn writes_latin() -> bool {
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_SSCRIPTS, Some(&mut buf)) };
+    String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0)]).contains("Latn")
+}
+
 /// Lee una imagen de `w`×`h` en BGRA sin premultiplicar. Tarda lo suyo: nunca
 /// en el hilo de UI. El hilo tiene que estar en el apartamento multihilo.
-pub fn read(w: u32, h: u32, mut bgra: Vec<u8>) -> Got {
-    // Sin idioma que valga no da un error, sino nada: es lo mismo aquí.
-    let Ok(engine) = OcrEngine::TryCreateFromUserProfileLanguages() else {
-        return Got::NoEngine;
-    };
+pub fn read(engine: &OcrEngine, w: u32, h: u32, mut bgra: Vec<u8>) -> Got {
     over_white(&mut bgra);
-    match recognise(&engine, w, h, bgra) {
+    match recognise(engine, w, h, bgra) {
         Ok(Some(text)) => Got::Text(text),
         Ok(None) => Got::Nothing,
         Err(e) => {
@@ -70,7 +97,11 @@ fn recognise(engine: &OcrEngine, w: u32, h: u32, bgra: Vec<u8>) -> WinResult<Opt
     drop(px);
     let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&writer.DetachBuffer()?, BitmapPixelFormat::Bgra8, tw as i32, th as i32)?;
     let mut lines = Vec::new();
-    for line in engine.RecognizeAsync(&bitmap)?.get()?.Lines()? {
+    let read = wait(&engine.RecognizeAsync(&bitmap)?, PATIENCE).map_err(|e| match e {
+        OpErr::Os(e) => e,
+        OpErr::Timeout => E_ABORT.into(),
+    })?;
+    for line in read.Lines()? {
         lines.push(line.Text()?.to_string_lossy());
     }
     Ok(join_lines(lines))
@@ -157,6 +188,7 @@ mod tests {
     #[ignore = "needs the text recognition of Windows"]
     fn the_real_engine_reads_a_picture() {
         let _com = crate::services::http::MtaGuard::new();
+        let engine = engine().expect("an engine");
         let max = OcrEngine::MaxImageDimension().unwrap();
         println!("largest side: {max}");
         for (w, h, size, text) in [
@@ -166,14 +198,14 @@ mod tests {
             (max as i32 + 400, 200, 60, "Meeting on Thursday\nBring the blue folder"),
         ] {
             let t = std::time::Instant::now();
-            let got = read(w as u32, h as u32, picture(w, h, size, text));
+            let got = read(&engine, w as u32, h as u32, picture(w, h, size, text));
             println!("{w}x{h}: {got:?} in {:?}", t.elapsed());
             let Got::Text(said) = got else { panic!("{w}x{h}: {got:?}") };
             assert_eq!(said, text.replace('\n', "\r\n"), "{w}x{h}");
         }
         // Sin texto, y tan pequeñas que no puede haberlo: no es un fallo.
         for (w, h) in [(300, 100), (12, 12), (1, 1), (900, 1)] {
-            let got = read(w, h, vec![255; (w * h * 4) as usize]);
+            let got = read(&engine, w, h, vec![255; (w * h * 4) as usize]);
             assert!(matches!(got, Got::Nothing), "{w}x{h}: {got:?}");
         }
     }

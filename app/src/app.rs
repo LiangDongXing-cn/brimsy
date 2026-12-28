@@ -1338,7 +1338,7 @@ impl App {
                     self.track_leave();
                     self.want_side_button(true);
                     let now = clock::mono();
-                    if !self.expanded && self.peek.is_none() && self.pettable_at(p) {
+                    if !self.expanded && self.peek.is_none() && self.on_mascot(p) {
                         // Sobre la mascota: se deja acariciar un momento, y al
                         // irse se abre el notch.
                         self.st.visits.hurry(now);
@@ -1360,7 +1360,7 @@ impl App {
                         self.hover.pointer_inside(now);
                         self.sync_hover_timer();
                     }
-                } else if p.y < EDGE_DP && !self.expanded && self.peek.is_none() && self.pettable() {
+                } else if p.y < EDGE_DP && !self.expanded && self.peek.is_none() && self.mascot_out() {
                     // De la mascota al borde: se abre sin esperar a que se vaya.
                     self.hover.pointer_inside(clock::mono());
                     self.sync_hover_timer();
@@ -1368,7 +1368,7 @@ impl App {
                     self.on_mic = !self.on_mic;
                     if self.on_mic {
                         self.hover.pointer_outside(clock::mono());
-                    } else if !self.expanded && self.peek.is_none() && !self.pettable_at(p) {
+                    } else if !self.expanded && self.peek.is_none() && !self.on_mascot(p) {
                         // Del punto al resto del notch: como si acabara de entrar.
                         self.hover.pointer_inside(clock::mono());
                     }
@@ -1649,7 +1649,6 @@ impl App {
             }
             WM_ACTIVATE => {
                 if (wp.0 & 0xffff) as u32 == WA_INACTIVE && self.text_focus {
-                    let finding = self.input.focused.is_some_and(pages::clipboard::is_finding);
                     self.text_focus = false;
                     self.input.focused = None;
                     self.input.edit = None;
@@ -1659,9 +1658,7 @@ impl App {
                         self.collapse();
                     }
                     // El teclado lo tenía abierto aunque el puntero ya no esté.
-                    if finding {
-                        self.let_go();
-                    }
+                    self.let_go();
                     self.request_frame();
                 }
                 // Un clic fuera del notch (otra ventana se activa) cierra el
@@ -2179,7 +2176,14 @@ impl App {
         // tampoco: si se aparta, vuelve o se muda, lo pide quien lo hace.
         if !matches!(
             id,
-            TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES | TIMER_ASIDE | follow::TIMER_FOLLOW | follow::TIMER_FOLLOW_NAP
+            TIMER_SAVE
+                | TIMER_SAVE_SETTINGS
+                | TIMER_WAKE
+                | TIMER_SERVICES
+                | TIMER_ASIDE
+                | TIMER_DIM
+                | follow::TIMER_FOLLOW
+                | follow::TIMER_FOLLOW_NAP
         ) {
             self.request_frame();
         }
@@ -2399,7 +2403,10 @@ impl App {
                 let before = self.brightness.replace(n);
                 let calm = !brightness_news(clock::mono(), self.charger_changed_at, self.resumed_at);
                 if let Some(b) = before.filter(|b| *b != n && !calm) {
-                    self.light_crosses(b, n);
+                    // Sin el aviso no hay dónde verla.
+                    if hud_allowed(&HudKind::Brightness(n), &self.st.settings) {
+                        self.light_crosses(b, n);
+                    }
                     self.offer_hud(HudKind::Brightness(n));
                 }
             }
@@ -4060,7 +4067,7 @@ impl App {
             return self.offer_visit(m);
         }
         let s = &self.st.settings;
-        let comes = s.mascot && m.wanted(s.antics());
+        let comes = s.mascot && !s.hushes(Caller::Mascot) && m.wanted(s.antics());
         self.st.sip = comes.then(|| notchi_core::visit::Visit::new(m, clock::mono(), true));
         let today = water::today_ml(&self.st.store.water, &clock::local_now());
         self.offer_hud(HudKind::Did(Did::Drank(today, self.st.settings.water.goal_ml)));
@@ -5021,7 +5028,7 @@ impl App {
         let Some(first) = paths.first().filter(|_| shelf_takes_downloads(&self.st.settings)) else {
             return;
         };
-        let (name, more) = (path_name(first), paths.len() - 1);
+        let name = path_name(first);
         let kept = match self.st.store.shelf.verdict(&paths) {
             DropVerdict::Room(n) => {
                 paths.truncate(n);
@@ -5039,6 +5046,8 @@ impl App {
                 self.island.gulp();
             }
         }
+        // Los que caben: de los demás no se dice que estén.
+        let more = paths.len().saturating_sub(1);
         self.offer_system(PeekKind::Download { name, more, kept });
         self.request_frame();
     }
@@ -5366,6 +5375,11 @@ impl App {
         use services::settings_file::{keep, set_step, News, Step};
         match news {
             News::Step => {}
+            // Los de una versión más nueva no se pisan: lo cargado se perdería al salir.
+            News::Read(_) if !self.settings_writable => {
+                pwarn!("settings file: this session does not write settings.json, so nothing is loaded");
+                set_step(Step::NoCopy);
+            }
             News::Read(incoming) => match serde_json::to_vec_pretty(&self.st.settings) {
                 Ok(now) => keep(now, incoming),
                 Err(e) => {
@@ -5385,6 +5399,9 @@ impl App {
     fn open_settings(&mut self) {
         self.show_settings();
         self.tour_in_settings();
+        // Abiertos con un atajo, sin nadie en el notch: no se queda abierto (ni
+        // la penumbra de la visita) encima de ellos.
+        self.let_go();
     }
 
     fn show_settings(&mut self) {
@@ -5794,14 +5811,25 @@ impl App {
     /// Si la mascota se ve y se deja acariciar: una visita, o el saludo. Si no
     /// se deja, un clic abre el notch, como siempre.
     fn pettable(&self) -> bool {
+        self.st.settings.antics().petted && self.mascot_out()
+    }
+
+    /// La mascota se ve en el notch cerrado: una visita, las de los ayudantes o
+    /// el saludo.
+    fn mascot_out(&self) -> bool {
         self.mode == Mode::Rest
-            && self.st.settings.antics().petted
             && (self.st.visits.showing().is_some() || !self.st.crowd.is_empty() || self.st.mascot.as_ref().is_some_and(|m| m.greeting()))
     }
 
     /// Lo mismo con el puntero en `p`: en el borde de la pantalla, no.
     fn pettable_at(&self, p: Point) -> bool {
         p.y >= EDGE_DP && self.pettable()
+    }
+
+    /// Un clic en `p` es para la mascota: una caricia, o ir a la sesión para la
+    /// que trabaja. El notch no se abre debajo mientras tanto.
+    fn on_mascot(&self, p: Point) -> bool {
+        self.pettable_at(p) || self.worker_at(p).is_some()
     }
 
     /// El notch está cerrado y sin nada que enseñar.
@@ -6050,7 +6078,7 @@ impl App {
     /// molestar" ni se mira: así se dice en cuanto se pueda, y no se da por dicho.
     fn may_tell_full(&self) -> bool {
         let s = &self.st.settings;
-        s.agents.full && !s.hushes(Caller::Helpers) && !self.fullscreen && !self.aside.away()
+        s.agents.full && !s.hushes(Caller::Helpers) && !self.fullscreen && !self.aside.away() && !self.expanded
     }
 
     /// Acaba de contestar: lo llena que quedó, y cómo van sus límites. Es el
@@ -6150,9 +6178,9 @@ impl App {
     }
 
     /// La sesión para la que trabaja la mascota que está en `p`, si se sabe en
-    /// qué ventana. Donde un clic no la acaricia, tampoco lleva a ninguna parte.
+    /// qué ventana. También una que no se deja acariciar.
     fn worker_at(&self, p: Point) -> Option<(Who, u64)> {
-        if self.expanded || self.peek.is_some() || !self.pettable_at(p) {
+        if self.expanded || self.peek.is_some() || p.y < EDGE_DP || !self.mascot_out() {
             return None;
         }
         let now = clock::mono();

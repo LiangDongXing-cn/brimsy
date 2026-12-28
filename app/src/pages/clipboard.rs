@@ -339,6 +339,11 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
     ui.c.set_alpha(alpha);
     ui.c.restore_transform(outer);
+    // Lo que se dice un momento se quita solo, también sin mover el puntero.
+    let c = &st.ui.clipboard;
+    if now < c.copied_until || c.clear_armed_until > 0.0 || c.read.is_some() {
+        ui.request_live_fps(4.0);
+    }
 }
 
 /// Dibuja `f` con esa opacidad, sobre la que ya hubiera.

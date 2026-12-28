@@ -245,7 +245,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, lay: Rect, live: bool) {
         ui.c.unthemed(|c| c.path(&shade(lay, hole), Some(Color::black(dark)), None));
     }
     if let (Some((r, radius)), Some(_)) = (spot, c.spot) {
-        draw_ring(ui, r, radius, if calm { 1.1 } else { t });
+        // Mientras se pregunta si la fila se queda, sin latir.
+        draw_ring(ui, r, radius, if calm || task == Some(Task::Keep) { 1.1 } else { t });
     }
     let acts = !matches!(c.act, Act::None);
     let mut nudge = (0.0, 0.0);
@@ -300,13 +301,16 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, lay: Rect, live: bool) {
     }
     let s = &mut st.ui.tour.stage;
     let settling = follow(s, nudge, now);
+    let shining = s.spot.as_ref().is_some_and(|f| f.iter().any(|f| !f.done(now)));
+    // Solo si hay algo que se mueva: en otra página puede no haber nada que
+    // señalar.
     let moves = task.is_some_and(|k| match k {
         Task::Look => acts,
         Task::Keep => false,
         Task::Done => t < PARTY_S,
-        _ => true,
+        _ => acts || c.spot.is_some(),
     });
-    if fading || settling || !calm && moves {
+    if fading || settling || shining || !calm && moves {
         ui.request_anim();
     }
 }

@@ -292,7 +292,10 @@ struct DeviceClient {
 }
 
 impl IMMNotificationClient_Impl for DeviceClient_Impl {
+    // Uno que se quita y vuelve deja mudo el objeto viejo, aunque siga siendo el
+    // de por defecto.
     fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> Result<()> {
+        let _ = self.tx.send(Msg::Devices);
         Ok(())
     }
 

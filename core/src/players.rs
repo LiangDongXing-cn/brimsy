@@ -61,6 +61,8 @@ impl Choice {
     /// Pasa al siguiente de `shown`, por orden de llegada y dando la vuelta: el
     /// orden de Windows cambia solo, y al pulsar seguido se saltaría alguno.
     pub fn next(&mut self, shown: Option<u64>, players: &[Player]) {
+        // Un segundo clic antes de que se vea el primero sigue desde aquel.
+        let shown = shown.map(|s| self.pick.as_ref().map_or(s, |p| p.id));
         let mut alive: Vec<&Player> = players.iter().filter(|p| p.alive).collect();
         alive.sort_by_key(|p| p.id);
         if alive.len() < 2 {
@@ -179,6 +181,17 @@ mod tests {
         c.next(Some(1), &both);
         assert_eq!(c.hold(&both, 0.1), Some(2));
         c
+    }
+
+    #[test]
+    fn two_quick_clicks_go_two_players_on() {
+        let mut c = Choice::default();
+        let all = [p(1, "a", true), p(2, "b", true), p(3, "c", true)];
+        c.hold(&all, 0.0);
+        c.next(Some(1), &all);
+        // Aún se ve el primero.
+        c.next(Some(1), &all);
+        assert_eq!(c.hold(&all, 0.1), Some(3));
     }
 
     #[test]

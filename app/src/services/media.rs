@@ -162,7 +162,7 @@ fn worker_main(sink: EventSink, tx: Sender<Msg>, rx: Receiver<Msg>) {
 // ------------------------------------------------------------------ async helper
 
 #[derive(Debug)]
-enum OpErr {
+pub(super) enum OpErr {
     Timeout,
     Os(windows::core::Error),
 }
@@ -186,7 +186,7 @@ impl std::fmt::Display for OpErr {
 /// cancelling it) after `timeout`. Completion is signalled by the operation's
 /// Completed handler; if that cannot be attached, `Status()` is polled with
 /// short, growing sleeps instead.
-fn wait<T: RuntimeType + 'static>(op: &IAsyncOperation<T>, timeout: Duration) -> Result<T, OpErr> {
+pub(super) fn wait<T: RuntimeType + 'static>(op: &IAsyncOperation<T>, timeout: Duration) -> Result<T, OpErr> {
     if op.Status()? == AsyncStatus::Started {
         let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
         let on_done = AsyncOperationCompletedHandler::<T>::new(move |_, _| {
@@ -1114,7 +1114,9 @@ impl Worker {
         self.nothing.something();
         self.nothing_at = None;
         let key = MediaSession::make_track_key(&meta.title, &meta.artist, &meta.album);
-        if self.art.track_key != key {
+        // The same song in another program comes with that one's picture.
+        let elsewhere = self.shown.as_ref().is_some_and(|s| s.meta.app_id != meta.app_id);
+        if self.art.track_key != key || elsewhere {
             self.art = ArtState {
                 track_key: key.clone(),
                 ..Default::default()

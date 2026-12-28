@@ -247,7 +247,8 @@ pub(super) fn agent_page(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         ),
     );
     if s.agent_links.get(Helper::Claude) {
-        ctl.enable(ui, s.pages.agents && s.agent_page.limits);
+        // El aviso de que un límite se acaba también lo usa, sin la página.
+        ctl.enable(ui, (s.pages.agents || s.agents.full) && s.agent_page.limits);
         p.header(ui, ctl, "Claude Code");
         let more = [t!("Sus límites los sabe Anthropic, no este PC. Al encenderlo, Brimsy lanza la orden /usage de Claude Code cada cinco minutos, solo con la página abierta. No gasta tokens, y Brimsy no ve su sesión. Cuentan todo lo que hace con su cuenta, también en la app de escritorio. Hace falta Claude Code para la terminal, con la sesión iniciada (claude auth login), y un plan Pro o Max.", "Anthropic knows your limits, not this PC. When you turn this on, Brimsy runs Claude Code's own /usage command every five minutes, only while the page is open. It uses no tokens, and Brimsy does not see your sign-in. They count everything you do with your account, in the desktop app too. It needs Claude Code for the terminal, signed in (claude auth login), and a Pro or Max plan.")];
         let rows = p.card_told(ui, ctl, &[RowKind::TwoLine], &more);

@@ -381,7 +381,9 @@ impl Signal {
     /// milisegundos: con lo que puede dar un aviso y al pedirle algo, que son
     /// momentos raros. En cada herramienta, no.
     pub fn wants_window(&self) -> bool {
-        self.asked || self.act.may_tell()
+        // Antigravity no dice cuándo se le pide algo: solo que va a pensar.
+        let thinks = self.act == Act::Think && Who::of(&self.who) == Who::Built(Helper::Antigravity);
+        self.asked || self.act.may_tell() || thinks
     }
 
     pub fn encode(&self) -> String {
@@ -1046,6 +1048,9 @@ mod tests {
         assert!(!wants(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash"}"#));
         assert!(!wants(r#"{"hook_event_name":"PostToolBatch"}"#));
         assert!(!wants(r#"{"hook_event_name":"SessionEnd"}"#));
+        // Antigravity solo dice que va a pensar: ya en la primera respuesta.
+        let anti = Signal::from_hook("antigravity", br#"{"hookEventName":"PreInvocation"}"#).unwrap();
+        assert!(anti.wants_window() && !anti.asked);
     }
 
     #[test]

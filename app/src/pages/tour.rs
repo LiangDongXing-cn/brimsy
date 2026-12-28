@@ -332,6 +332,8 @@ impl TourUi {
             self.arrive_at_choice(now);
             return None;
         }
+        // La foto a medias era de lo que se deja.
+        self.photo = None;
         let tour = self.tour.as_mut()?;
         if forward && tour.next_part() {
             self.arrive(now);

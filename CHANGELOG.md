@@ -37,6 +37,7 @@ What changed for the people who use Brimsy. The newest version is on top.
 
 ### Fixed
 - With two players open at once, the Music page shows the one that started last. It could stay with the other one while that kept playing.
+- On a second display that is rotated, the notch uses smoke instead of glass; back on the first one it is glass again.
 - The microphone key of your keyboard shows in the notch too, like the volume keys. Before, it only showed while a program used the microphone.
 - A step of your own tool that arrives just after its `done` no longer makes it look busy again.
 - An event that is in two calendars no longer shows twice when another one starts at the same time.

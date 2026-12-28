@@ -174,9 +174,11 @@ pub fn open_uri(page: Uri) {
 /// Abre la conversación de un ayudante en su app: `link` sale de
 /// `agent::talk_link`, que solo deja pasar las suyas. No se apunta cuál.
 pub fn open_link(link: String) {
+    // Ya, y no en el hilo: Windows solo lo deja mientras el clic es lo último
+    // que pasó.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     let open = move || unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
-        let _ = AllowSetForegroundWindow(ASFW_ANY);
         let r = ShellExecuteW(None, w!("open"), &HSTRING::from(link), None, None, SW_SHOWNORMAL);
         match r.0 as isize {
             ..=32 => crate::pwarn!("shell: the conversation did not open ({})", r.0 as isize),

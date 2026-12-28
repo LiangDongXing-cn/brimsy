@@ -185,7 +185,10 @@ impl Incoming {
         let mut out = to_map(now);
         for (key, new) in &self.settings {
             // Un grupo que llega como otra cosa está mal escrito.
-            if let Some(old) = out.get_mut(key).filter(|old| !old.is_object() || new.is_object()) {
+            if let Some(old) = out
+                .get_mut(key)
+                .filter(|old| !old.is_object() || new.is_object() || may_be_none(key, new))
+            {
                 put(key, old, new);
             }
         }
@@ -196,6 +199,11 @@ impl Incoming {
             Err(_) => now.clone(),
         }
     }
+}
+
+/// Lo que se puede dejar sin elegir: vacío también es una respuesta.
+fn may_be_none(key: &str, new: &Value) -> bool {
+    key == "mascot_own" && new.is_null()
 }
 
 fn to_map(s: &Settings) -> Map<String, Value> {
@@ -391,6 +399,16 @@ mod tests {
         want.scale = 1.5;
         want.water.goal_ml = 3000;
         assert_eq!(load(&v, &mine()), want);
+    }
+
+    #[test]
+    fn a_mood_of_the_file_replaces_ones_own_choice() {
+        let own = Settings {
+            mascot_own: Some(Default::default()),
+            ..Settings::default()
+        };
+        let there = read(&write(&Settings::default())).unwrap();
+        assert_eq!(there.onto(&own).mascot_own, None);
     }
 
     #[test]
