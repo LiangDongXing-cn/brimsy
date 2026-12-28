@@ -17,6 +17,8 @@ use crate::gfx::{Gfx, TextStyle, Weight};
 use crate::icons::Icon;
 use crate::ui::{CursorKind, Hit, Input, MouseButton, Ui};
 use crate::window::{displays, Display, MonitorInfo, SETTINGS_CLASS};
+pub use sections::kind_name;
+
 use controls::{Ctl, CtlKey};
 use notchi_core::geom::{Point, Rect};
 use notchi_core::i18n::Text;

@@ -22,12 +22,12 @@ const TOP_Y: f32 = 18.0;
 const DOTS_Y: f32 = 133.0;
 const DOTS_X: f32 = 210.0;
 /// Lo que tardan los puntos en bajar con el borde.
-const LOW_S: f64 = 0.24;
+pub(super) const LOW_S: f64 = 0.24;
 /// Punto inactivo, activo y hueco entre puntos.
-const DOT: f32 = 3.6;
-const DOT_ACTIVE: f32 = 15.0;
+pub(super) const DOT: f32 = 3.6;
+pub(super) const DOT_ACTIVE: f32 = 15.0;
 pub const DOT_GAP: f32 = 4.5;
-const DOT_H: f32 = 3.6;
+pub(super) const DOT_H: f32 = 3.6;
 /// Barra de iconos (al pasar sobre los puntos): botón y hueco.
 pub const ICON_BTN: f32 = 22.0;
 pub const ICON_GAP: f32 = 8.0;
@@ -607,7 +607,7 @@ pub fn panel_arrows(ui: &mut Ui, st: &mut AppState, body: Rect, kind: notchi_cor
 
 /// Una flecha en `c`, que se pulsa en todo `r`: apagada en reposo; al
 /// acercarse el puntero crece y se aclara, como los iconos de la barra.
-fn arrow(ui: &mut Ui, id: &str, r: Rect, c: Point, icon: Icon, wave: &mut Wave) -> bool {
+pub(super) fn arrow(ui: &mut Ui, id: &str, r: Rect, c: Point, icon: Icon, wave: &mut Wave) -> bool {
     let calm = ui.input.calm;
     // La distancia al dibujo, no al centro: en lo alto de la zona ya está encima.
     let away = |m: Point| {

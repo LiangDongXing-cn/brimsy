@@ -21,6 +21,9 @@ use crate::tray::{self, Tray};
 use crate::ui::{map_key, CursorKind, Hit, Input, KeyInput, MouseButton, Ui};
 use crate::window::{self, FrameClock, FrameTick, MonitorInfo};
 use crate::{autostart, dragdrop, paths, shell, sim};
+
+pub mod tour;
+
 use notchi_core::activity::{arrive, HudTag, Incoming, Showing, Verdict};
 use notchi_core::agent::Who;
 use notchi_core::agent_hooks::Helper;
@@ -234,7 +237,7 @@ fn run() -> Result<i32> {
     if let Some(m) = s_out.message() {
         pwarn!("settings: {m}");
     }
-    let settings = raw_settings.clone().sanitized();
+    let mut settings = raw_settings.clone().sanitized();
     // El idioma, antes de pintar nada ni crear el menú (D147).
     crate::language::apply(settings.language_chosen, settings.language);
     // Un archivo de una versión más nueva se lee pero nunca se reescribe:
@@ -249,6 +252,12 @@ fn run() -> Result<i32> {
     // Escribir el archivo nuevo, y los valores saneados, para que la
     // migración ocurra una vez y se quede.
     services::update::FIRST_RUN.store(s_out == LoadOutcome::Missing, std::sync::atomic::Ordering::Relaxed);
+    if s_out == LoadOutcome::Missing {
+        // Solo a quien llega de verdad se le ofrece la visita guiada.
+        let data = paths::store_path().exists() || paths::clipboard_path().exists();
+        let notchi = paths::notchi_settings_path().is_some_and(|p| p.exists());
+        settings.tour_offers = notchi_core::tour::offers(false, data, notchi);
+    }
     if s_out == LoadOutcome::Missing || (settings != raw_settings && settings_writable) {
         if let Err(e) = save_json_atomic(&paths::settings_path(), &settings) {
             pwarn!("saving settings failed: {e}");
@@ -679,6 +688,9 @@ pub struct App {
     battery_watch: BatteryWatch,
     /// Los ayudantes de IA de Notchi que aquí aún no están conectados.
     notchi_links: notchi_core::agent_hooks::Links,
+    /// Falta ofrecer la visita guiada en este arranque: espera a que el notch
+    /// esté libre.
+    tour_due: bool,
     /// Ya se anotó `rest: asleep` en este reposo.
     asleep_logged: bool,
 }
@@ -839,6 +851,7 @@ impl App {
             sleep_after: SLEEP_AFTER_S,
             battery_watch: BatteryWatch::default(),
             notchi_links: Default::default(),
+            tour_due: false,
             asleep_logged: false,
         })
     }
@@ -895,6 +908,7 @@ impl App {
         autostart::report(self.sink.clone(), None);
         services::update::init(self.sink.clone());
         services::settings_file::init(self.sink.clone());
+        tour::init(self.sink.clone());
         if !self.simulate {
             services::update::tell_if_updated();
         }
@@ -1479,6 +1493,11 @@ impl App {
                         self.page_switch_t = now;
                         self.step_panel(forward);
                     }
+                } else if self.tour_step().is_some() {
+                    if let Some(forward) = self.swipe.step(delta, now) {
+                        self.page_switch_t = now;
+                        self.turn_tour(forward);
+                    }
                 } else if let (Some(p), Some(forward)) = (wheel_page(&self.mode), self.swipe.step(delta, now)) {
                     let toggles = self.st.settings.pages;
                     self.set_page(if forward { p.next_on(&toggles) } else { p.prev_on(&toggles) });
@@ -1563,6 +1582,7 @@ impl App {
                 // Sin foco de texto, las flechas que lleguen cambian de página.
                 if self.expanded {
                     match vk {
+                        VK_LEFT | VK_RIGHT if self.tour_step().is_some() => self.turn_tour(vk == VK_RIGHT),
                         VK_LEFT => self.set_page(self.st.page.prev_on(&self.st.settings.pages)),
                         VK_RIGHT => self.set_page(self.st.page.next_on(&self.st.settings.pages)),
                         _ => return None,
@@ -1911,6 +1931,7 @@ impl App {
                 self.check_tasks();
                 self.check_water();
                 self.check_moves();
+                self.offer_tour();
                 if services::windows_hud::missing() {
                     self.sync_windows_hud();
                 }
@@ -2134,7 +2155,11 @@ impl App {
                     self.st.settings.autostart = on;
                     self.save_settings();
                 }
-                if first && notchi_core::addon::should_ask_autostart(self.st.settings.autostart_asked, on) {
+                if first && self.st.settings.tour_offers > 0 {
+                    // La visita lo pregunta todo: nada más por hoy.
+                    self.tour_due = true;
+                    self.offer_tour();
+                } else if first && notchi_core::addon::should_ask_autostart(self.st.settings.autostart_asked, on) {
                     pinfo!("autostart: asking");
                     self.offer_system(PeekKind::AskAutostart);
                 } else if first {
@@ -2179,6 +2204,11 @@ impl App {
                 if self.st.settings.agent_links != links {
                     self.st.settings.agent_links = links;
                     self.save_settings();
+                }
+                if !self.simulate {
+                    for &(h, linked) in &on {
+                        self.st.ui.tour.link_is(h, linked);
+                    }
                 }
                 if let (Some(kind), Some((h, _))) = (problem, on.first()) {
                     self.offer_system(PeekKind::Agent(notchi_core::agent::Notice {
@@ -2347,6 +2377,13 @@ impl App {
                 clip_images::grab_file(path, self.sink.clone());
             }
             AppEvent::SimAskAutostart => self.offer_system(PeekKind::AskAutostart),
+            AppEvent::TakeTour => self.take_tour(),
+            AppEvent::Escape => {
+                if self.tour_takes_escape() {
+                    self.end_tour();
+                }
+            }
+            AppEvent::SimTour(n, helpers) => self.sim_tour(n, helpers),
             AppEvent::SimVisit(m) => self.offer_visit(m),
             AppEvent::UpdateDue(s) => {
                 if self.update_wanted() {
@@ -2871,6 +2908,7 @@ impl App {
                 self.blur_text();
             }
         }
+        self.tour_comes_back();
         self.hover.force_close();
         self.sync_hover_timer();
         // Lo que esperaba a que se cerrara el notch sale ahora (D53, D75).
@@ -3233,6 +3271,9 @@ impl App {
         if let Some(kind) = self.st.panel.filter(|_| self.expanded && !self.planner_open) {
             return Mode::Panel(kind);
         }
+        if let Some(step) = self.tour_step() {
+            return Mode::Tour(step);
+        }
         target_mode_for(
             self.expanded,
             self.planner_open,
@@ -3263,7 +3304,7 @@ impl App {
     }
 
     fn taller_page(&self) -> bool {
-        self.expanded && pages::extra(self.st.page, &self.st) > 0.0
+        self.expanded && (pages::extra(self.st.page, &self.st) > 0.0 || self.st.ui.tour.extra_now() > 0.0)
     }
 
     /// Dibuja y muestra un frame. `tick` es el vblank que lo disparó.
@@ -3385,7 +3426,7 @@ impl App {
         // movimiento, así la cabecera y el cuerpo no se deslizan con los bordes:
         // el contorno los va descubriendo.
         let lay = match mode {
-            Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Panel(_) => {
+            Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Panel(_) | Mode::Tour(_) => {
                 let tgt = self.island.target();
                 Rect::new(body.center().x - tgt.w / 2.0, body.y, tgt.w, tgt.h)
             }
@@ -3531,6 +3572,7 @@ impl App {
                         match (&old, &mode) {
                             (Mode::Open(p), Mode::Open(_)) => pages::draw(*p, &mut ghost, st, old_body),
                             (Mode::Panel(k), Mode::Panel(_)) => pages::panels::draw(&mut ghost, st, old_body, *k),
+                            (Mode::Tour(s), Mode::Tour(_)) => pages::tour::draw_step(&mut ghost, st, old_body, *s),
                             _ => draw_mode(&mut ghost, st, &old, old_body),
                         }
                     });
@@ -3552,6 +3594,12 @@ impl App {
                             pages::header::panel_arrows(ui, st, lay, *k);
                         });
                         both(panel, row)
+                    } else if let (Mode::Tour(_), Mode::Tour(s)) = (&old, &mode) {
+                        let step = canvas.layered(lay, 1.0, to, |c| {
+                            draw_with(c, input, &mut hits, now, |ui| pages::tour::draw_step(ui, st, lay, *s))
+                        });
+                        let frame = draw_with(&mut canvas, input, &mut hits, now, |ui| pages::tour::draw_frame(ui, st, lay));
+                        both(step, frame)
                     } else {
                         // Con la letra desplegada la cabecera va en otro sitio.
                         canvas.layered(lay, 1.0, to, |c| draw_content(c, input, &mut hits, st, &mode, lay, now))
@@ -3622,7 +3670,7 @@ impl App {
                 (Some(false), None) => self.close_panel(),
                 _ => {}
             }
-        } else if let Some(p) = page.filter(|_| !self.pull.is_spent()) {
+        } else if let Some(page) = Some(page).filter(|p| (p.is_some() || self.tour_step().is_some()) && !self.pull.is_spent()) {
             if wheel_left != 0.0 {
                 if now - self.wheel_t > 0.25 || wheel_left.signum() != self.wheel_acc.signum() {
                     self.wheel_acc = 0.0;
@@ -3631,12 +3679,12 @@ impl App {
                 self.wheel_acc += wheel_left;
                 if self.wheel_acc.abs() >= 1.0 && now - self.page_switch_t > 0.3 {
                     let toggles = self.st.settings.pages;
-                    let next = if self.wheel_acc < 0.0 {
-                        p.next_on(&toggles)
-                    } else {
-                        p.prev_on(&toggles)
-                    };
-                    self.st.cmds.push(Command::SetPage(next));
+                    let forward = self.wheel_acc < 0.0;
+                    self.st.cmds.push(match page {
+                        Some(p) if forward => Command::SetPage(p.next_on(&toggles)),
+                        Some(p) => Command::SetPage(p.prev_on(&toggles)),
+                        None => Command::Tour(crate::commands::TourCmd::Turn(forward)),
+                    });
                     self.wheel_acc = 0.0;
                     self.page_switch_t = now;
                 }
@@ -3695,6 +3743,7 @@ impl App {
             }
         }
         self.schedule_pomodoro();
+        services::keys::want_escape(self.tour_takes_escape());
         self.sync_bar();
 
         // Decidir si el reloj de frames sigue. El movimiento real va a la
@@ -3875,9 +3924,10 @@ impl App {
         if !self.must_wait(Caller::Programs) {
             if let Some(n) = self.take_late_note() {
                 pinfo!("peek: notification, late");
-                self.show_peek(PeekKind::Note(n), true);
+                return self.show_peek(PeekKind::Note(n), true);
             }
         }
+        self.offer_tour();
     }
 
     /// Aplica una orden sobre las tareas y guarda con el debounce de 500 ms
@@ -4316,6 +4366,7 @@ impl App {
         match self.peek {
             Some(PeekKind::Water) => self.water_queue.hidden_by_auto_open(),
             Some(PeekKind::Task(id)) => self.task_alerts.requeue_front(id),
+            Some(PeekKind::Tour) => self.requeue_tour(),
             _ => {}
         }
     }
@@ -4473,7 +4524,7 @@ impl App {
 
     /// Abre el notch en `p`; si ya está en ella, lo cierra.
     fn toggle_page(&mut self, p: PageKind) {
-        if self.expanded && self.st.page == p && !self.planner_open && self.st.panel.is_none() {
+        if self.expanded && self.st.page == p && !self.planner_open && self.st.panel.is_none() && self.tour_step().is_none() {
             return self.collapse();
         }
         self.close_planner(true);
@@ -6063,7 +6114,8 @@ impl App {
         let waits = match self.st.autostart {
             Some(on) => notchi_core::addon::should_ask_autostart(s.autostart_asked, on),
             None => true,
-        };
+        } || self.tour_due
+            || self.peek == Some(PeekKind::Tour);
         if !waits && !s.links_asked && self.notchi_links.any() && self.peek != Some(PeekKind::AskLinks) {
             self.offer_system(PeekKind::AskLinks);
         }
@@ -6279,6 +6331,7 @@ impl App {
 
     fn set_page(&mut self, p: PageKind) {
         self.close_panel();
+        self.tour_gives_way();
         // Se pide una página: ya no se vuelve a lo de antes.
         self.left = None;
         if p != self.st.page {
@@ -6364,6 +6417,7 @@ impl App {
                     self.ask_links();
                     self.refresh_settings_window();
                 }
+                Command::Tour(c) => self.tour_cmd(c),
                 Command::DismissPeek => self.end_peek(),
                 Command::Snip(c) => self.snip_cmd(c),
                 Command::SetPage(p) => self.set_page(p),
@@ -6639,6 +6693,11 @@ fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
             32.0,
         ),
         Mode::Lyrics => Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0),
+        Mode::Tour(s) => Geom::new(
+            st.settings.notch_width.dp(),
+            (pages::PAGE_H + st.ui.tour.extra(*s)).min(st.planner_size.1.max(pages::PAGE_H)),
+            32.0,
+        ),
         Mode::Peek(PeekKind::Snip) => Geom::new(crate::snip_peek::W, 60.0, 19.0),
         Mode::Peek(k) => Geom::new(crate::acting::peek_width(k, &st.settings), 60.0, 19.0),
         Mode::Hud(k) => Geom::new(crate::acting::hud_width(k, &st.settings), 36.0, 16.0),
@@ -6664,6 +6723,8 @@ fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
     match m {
         Mode::Open(page) => pages::draw_open(ui, st, body, *page),
         Mode::Lyrics => pages::draw_lyrics_mode(ui, st, body),
+        Mode::Tour(step) => pages::tour::draw_open(ui, st, body, *step),
+        Mode::Peek(PeekKind::Tour) => pages::tour::draw_hello(ui, st, body),
         Mode::Peek(PeekKind::Water) => activities::draw_water_peek(ui, st, body),
         Mode::Peek(PeekKind::Task(id)) => activities::draw_task_peek(ui, st, body, *id),
         Mode::Peek(PeekKind::Move) => crate::move_peek::draw(ui, st, body),
@@ -7098,6 +7159,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Task(_) => "task",
         PeekKind::Move => "move",
         PeekKind::AskAutostart => "autostart question",
+        PeekKind::Tour => "tour greeting",
         PeekKind::AskLinks => "AI helpers question",
         PeekKind::Update(_) => "new version",
         PeekKind::Updated => "what's new",
@@ -7109,7 +7171,7 @@ fn system_log_name(kind: &PeekKind) -> &'static str {
 fn is_reminder(kind: &PeekKind) -> bool {
     matches!(
         kind,
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks
+        PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::Tour | PeekKind::AskLinks
     )
 }
 
@@ -7127,6 +7189,7 @@ fn caller_of(kind: &PeekKind) -> Option<Caller> {
         | PeekKind::LowBattery { .. }
         | PeekKind::Download { .. }
         | PeekKind::AskAutostart
+        | PeekKind::Tour
         | PeekKind::AskLinks
         | PeekKind::Update(_)
         | PeekKind::Updated => Caller::Pc,
@@ -7323,7 +7386,7 @@ fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Download { .. } => shelf_takes_downloads(s),
         PeekKind::Zip { .. } => true,
         PeekKind::Snip => s.snip_notice && s.pages.clipboard && s.clip_images,
-        PeekKind::AskAutostart | PeekKind::AskLinks => true,
+        PeekKind::AskAutostart | PeekKind::Tour | PeekKind::AskLinks => true,
         PeekKind::Update(_) => s.update_check,
         PeekKind::Updated => true,
         PeekKind::Note(_) => s.windows_notes,
@@ -7436,6 +7499,13 @@ fn wheel_page(m: &Mode) -> Option<PageKind> {
 fn slide_forward(from: &Mode, to: &Mode, toggles: &notchi_core::settings::PageToggles) -> Option<bool> {
     if let (Mode::Panel(a), Mode::Panel(b)) = (from, to) {
         return b.is_after(*a);
+    }
+    if let Mode::Tour(a) = from {
+        // Al acabar entra la página, como una más.
+        return match to {
+            Mode::Tour(b) => Some(b > a),
+            to => wheel_page(to).map(|_| true),
+        };
     }
     let (a, b) = (wheel_page(from)?, wheel_page(to)?);
     if a == b {

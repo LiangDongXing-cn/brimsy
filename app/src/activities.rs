@@ -35,6 +35,7 @@ pub fn content_key(m: &Mode) -> u32 {
         Mode::Peek(_) => 30,
         Mode::Hud(_) => 40,
         Mode::Planner => 50,
+        Mode::Tour(s) => 100 + *s as u32,
         Mode::Panel(notchi_core::panels::Kind::Menu(p)) => 70 + *p as u32,
         Mode::Panel(k) => 60 + notchi_core::panels::Kind::ALL.iter().position(|o| o == k).unwrap_or(0) as u32,
     }
@@ -194,9 +195,13 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             (title.clone(), sub)
         }
         PeekKind::Update(v) => (notchi_core::tf!("Ha salido Brimsy {}", "Brimsy {} is out", v), update_text()),
-        PeekKind::Snip | PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => {
-            (String::new(), String::new())
-        }
+        PeekKind::Snip
+        | PeekKind::Water
+        | PeekKind::Task(_)
+        | PeekKind::Move
+        | PeekKind::AskAutostart
+        | PeekKind::Tour
+        | PeekKind::AskLinks => (String::new(), String::new()),
     };
     (title, sub)
 }
@@ -317,7 +322,13 @@ pub fn draw_system_peek(ui: &mut Ui, st: &AppState, body: Rect, kind: &PeekKind)
             title_w = 238.0;
             ui.c.icon(Icon::Info, Rect::from_center(icon_c, 22.0, 22.0), palette::BLUE);
         }
-        PeekKind::Snip | PeekKind::Water | PeekKind::Task(_) | PeekKind::Move | PeekKind::AskAutostart | PeekKind::AskLinks => return,
+        PeekKind::Snip
+        | PeekKind::Water
+        | PeekKind::Task(_)
+        | PeekKind::Move
+        | PeekKind::AskAutostart
+        | PeekKind::Tour
+        | PeekKind::AskLinks => return,
     }
     if let Some(p) = peek_battery(kind, &st.power) {
         const RIGHT: f32 = 292.0;

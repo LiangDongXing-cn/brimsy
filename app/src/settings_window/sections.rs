@@ -33,6 +33,7 @@ use notchi_core::settings_layout::{fit_monitors, lay_out, water_hour_ranges, Car
 
 mod mascots;
 pub(super) mod own_tools;
+pub use mascots::kind_name;
 
 /// Anchos del control a la derecha de cada fila.
 const SWITCH_W: f32 = 40.0 + 12.0 + SWITCH_LABEL_W;

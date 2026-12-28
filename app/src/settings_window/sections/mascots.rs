@@ -61,6 +61,11 @@ pub fn choose_for(who: Who) {
     WHOSE.set(Some(who));
 }
 
+/// Cómo se llama una mascota a la que no se ha puesto nombre.
+pub fn kind_name(kind: MascotKind) -> &'static str {
+    KINDS.iter().find(|(k, _)| *k == kind).map_or("", |(_, n)| n)
+}
+
 /// Cómo se llama un ayudante.
 fn who_name(s: &Settings, who: Who) -> String {
     match who {
@@ -209,7 +214,7 @@ fn editor(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, whose: Op
     }
     let slot = row(ui, rows[1], None, t!("Nombre", "Name"), None, FIELD_W, ctl.c());
     let field = Rect::new(slot.right() - FIELD_W, slot.center().y - 15.0, FIELD_W, 30.0);
-    let hint = KINDS.iter().find(|(k, _)| k == kind).map_or("", |(_, n)| n);
+    let hint = kind_name(*kind);
     let key = match whose {
         None => "set.mascot.name".to_string(),
         Some(Who::Built(h)) => format!("set.mascot.name.{}", h.id()),

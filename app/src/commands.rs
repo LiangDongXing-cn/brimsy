@@ -17,6 +17,23 @@ pub enum MediaCmd {
     NextPlayer,
 }
 
+/// Órdenes de la visita guiada.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TourCmd {
+    Begin,
+    /// Saltar o Hecho.
+    End,
+    /// Al paso siguiente o al anterior.
+    Turn(bool),
+    Face(notchi_core::settings::MascotKind),
+    /// Conectar o desconectar un ayudante de IA.
+    Link(notchi_core::agent_hooks::Helper, bool),
+    /// Si arranca con Windows.
+    Startup(bool),
+    /// Acabar en la ventana de ajustes.
+    Settings,
+}
+
 /// Órdenes al Pomodoro.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PomodoroCmd {
@@ -98,6 +115,7 @@ pub enum ShelfCmd {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     SaveSettings,
+    Tour(TourCmd),
     /// Conectar o desconectar un ayudante de IA.
     SetAgentLink(notchi_core::agent_hooks::Helper, bool),
     /// Lo que llevan gastado los ayudantes de IA.

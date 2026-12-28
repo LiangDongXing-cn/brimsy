@@ -87,6 +87,7 @@ pub mod textedit;
 pub mod timeline;
 pub mod toast;
 pub mod todo;
+pub mod tour;
 pub mod update;
 pub mod urlenc;
 pub mod usage;
