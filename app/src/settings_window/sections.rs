@@ -1037,8 +1037,8 @@ fn shelf(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         ui,
         ctl,
         &tf!(
-            "El estante guarda dónde está cada archivo, no una copia: hasta {}. Quitar uno de aquí no lo borra del PC.",
-            "The shelf remembers where each file is, not a copy: up to {}. Taking one off here does not delete it from your PC.",
+            "El estante guarda dónde está cada archivo, no una copia: hasta {}. Si se llena, las descargas más antiguas dejan sitio; lo que pone usted se queda. Quitar uno de aquí no lo borra del PC.",
+            "The shelf remembers where each file is, not a copy: up to {}. When it is full, the oldest downloads make room; what you put there yourself stays. Taking one off here does not delete it from your PC.",
             notchi_core::shelf::MAX_ITEMS
         ),
     );

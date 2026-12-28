@@ -1116,5 +1116,5 @@ pub static TABLE: &[Entry] = &[
     ("Programas y recortes", "Apps and snips", "Applications et captures"),
     ("Volumen y teclas", "Volume and keys", "Volume et touches"),
     ("Sus descargas pueden llegar aquí solas. O arrastre un archivo.", "Your downloads can land here by themselves. Or drag a file in.", "Vos téléchargements peuvent arriver ici seuls. Ou glissez un fichier."),
-    ("El estante guarda dónde está cada archivo, no una copia: hasta {}. Quitar uno de aquí no lo borra del PC.", "The shelf remembers where each file is, not a copy: up to {}. Taking one off here does not delete it from your PC.", "L’étagère retient où se trouve chaque fichier, pas une copie : jusqu’à {}. En retirer un ici ne l’efface pas du PC."),
+    ("El estante guarda dónde está cada archivo, no una copia: hasta {}. Si se llena, las descargas más antiguas dejan sitio; lo que pone usted se queda. Quitar uno de aquí no lo borra del PC.", "The shelf remembers where each file is, not a copy: up to {}. When it is full, the oldest downloads make room; what you put there yourself stays. Taking one off here does not delete it from your PC.", "L’étagère retient où se trouve chaque fichier, pas une copie : jusqu’à {}. Quand elle est pleine, les plus anciens téléchargements laissent la place ; ce que vous y mettez reste. En retirer un ici ne l’efface pas du PC."),
 ];

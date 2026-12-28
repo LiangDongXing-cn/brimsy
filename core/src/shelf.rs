@@ -31,6 +31,9 @@ pub struct ShelfItem {
     pub path: String,
     #[serde(default, deserialize_with = "lenient")]
     pub added: LocalDateTime,
+    /// Llegó sola, al terminar su descarga: con el Estante lleno deja sitio.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 impl ShelfItem {
@@ -102,14 +105,18 @@ impl Shelf {
 
     /// Qué pasa si se sueltan `paths`. Solo cuentan las rutas nuevas: las
     /// que ya están solo pasan a la izquierda. Si no caben todas, no entra
-    /// ninguna (D81).
+    /// ninguna (D81). Las descargas que llegaron solas no ocupan: se van.
     pub fn verdict(&self, paths: &[String]) -> DropVerdict {
         let paths = clean(paths);
         if paths.is_empty() {
             return DropVerdict::Nothing;
         }
         let new = paths.iter().filter(|p| self.position(p).is_none()).count();
-        let room = MAX_ITEMS.saturating_sub(self.items.len());
+        let own = self
+            .items
+            .iter()
+            .filter(|i| !i.auto || paths.iter().any(|p| i.is(&p.to_lowercase())));
+        let room = MAX_ITEMS.saturating_sub(own.count());
         if new <= room {
             DropVerdict::Keep(paths.len())
         } else if room > 0 {
@@ -123,6 +130,15 @@ impl Shelf {
     /// después), con la primera a la izquierda. Devuelve cuántas son nuevas
     /// (0 si no caben).
     pub fn add(&mut self, paths: &[String], now: LocalDateTime) -> usize {
+        self.put(paths, now, false)
+    }
+
+    /// Lo mismo con las que llegan solas al terminar de descargarse.
+    pub fn add_downloads(&mut self, paths: &[String], now: LocalDateTime) -> usize {
+        self.put(paths, now, true)
+    }
+
+    fn put(&mut self, paths: &[String], now: LocalDateTime, auto: bool) -> usize {
         if !matches!(self.verdict(paths), DropVerdict::Keep(_)) {
             return 0;
         }
@@ -130,7 +146,10 @@ impl Shelf {
         let mut new = 0;
         for p in clean(paths) {
             if let Some(pos) = self.position(p) {
-                front.push(self.items.remove(pos));
+                let mut item = self.items.remove(pos);
+                // Lo que se pone a mano ya es del usuario, y se queda.
+                item.auto &= auto;
+                front.push(item);
                 continue;
             }
             let id = self.take_id();
@@ -139,8 +158,16 @@ impl Shelf {
                 kind: ItemKind::File,
                 path: p.to_string(),
                 added: now,
+                auto,
             });
             new += 1;
+        }
+        // Las más antiguas están al final.
+        while front.len() + self.items.len() > MAX_ITEMS {
+            let Some(oldest) = self.items.iter().rposition(|i| i.auto) else {
+                break;
+            };
+            self.items.remove(oldest);
         }
         front.append(&mut self.items);
         self.items = front;
@@ -606,10 +633,37 @@ mod tests {
                 kind: ItemKind::File,
                 path: format!("C:\\extra{i}"),
                 added: at(),
+                auto: false,
             });
         }
         s.sanitize();
         assert_eq!(s.items.len(), MAX_ITEMS);
+    }
+
+    #[test]
+    fn the_oldest_downloads_make_room_and_the_users_files_stay() {
+        let mut s = shelf_with(98);
+        assert_eq!(s.add_downloads(&paths(&["C:\\d1"]), at()), 1);
+        assert_eq!(s.add_downloads(&paths(&["C:\\d2"]), at()), 1);
+        // Lleno: otra descarga echa a la más antigua.
+        assert_eq!(s.add_downloads(&paths(&["C:\\d3"]), at()), 1);
+        assert_eq!(s.items.len(), MAX_ITEMS);
+        assert!(s.position("C:\\d1").is_none() && s.position("C:\\d2").is_some());
+        // Puesta a mano, se queda; y lo del usuario también las echa.
+        assert_eq!(s.add(&paths(&["C:\\d2"]), at()), 0);
+        assert_eq!(s.add(&paths(&["C:\\mine"]), at()), 1);
+        assert!(s.position("C:\\d3").is_none() && s.position("C:\\d2").is_some());
+        // Ya todo es suyo: no cabe nada, y nada se pierde.
+        assert_eq!(s.verdict(&paths(&["C:\\d4"])), DropVerdict::Full);
+        assert_eq!(s.add_downloads(&paths(&["C:\\d4"]), at()), 0);
+        assert_eq!(s.items.len(), MAX_ITEMS);
+    }
+
+    #[test]
+    fn a_shelf_from_before_has_no_downloads_of_its_own() {
+        let i: ShelfItem = serde_json::from_str(r#"{"id":1,"path":"C:\\a"}"#).unwrap();
+        assert!(!i.auto);
+        assert!(!serde_json::to_string(&i).unwrap().contains("auto"));
     }
 
     #[test]

@@ -5031,7 +5031,7 @@ impl App {
             DropVerdict::Full | DropVerdict::Nothing => false,
         };
         if kept {
-            let n = self.st.store.shelf.add(&paths, clock::local_now());
+            let n = self.st.store.shelf.add_downloads(&paths, clock::local_now());
             pinfo!("shelf: added {n} downloaded");
             self.refresh_shelf();
             self.store_changed();
