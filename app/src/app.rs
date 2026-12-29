@@ -1424,12 +1424,12 @@ impl App {
                     self.hover.force_close();
                     self.sync_hover_timer();
                     if self.st.visits.showing().is_none() && !self.st.crowd.is_empty() {
-                        self.st.crowd.pet(p.x - self.cx, clock::mono());
+                        self.st.crowd.pet(p.x - self.cx, clock::mono(), self.st.settings.antics());
                     } else {
                         if self.st.visits.showing().is_none() {
                             self.visits_by(None);
                         }
-                        self.st.visits.pet(clock::mono());
+                        self.st.visits.pet(clock::mono(), self.st.settings.antics());
                     }
                     self.arm_visit();
                 } else if self.over_mic(p) {
@@ -5848,7 +5848,7 @@ impl App {
         if why == RestExit::Input && !m.greeting_done(now) {
             if !m.greeting() {
                 m.greet(now);
-                if self.st.settings.antics().lingers {
+                if self.st.settings.antics().does(notchi_core::antics::Bit::Stays) {
                     m.stay();
                 }
                 self.stop_rest_input();

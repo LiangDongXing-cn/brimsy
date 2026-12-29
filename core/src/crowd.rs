@@ -3,6 +3,7 @@
 //! hacerle sitio o cerrar el hueco.
 
 use crate::agent::Act;
+use crate::antics::Antics;
 use crate::seats::Guise;
 use crate::visit::{Moment, Visit, Visits};
 
@@ -172,10 +173,10 @@ impl Crowd {
     }
 
     /// Una caricia a la que está más cerca de `x`, desde el centro.
-    pub fn pet(&mut self, x: f32, now: f64) {
+    pub fn pet(&mut self, x: f32, now: f64, does: Antics) {
         let far = |m: &Member| (m.x(now) - x).abs();
         if let Some(m) = self.members.iter_mut().min_by(|a, b| far(a).total_cmp(&far(b))) {
-            m.visits.pet(now);
+            m.visits.pet(now, does);
         }
     }
 
@@ -341,7 +342,7 @@ mod tests {
         // También mientras se va porque llegó el puntero; no si está a otra cosa.
         c.hurry(5.0);
         assert_eq!(c.worker(-40.0, 5.1), Some(1));
-        c.pet(40.0, 5.1);
+        c.pet(40.0, 5.1, Antics::default());
         assert_eq!(c.worker(40.0, 5.2), None);
         // La que viene a contar algo no es de ninguna.
         let mut c = Crowd::default();
@@ -354,7 +355,7 @@ mod tests {
         let mut c = Crowd::default();
         c.follow(&[A, B], true, false, 0.0);
         c.hurry(5.0);
-        c.pet(40.0, 5.1);
+        c.pet(40.0, 5.1, Antics::default());
         let moments: Vec<_> = seen(&c, 5.1).into_iter().map(|s| s.1).collect();
         assert_eq!(moments, [Moment::Work(Act::Read), Moment::Petted]);
         assert!(c.tick(6.0) && !c.is_empty());

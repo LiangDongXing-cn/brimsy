@@ -86,8 +86,8 @@ fn draw_scene(ui: &mut Ui, st: &mut AppState, body: Rect, clip: Option<ClipImage
     if thumb.is_some() && st.snip.ready.is_none() {
         st.snip.ready = Some(now);
     }
-    // Con "No molestar", la mascota no viene: solo la foto.
-    let alone = !st.settings.mascot || st.settings.hushes(notchi_core::hush::Caller::Mascot) || ui.input.calm;
+    // Con "No molestar", o si no hace fotos, la mascota no viene: solo la foto.
+    let alone = ui.input.calm || !notchi_core::acting::plays(&st.settings, notchi_core::antics::Bit::Snips);
     let s = scene(now - st.snip.at, st.snip.ready.map(|r| r - st.snip.at), alone);
     if s.moving {
         ui.request_anim();

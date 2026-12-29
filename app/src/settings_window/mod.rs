@@ -1069,7 +1069,7 @@ impl SettingsWindow {
                     go = Some((to.section, to.scroll));
                     // El buscador mide las páginas con todo plegado.
                     self.ctl.fold_all();
-                    if let Some(fold) = to.fold {
+                    for fold in to.fold {
                         self.ctl.unfold(fold);
                     }
                 }
@@ -1150,7 +1150,7 @@ impl SettingsWindow {
                     if let Some(row) = self.search.locate(&mut ui, c, &page, to) {
                         go = Some((row.section, row.scroll));
                         self.ctl.fold_all();
-                        if let Some(fold) = row.fold {
+                        for fold in row.fold {
                             self.ctl.unfold(fold);
                         }
                     }

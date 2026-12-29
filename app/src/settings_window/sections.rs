@@ -1651,11 +1651,11 @@ fn mascot_visits(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.header(ui, ctl, t!("Visitas", "Visits"));
     let does = s.antics();
     let (n, all) = does.count();
-    let sub = match n {
-        0 => t!("Solo sale cuando no usa el PC", "Only appears when you're away").to_string(),
-        _ => tf!(
-            "Hace {} de {} cosas; pulse para elegir",
-            "Does {} of {} things; click to choose",
+    let sub = match does.any() {
+        false => t!("Solo sale cuando no usa el PC", "Only appears when you're away").to_string(),
+        true => tf!(
+            "Hace {} de {} animaciones; pulse para elegir",
+            "Does {} of {} animations; click to choose",
             n,
             all
         ),
@@ -1685,91 +1685,128 @@ fn mascot_visits(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.under(ui, ctl, (id, head, open), INDENT, |ui, ctl, p| mascot_does(ui, ctl, p, s));
 }
 
-/// Cada cosa que hace, con cuándo.
+/// Cada cosa que hace, con cuándo: un grupo por fila y, desplegada, cada
+/// animación suya.
 fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    p.header(ui, ctl, t!("Mientras usa el PC", "While you use your PC"));
+    use notchi_core::antics::{Bit, Group};
+    use notchi_core::settings_layout::{ROW_GAP, ROW_H2};
     let mut a = s.antics();
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine; 8]);
-    let all = [
+    let groups = [
         (
+            Group::Celebrates,
             "set.does.celebrates",
             t!("Bebe y celebra con usted", "Drinks and celebrates with you"),
             t!(
                 "Agua, descansos, la última tarea, un ayudante de IA que acaba",
                 "Water, breaks, the last task of the day, an AI helper that is done"
             ),
-            &mut a.celebrates,
         ),
         (
+            Group::Worries,
             "set.does.worries",
             t!("Se preocupa por la batería", "Worries about the battery"),
             t!(
                 "La del PC y la de sus aparatos, y se alivia con el cargador",
                 "Your PC's and your devices', and is relieved once you plug in"
             ),
-            &mut a.worries,
         ),
         (
+            Group::Notices,
             "set.does.notices",
             t!("Actúa en los avisos", "Acts in the notices"),
             t!(
-                "Come descargas, suelta el enchufe, abre regalos y pide agua",
-                "Eats downloads, unplugs, unwraps updates, asks for water"
+                "Come descargas, abre regalos y fotografía recortes",
+                "Eats downloads, unwraps updates, photographs snips"
             ),
-            &mut a.notices,
         ),
         (
+            Group::Lingers,
             "set.does.lingers",
             t!("Se queda al volver usted", "Stays when you come back"),
             t!(
                 "Mira el puntero un momento, y bosteza si el PC durmió mucho",
                 "Watches the pointer, and yawns after your PC slept long"
             ),
-            &mut a.lingers,
         ),
         (
+            Group::Petted,
             "set.does.petted",
             t!("Se deja acariciar", "Likes to be petted"),
             t!(
                 "Un clic la hace sonreír; demasiados la marean",
                 "A click makes it smile; too many make it dizzy"
             ),
-            &mut a.petted,
         ),
         (
+            Group::Music,
             "set.does.music",
             t!("Se mece con la música", "Sways to your music"),
             t!(
                 "Cuando empieza una canción, cada diez minutos como mucho",
                 "When a song starts, once every ten minutes at most"
             ),
-            &mut a.music,
         ),
         (
+            Group::Keys,
             "set.does.keys",
+            t!("Contesta a teclas y atajos", "Reacts to keys and shortcuts"),
             t!(
-                "Contesta a Bloq Mayús, brillo y volumen",
-                "Reacts to Caps Lock, brightness and volume"
+                "Bloq Mayús, volumen, brillo, No molestar y Pomodoro",
+                "Caps Lock, volume, brightness, Do not disturb and Pomodoro"
             ),
-            t!(
-                "Grita, se pone gafas de sol, y el volumen alto la despeina",
-                "It shouts, wears sunglasses, and loud sound blows it back"
-            ),
-            &mut a.keys,
         ),
         (
+            Group::Calls,
             "set.does.calls",
             t!("Se fija en la cámara y el micrófono", "Notices the camera and microphone"),
             t!(
                 "Un guiño cuando un programa empieza a usarlos",
                 "A wink when a program starts using them"
             ),
-            &mut a.calls,
         ),
     ];
-    for (r, (key, title, sub, on)) in rows.into_iter().zip(all) {
-        switch_row(ui, ctl, r, key, None, title, Some(sub), on);
+    let ids: Vec<_> = groups.iter().map(|g| wid(g.1)).chain([wid("set.does.helpers")]).collect();
+    for (i, (g, key, title, sub)) in groups.into_iter().enumerate() {
+        match g {
+            Group::Celebrates => p.header(ui, ctl, t!("Mientras usa el PC", "While you use your PC")),
+            // Lo que añade la Juguetona, aparte: se ve qué cambia al elegirla.
+            Group::Music => p.header(ui, ctl, t!("Juguetona hace además", "Playful also does")),
+            // Seguidas, como las filas de una tarjeta.
+            _ => p.y -= CARD_GAP - ROW_GAP,
+        }
+        let mut on = a.on(g);
+        let head = p.free_card(ui, ctl, ROW_H2);
+        if Bit::of(g).next().is_none() {
+            switch_row(ui, ctl, head, key, None, title, Some(sub), &mut on);
+            a.set_group(g, on);
+        } else {
+            let open = ctl.fold_switch(ui, ids[i], &ids, head, title, Some(sub), &mut on);
+            if on != a.on(g) {
+                a.set_group(g, on);
+            }
+            if on {
+                p.under(ui, ctl, (ids[i], head, open), INDENT, |ui, ctl, p| {
+                    mascot_bits(ui, ctl, p, &mut a, g)
+                });
+            }
+        }
     }
+    p.header(ui, ctl, t!("Siempre", "Always"));
+    p.fold(
+        ui,
+        ctl,
+        "set.does.helpers",
+        t!("En los avisos de sus ayudantes de IA", "In your AI helpers' notices"),
+        t!(
+            "Con cualquier carácter; si se apaga, da el aviso quieta",
+            "With any character; switched off, it tells you without moving"
+        ),
+        |ui, ctl, p| {
+            p.x += INDENT;
+            p.w -= INDENT;
+            mascot_bits(ui, ctl, p, &mut a, Group::Helpers);
+        },
+    );
     if a != s.antics() {
         s.set_antics(a);
     }
@@ -1777,10 +1814,178 @@ fn mascot_does(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         ui,
         ctl,
         t!(
-            "Pase lo que pase aquí, sale cuando no usa el PC y acompaña a sus ayudantes de IA, que tienen sus propios ajustes.",
-            "Whatever you choose here, it still comes out when you're away and works along with your AI helpers, which have their own settings."
+            "Abra una fila para apagar una sola animación. Pase lo que pase aquí, sale cuando no usa el PC y acompaña a sus ayudantes de IA, que tienen sus propios ajustes.",
+            "Open a row to switch off a single animation. Whatever you choose here, it still comes out when you're away and works along with your AI helpers, which have their own settings."
         ),
     );
+}
+
+/// Las animaciones del grupo `g`, cada una con su interruptor.
+fn mascot_bits(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, a: &mut notchi_core::antics::Antics, g: notchi_core::antics::Group) {
+    use notchi_core::antics::Bit;
+    let bits: Vec<Bit> = Bit::of(g).collect();
+    let rows = p.card(ui, ctl, &vec![RowKind::TwoLine; bits.len()]);
+    for (r, b) in rows.into_iter().zip(bits) {
+        let (title, sub) = bit_text(b);
+        let mut on = a.does(b);
+        let slot = row(ui, r, None, title, Some(sub), SWITCH_W, ctl.c());
+        if let Some(v) = toggle_switch(ui, ctl, wid_n("set.does.bit", b as u64), slot, on) {
+            on = v;
+            a.set_bit(b, on);
+        }
+    }
+}
+
+/// Cuándo sale, y qué hace.
+fn bit_text(b: notchi_core::antics::Bit) -> (&'static str, &'static str) {
+    use notchi_core::antics::Bit;
+    match b {
+        Bit::Drinks => (
+            t!("Un trago de agua", "A drink of water"),
+            t!("Bebe con usted", "Drinks along with you"),
+        ),
+        Bit::Goals => (
+            t!("Algo conseguido", "Something achieved"),
+            t!(
+                "Su objetivo de agua, o un ayudante de IA que acaba: sonríe",
+                "Your water goal, or an AI helper that is done: it beams"
+            ),
+        ),
+        Bit::AllDone => (
+            t!("La última tarea del día", "The last task of the day"),
+            t!("Salta entre estrellas", "Jumps among the stars"),
+        ),
+        Bit::Rounds => (
+            t!("Las fases del Pomodoro", "Pomodoro rounds"),
+            t!(
+                "Un café para descansar, y seria para concentrarse",
+                "A coffee for the break, a serious look for focus"
+            ),
+        ),
+        Bit::LowBattery => (
+            t!("La batería del PC", "Your PC's battery"),
+            t!(
+                "Se preocupa si queda poca, hasta que llega el cargador",
+                "Worries when it runs low, until you plug in"
+            ),
+        ),
+        Bit::Charger => (
+            t!("El cargador", "The charger"),
+            t!(
+                "Se llena de energía, y saca un escudo al llegar al límite",
+                "Lights up, and holds a shield once the limit is reached"
+            ),
+        ),
+        Bit::LowDevice => (
+            t!("Un aparato con poca batería", "A device running low"),
+            t!("Se queda sin fuerzas, como él", "Runs out of strength along with it"),
+        ),
+        Bit::Downloads => (
+            t!("Descargas y archivos", "Downloads and files"),
+            t!("Se come lo que llega al Estante", "Eats what lands on the Shelf"),
+        ),
+        Bit::Thirst => (
+            t!("Hora de beber", "Time to drink"),
+            t!("Mira con sed una gota", "Looks thirstily at a drop"),
+        ),
+        Bit::Network => (
+            t!("Internet se va y vuelve", "Internet goes and comes back"),
+            t!(
+                "Un enchufe suelto, que se vuelve a unir",
+                "A pulled plug, which clicks together again"
+            ),
+        ),
+        Bit::Headphones => (
+            t!("Auriculares conectados", "Headphones connected"),
+            t!("Se pone los suyos y sigue el ritmo", "Puts on its own and nods along"),
+        ),
+        Bit::Controller => (
+            t!("Mando conectado", "Controller connected"),
+            t!("Juega un momento con él", "Plays with it for a moment"),
+        ),
+        Bit::Updates => (
+            t!("Versiones nuevas de Brimsy", "New versions of Brimsy"),
+            t!("Un regalo, y luego un gorro de fiesta", "A present, and a party hat afterwards"),
+        ),
+        Bit::Tasks => (
+            t!("Tareas a su hora", "Tasks that are due"),
+            t!(
+                "Un despertador; un guiño si está hecha, un bostezo si espera",
+                "An alarm clock; a wink when it's done, a yawn when it's snoozed"
+            ),
+        ),
+        Bit::Questions => (
+            t!("Preguntas de Brimsy", "Questions from Brimsy"),
+            t!("Su cara sigue el ratón al Sí o al No", "Its face follows your mouse to Yes or No"),
+        ),
+        Bit::Snips => (
+            t!("Recortes de pantalla", "Screen snips"),
+            t!("Hace la foto con su cámara", "Takes the photo with its camera"),
+        ),
+        Bit::Stays => (
+            t!("Tras el saludo", "After saying hello"),
+            t!("Se queda un momento mirando el puntero", "Stays a moment and watches the pointer"),
+        ),
+        Bit::WakesUp => (
+            t!("Cuando el PC durmió mucho", "When your PC slept long"),
+            t!("Bosteza y se despereza", "Yawns and stretches"),
+        ),
+        Bit::Dizzy => (
+            t!("Muchos clics seguidos", "Many clicks in a row"),
+            t!("Se marea", "Makes it dizzy"),
+        ),
+        Bit::CapsLock => (
+            t!("Bloq Mayús", "Caps Lock"),
+            t!("Grita, y al quitarlo suelta el aire", "Shouts, and breathes out when it's off"),
+        ),
+        Bit::Loud => (
+            t!("Sonido muy alto", "Very loud sound"),
+            t!("El altavoz la echa para atrás", "The speaker blows it back"),
+        ),
+        Bit::Mute => (
+            t!("Sonido silenciado", "Sound muted"),
+            t!("Cierra los ojos y la boca", "Closes its eyes and mouth"),
+        ),
+        Bit::Bright => (
+            t!("Pantalla muy brillante", "Very bright screen"),
+            t!("Se pone gafas de sol", "Puts on sunglasses"),
+        ),
+        Bit::Dark => (
+            t!("Pantalla muy oscura", "Very dark screen"),
+            t!("Se le ponen los ojos enormes", "Its eyes grow huge"),
+        ),
+        Bit::Dnd => (
+            t!("No molestar", "Do not disturb"),
+            t!(
+                "Se pone un antifaz, y al quitarlo se despereza",
+                "Puts on a sleep mask, and stretches when it's over"
+            ),
+        ),
+        Bit::Timer => (
+            t!("El atajo del Pomodoro", "The Pomodoro shortcut"),
+            t!(
+                "Seria, con un café o en pausa, según lo que empiece",
+                "A serious look, a coffee or a rest, depending on what starts"
+            ),
+        ),
+        Bit::Camera => (t!("Cámara", "Camera"), t!("Le guiña un ojo", "Winks at it")),
+        Bit::Microphone => (
+            t!("Micrófono", "Microphone"),
+            t!("Ladea la cabeza y escucha", "Tilts its head and listens"),
+        ),
+        Bit::HelperWaits => (
+            t!("Le espera a usted", "Waiting for you"),
+            t!("Da saltitos para que la vea", "Hops to get your attention"),
+        ),
+        Bit::HelperDone => (
+            t!("Acabó su trabajo", "Finished its work"),
+            t!("Lo celebra en el aviso", "Cheers in the notice"),
+        ),
+        Bit::HelperFails => (
+            t!("Se paró por un error", "Stopped by an error"),
+            t!("Se asusta y se encoge", "Gets a fright and shrinks"),
+        ),
+    }
 }
 
 fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {

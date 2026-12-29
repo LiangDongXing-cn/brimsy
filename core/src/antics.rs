@@ -5,6 +5,173 @@ use crate::settings::{or_bool, MascotMood, Settings};
 use crate::visit::Moment;
 use serde::{Deserialize, Serialize};
 
+/// Un grupo de cosas que hace, con un interruptor para todas. Las de los
+/// ayudantes de IA no lo tienen: salen con cualquier carácter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Celebrates,
+    Worries,
+    Notices,
+    Lingers,
+    Petted,
+    Music,
+    Keys,
+    Calls,
+    Helpers,
+}
+
+/// Cada cosa suelta: se puede apagar sin apagar las demás de su grupo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bit {
+    Drinks,
+    Goals,
+    AllDone,
+    Rounds,
+    LowBattery,
+    Charger,
+    LowDevice,
+    Downloads,
+    Thirst,
+    Network,
+    Headphones,
+    Controller,
+    Updates,
+    Tasks,
+    Questions,
+    Snips,
+    Stays,
+    WakesUp,
+    Dizzy,
+    CapsLock,
+    Loud,
+    Mute,
+    Bright,
+    Dark,
+    Dnd,
+    Timer,
+    Camera,
+    Microphone,
+    HelperWaits,
+    HelperDone,
+    HelperFails,
+}
+
+impl Bit {
+    pub const ALL: [Bit; 31] = [
+        Bit::Drinks,
+        Bit::Goals,
+        Bit::AllDone,
+        Bit::Rounds,
+        Bit::LowBattery,
+        Bit::Charger,
+        Bit::LowDevice,
+        Bit::Downloads,
+        Bit::Thirst,
+        Bit::Network,
+        Bit::Headphones,
+        Bit::Controller,
+        Bit::Updates,
+        Bit::Tasks,
+        Bit::Questions,
+        Bit::Snips,
+        Bit::Stays,
+        Bit::WakesUp,
+        Bit::Dizzy,
+        Bit::CapsLock,
+        Bit::Loud,
+        Bit::Mute,
+        Bit::Bright,
+        Bit::Dark,
+        Bit::Dnd,
+        Bit::Timer,
+        Bit::Camera,
+        Bit::Microphone,
+        Bit::HelperWaits,
+        Bit::HelperDone,
+        Bit::HelperFails,
+    ];
+
+    pub fn group(self) -> Group {
+        match self {
+            Bit::Drinks | Bit::Goals | Bit::AllDone | Bit::Rounds => Group::Celebrates,
+            Bit::LowBattery | Bit::Charger | Bit::LowDevice => Group::Worries,
+            Bit::Downloads
+            | Bit::Thirst
+            | Bit::Network
+            | Bit::Headphones
+            | Bit::Controller
+            | Bit::Updates
+            | Bit::Tasks
+            | Bit::Questions
+            | Bit::Snips => Group::Notices,
+            Bit::Stays | Bit::WakesUp => Group::Lingers,
+            Bit::Dizzy => Group::Petted,
+            Bit::CapsLock | Bit::Loud | Bit::Mute | Bit::Bright | Bit::Dark | Bit::Dnd | Bit::Timer => Group::Keys,
+            Bit::Camera | Bit::Microphone => Group::Calls,
+            Bit::HelperWaits | Bit::HelperDone | Bit::HelperFails => Group::Helpers,
+        }
+    }
+
+    pub fn of(group: Group) -> impl Iterator<Item = Bit> {
+        Bit::ALL.into_iter().filter(move |b| b.group() == group)
+    }
+
+    /// Lo que se puede enseñar de ella con el notch cerrado.
+    fn moment(self) -> Option<Moment> {
+        Some(match self {
+            Bit::Drinks => Moment::Sip,
+            Bit::Goals => Moment::Proud,
+            Bit::AllDone => Moment::AllDone,
+            Bit::Rounds => Moment::Break,
+            Bit::LowBattery => Moment::Worried,
+            Bit::Stays => Moment::Curious,
+            Bit::WakesUp => Moment::WakeUp,
+            Bit::Dizzy => Moment::Dizzy,
+            Bit::Camera => Moment::OnCamera,
+            Bit::Microphone => Moment::OnMic,
+            _ => return None,
+        })
+    }
+}
+
+/// Las que el usuario apagó una a una. En el archivo, sus nombres: así una
+/// versión que no conozca alguna se queda con las demás.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "serde_json::Value", into = "Vec<Bit>")]
+pub struct Skips(u64);
+
+impl From<serde_json::Value> for Skips {
+    fn from(v: serde_json::Value) -> Self {
+        let mut skips = Skips::default();
+        for name in v.as_array().into_iter().flatten() {
+            if let Ok(b) = serde_json::from_value(name.clone()) {
+                skips.set(b, true);
+            }
+        }
+        skips
+    }
+}
+
+impl From<Skips> for Vec<Bit> {
+    fn from(s: Skips) -> Self {
+        Bit::ALL.into_iter().filter(|b| s.has(*b)).collect()
+    }
+}
+
+impl Skips {
+    fn has(self, b: Bit) -> bool {
+        self.0 & (1 << b as u64) != 0
+    }
+
+    fn set(&mut self, b: Bit, on: bool) {
+        if on {
+            self.0 |= 1 << b as u64;
+        } else {
+            self.0 &= !(1 << b as u64);
+        }
+    }
+}
+
 /// Cada cosa, encendida o no. En un archivo a medias, lo que falta es como en
 /// la Normal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,12 +195,15 @@ pub struct Antics {
     /// Se mece cuando empieza la música.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub music: bool,
-    /// Contesta a Bloq Mayús, al brillo y al volumen.
+    /// Contesta a las teclas y a los atajos: Bloq Mayús, el brillo, el
+    /// volumen, "No molestar" y el Pomodoro.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub keys: bool,
     /// Se entera de que un programa empieza a usar la cámara o el micrófono.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub calls: bool,
+    /// Lo que no hace aunque su grupo esté encendido.
+    pub skips: Skips,
 }
 
 impl Default for Antics {
@@ -55,39 +225,105 @@ impl From<MascotMood> for Antics {
             music: playful,
             keys: playful,
             calls: playful,
+            skips: Skips::default(),
         }
     }
 }
 
 impl Antics {
-    /// Cuántas hace, de cuántas.
-    pub fn count(&self) -> (usize, usize) {
-        let all = [
-            self.celebrates,
-            self.worries,
-            self.notices,
-            self.lingers,
-            self.petted,
-            self.music,
-            self.keys,
-            self.calls,
-        ];
-        (all.iter().filter(|on| **on).count(), all.len())
+    /// Si el grupo está encendido.
+    pub fn on(&self, g: Group) -> bool {
+        match g {
+            Group::Celebrates => self.celebrates,
+            Group::Worries => self.worries,
+            Group::Notices => self.notices,
+            Group::Lingers => self.lingers,
+            Group::Petted => self.petted,
+            Group::Music => self.music,
+            Group::Keys => self.keys,
+            Group::Calls => self.calls,
+            Group::Helpers => true,
+        }
     }
+
+    /// Enciende o apaga el grupo. Al apagarlo se olvida lo que se quitó suelto:
+    /// al volver a encenderlo, lo hace todo.
+    pub fn set_group(&mut self, g: Group, on: bool) {
+        match g {
+            Group::Celebrates => self.celebrates = on,
+            Group::Worries => self.worries = on,
+            Group::Notices => self.notices = on,
+            Group::Lingers => self.lingers = on,
+            Group::Petted => self.petted = on,
+            Group::Music => self.music = on,
+            Group::Keys => self.keys = on,
+            Group::Calls => self.calls = on,
+            Group::Helpers => {}
+        }
+        if !on {
+            Bit::of(g).for_each(|b| self.skips.set(b, false));
+        }
+    }
+
+    pub fn does(&self, b: Bit) -> bool {
+        self.on(b.group()) && !self.skips.has(b)
+    }
+
+    /// Enciende o apaga una cosa suelta. Sin la última, el grupo se apaga: un
+    /// interruptor encendido que no hace nada engaña. El de las caricias no,
+    /// que marearse es solo una parte.
+    pub fn set_bit(&mut self, b: Bit, on: bool) {
+        let g = b.group();
+        self.skips.set(b, !on);
+        if !matches!(g, Group::Petted | Group::Helpers) && !Bit::of(g).any(|b| self.does(b)) {
+            self.set_group(g, false);
+        }
+    }
+
+    /// Cuántas cosas hace, de cuántas. La música y las caricias cuentan por sí
+    /// mismas; las demás, una a una.
+    pub fn count(&self) -> (usize, usize) {
+        let whole = [self.music, self.petted];
+        let bits = Bit::ALL.into_iter().filter(|b| self.does(*b)).count();
+        let n = whole.iter().filter(|on| **on).count() + bits;
+        (n, Bit::ALL.len() + whole.len())
+    }
+
+    /// Si hace algo mientras se usa el PC, aparte de los ayudantes de IA.
+    pub fn any(&self) -> bool {
+        Self::GROUPS.into_iter().any(|g| self.on(g))
+    }
+
+    const GROUPS: [Group; 8] = [
+        Group::Celebrates,
+        Group::Worries,
+        Group::Notices,
+        Group::Lingers,
+        Group::Petted,
+        Group::Music,
+        Group::Keys,
+        Group::Calls,
+    ];
 
     /// Una muestra de lo que se acaba de encender, si era una cosa sola y se
     /// puede ver sin más.
     pub fn sample(&self, old: &Antics) -> Option<Moment> {
-        if self.count().0 != old.count().0 + 1 {
-            return None;
+        let mut changed = Self::GROUPS.into_iter().filter(|g| self.on(*g) != old.on(*g));
+        match (changed.next(), changed.next()) {
+            (Some(g), None) if self.on(g) => match g {
+                Group::Petted => Some(Moment::Petted),
+                Group::Music => Some(Moment::Music),
+                _ => Bit::of(g).find_map(Bit::moment),
+            },
+            (None, _) => {
+                let mut new = Bit::ALL.into_iter().filter(|b| self.does(*b) && !old.does(*b));
+                match (new.next(), new.next()) {
+                    (Some(b), None) => b.moment(),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
-        let new = |now: bool, was: bool, m| (now && !was).then_some(m);
-        new(self.celebrates, old.celebrates, Moment::Sip)
-            .or(new(self.worries, old.worries, Moment::Worried))
-            .or(new(self.lingers, old.lingers, Moment::Curious))
-            .or(new(self.petted, old.petted, Moment::Petted))
-            .or(new(self.music, old.music, Moment::Music))
-            .or(new(self.calls, old.calls, Moment::OnCamera))
     }
 
     /// El carácter que hace justo esto, si hay uno.
@@ -123,9 +359,45 @@ mod tests {
         for m in [MascotMood::Quiet, MascotMood::Normal, MascotMood::Playful] {
             assert_eq!(Antics::from(m).mood(), Some(m));
         }
-        assert_eq!(Antics::from(MascotMood::Quiet).count(), (0, 8));
-        assert_eq!(Antics::from(MascotMood::Normal).count(), (5, 8));
-        assert_eq!(Antics::from(MascotMood::Playful).count(), (8, 8));
+        assert_eq!(Antics::from(MascotMood::Quiet).count(), (3, 33), "los ayudantes, siempre");
+        assert_eq!(Antics::from(MascotMood::Normal).count(), (23, 33));
+        assert_eq!(Antics::from(MascotMood::Playful).count(), (33, 33));
+        assert!(!Antics::from(MascotMood::Quiet).any() && Antics::from(MascotMood::Normal).any());
+    }
+
+    #[test]
+    fn one_thing_goes_without_the_rest_of_its_group() {
+        let mut a = Antics::from(MascotMood::Playful);
+        a.set_bit(Bit::Loud, false);
+        assert!(a.keys && !a.does(Bit::Loud) && a.does(Bit::Mute));
+        assert_eq!(a.mood(), None, "ya es a su gusto");
+        a.set_bit(Bit::Loud, true);
+        assert_eq!(a.mood(), Some(MascotMood::Playful));
+        // Sin ninguna, el grupo se apaga; al encenderlo vuelven todas.
+        a.set_bit(Bit::Camera, false);
+        a.set_bit(Bit::Microphone, false);
+        assert!(!a.calls);
+        a.set_group(Group::Calls, true);
+        assert!(a.does(Bit::Camera) && a.does(Bit::Microphone));
+        a.set_bit(Bit::Dizzy, false);
+        assert!(a.petted, "se deja acariciar sin marearse");
+        a.set_bit(Bit::HelperFails, false);
+        assert!(!a.does(Bit::HelperFails) && a.does(Bit::HelperDone));
+    }
+
+    #[test]
+    fn what_was_switched_off_is_kept_by_name() {
+        assert_eq!(Bit::ALL.map(|b| b as usize), std::array::from_fn::<_, 31, _>(|i| i));
+        let mut a = Antics::from(MascotMood::Playful);
+        a.set_bit(Bit::Dnd, false);
+        a.set_bit(Bit::Snips, false);
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(json.contains(r#""skips":["Snips","Dnd"]"#), "{json}");
+        assert_eq!(serde_json::from_str::<Antics>(&json).unwrap(), a);
+        let a: Antics = serde_json::from_str(r#"{"keys":true,"skips":["Later",3,"Dnd"]}"#).unwrap();
+        assert!(!a.does(Bit::Dnd) && a.does(Bit::Loud), "la que no conoce no estorba");
+        let a: Antics = serde_json::from_str(r#"{"keys":true,"skips":"?"}"#).unwrap();
+        assert!(a.does(Bit::Dnd));
     }
 
     #[test]
@@ -153,6 +425,10 @@ mod tests {
         assert_eq!(music.sample(&normal), Some(Moment::Music));
         assert_eq!(normal.sample(&music), None, "apagar no enseña nada");
         assert_eq!(normal.sample(&quiet), None, "un carácter entero saluda");
+        let mut less = normal;
+        less.set_bit(Bit::AllDone, false);
+        assert_eq!(normal.sample(&less), Some(Moment::AllDone));
+        assert_eq!(less.sample(&normal), None);
     }
 
     #[test]

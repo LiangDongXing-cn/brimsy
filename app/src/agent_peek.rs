@@ -52,11 +52,19 @@ pub fn draw(ui: &mut Ui, st: &AppState, body: Rect, n: &Notice) -> bool {
         return false;
     };
     let awake = Pose::awake();
+    // Sin su escena da el aviso igual, quieta.
+    let mut act = |p: Play| {
+        if p.comes(&st.settings) {
+            crate::acting::pose(ui, st, p)
+        } else {
+            awake
+        }
+    };
     let (pose, icon, color) = match n.kind {
-        NoticeKind::Done(_) => (crate::acting::pose(ui, st, Play::Cheer), Icon::CheckCircle, palette::GREEN),
-        NoticeKind::Wait => (crate::acting::pose(ui, st, Play::Nudge), Icon::Bell, palette::ORANGE),
+        NoticeKind::Done(_) => (act(Play::Cheer), Icon::CheckCircle, palette::GREEN),
+        NoticeKind::Wait => (act(Play::Nudge), Icon::Bell, palette::ORANGE),
         NoticeKind::Full(_) => (Pose { brow: 0.6, ..awake }, Icon::Info, palette::ORANGE),
-        _ => (crate::acting::pose(ui, st, Play::Oops), Icon::Info, palette::RED),
+        _ => (act(Play::Oops), Icon::Info, palette::RED),
     };
     let cy = body.y + 30.0;
     // El signo de interrogación, entre ella y el texto.

@@ -3,6 +3,7 @@
 //! una función pura del tiempo y acaba quieta: a partir de ahí el aviso no
 //! pide más fotogramas.
 
+use crate::antics::Bit;
 use crate::mascot::{hops, Pose, Wear, MORPH_S};
 use crate::scenes::Prop;
 use crate::settings::Settings;
@@ -129,16 +130,42 @@ impl Play {
     }
 
     /// Si le toca salir: en los avisos y en los HUDs manda lo que el usuario
-    /// deja que haga; estos contestan a una tecla y salen a menudo. El
-    /// error lo cuenta la del ayudante, tenga el carácter que tenga; y al
-    /// activar "No molestar" enseña por qué deja de salir.
+    /// deja que haga. Lo que contesta a una tecla o a un atajo va aparte: el
+    /// usuario ya sabe lo que ha pulsado, y sale a menudo. El error lo cuenta
+    /// la del ayudante, tenga el carácter que tenga; y al activar "No
+    /// molestar" enseña por qué deja de salir.
     pub fn comes(self, s: &Settings) -> bool {
         match self {
-            Play::Oops | Play::Nudge | Play::Cheer => true,
-            Play::Shout | Play::Calm | Play::Dazzled | Play::Dusk | Play::Blast | Play::Mute => plays_along(s),
-            Play::Mask => s.mascot && s.antics().notices,
-            Play::Charge | Play::Guard | Play::Tired => around(s) && s.antics().worries,
-            _ => around(s) && s.antics().notices,
+            // De si sale en el aviso de un ayudante decide él.
+            Play::Oops | Play::Nudge | Play::Cheer => s.antics().does(self.bit()),
+            Play::Mask => s.mascot && s.antics().does(self.bit()),
+            _ => plays(s, self.bit()),
+        }
+    }
+
+    /// La cosa suelta, en los ajustes, de la que es esta escena.
+    pub fn bit(self) -> Bit {
+        match self {
+            Play::Catch | Play::Loaded => Bit::Downloads,
+            Play::Thirsty => Bit::Thirst,
+            Play::Offline | Play::Online => Bit::Network,
+            Play::Oops => Bit::HelperFails,
+            Play::Nudge => Bit::HelperWaits,
+            Play::Cheer => Bit::HelperDone,
+            Play::Listen => Bit::Headphones,
+            Play::Pad => Bit::Controller,
+            Play::Shout | Play::Calm => Bit::CapsLock,
+            Play::Dazzled => Bit::Bright,
+            Play::Dusk => Bit::Dark,
+            Play::Blast => Bit::Loud,
+            Play::Mute => Bit::Mute,
+            Play::Mask | Play::Fresh => Bit::Dnd,
+            Play::Focus | Play::Break | Play::Pause => Bit::Timer,
+            Play::Charge | Play::Guard => Bit::Charger,
+            Play::Tired => Bit::LowDevice,
+            Play::Party | Play::Gift => Bit::Updates,
+            Play::Alarm | Play::Later | Play::Ticked => Bit::Tasks,
+            Play::Ask => Bit::Questions,
         }
     }
 
@@ -308,9 +335,9 @@ fn around(s: &Settings) -> bool {
     s.mascot && !s.hushes(crate::hush::Caller::Mascot)
 }
 
-/// Si también sale en los HUDs del brillo y de Bloq Mayús.
-pub fn plays_along(s: &Settings) -> bool {
-    around(s) && s.antics().keys
+/// Si está, y hace `b`.
+pub fn plays(s: &Settings, b: Bit) -> bool {
+    around(s) && s.antics().does(b)
 }
 
 /// 1 fuera de la vista: se asoma al empezar y se agacha al acabar.
@@ -412,15 +439,38 @@ mod tests {
         };
         assert!(!Play::Catch.comes(&s) && !Play::Shout.comes(&s));
         s.mascot_mood = MascotMood::Normal;
-        assert!(Play::Catch.comes(&s) && !Play::Shout.comes(&s) && !plays_along(&s));
+        assert!(Play::Catch.comes(&s) && !Play::Shout.comes(&s) && !plays(&s, Bit::Loud));
         s.mascot_mood = MascotMood::Playful;
-        assert!(Play::Thirsty.comes(&s) && Play::Shout.comes(&s) && plays_along(&s));
+        assert!(Play::Thirsty.comes(&s) && Play::Shout.comes(&s) && plays(&s, Bit::Loud));
         s.dnd = true;
         assert!(!Play::Thirsty.comes(&s) && !Play::Calm.comes(&s), "No molestar la calla");
         assert!(Play::Mask.comes(&s) && !Play::Fresh.comes(&s), "pero antes se despide");
+        s.mascot_mood = MascotMood::Normal;
+        assert!(!Play::Mask.comes(&s), "solo si contesta a las teclas");
         s.dnd = false;
+        for p in [Play::Fresh, Play::Focus, Play::Break, Play::Pause] {
+            assert!(!p.comes(&s), "{p:?}");
+        }
         s.mascot = false;
-        assert!(!Play::Listen.comes(&s) && !plays_along(&s));
+        assert!(!Play::Listen.comes(&s) && !plays(&s, Bit::Snips));
+    }
+
+    #[test]
+    fn each_scene_can_be_switched_off_on_its_own() {
+        for play in Play::ALL {
+            let mut s = Settings {
+                mascot: true,
+                mascot_mood: MascotMood::Playful,
+                ..Settings::default()
+            };
+            assert!(play.comes(&s), "{play:?}");
+            let mut a = s.antics();
+            a.set_bit(play.bit(), false);
+            s.set_antics(a);
+            assert!(!play.comes(&s), "{play:?}");
+            let others = Play::ALL.into_iter().filter(|p| p.bit() != play.bit());
+            others.for_each(|p| assert!(p.comes(&s), "{p:?} sin {play:?}"));
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ use crate::acting::Play;
 use crate::agent::Act;
 #[cfg(test)]
 use crate::agent_hooks::Helper;
-use crate::antics::Antics;
+use crate::antics::{Antics, Bit};
 use crate::mascot::{ducking, hops, rising, Extra, Pose, DUCK_S, ENTER_S, MORPH_S};
 use crate::seats::Guise;
 use std::f32::consts::PI;
@@ -118,12 +118,18 @@ impl Moment {
     /// Si es de lo que la mascota hace.
     pub fn wanted(self, a: Antics) -> bool {
         match self {
-            Moment::Sip | Moment::Proud | Moment::AllDone | Moment::Break | Moment::Focus => a.celebrates,
-            Moment::Worried | Moment::Relieved => a.worries,
+            Moment::Sip => a.does(Bit::Drinks),
+            Moment::Proud => a.does(Bit::Goals),
+            Moment::AllDone => a.does(Bit::AllDone),
+            Moment::Break | Moment::Focus => a.does(Bit::Rounds),
+            Moment::Worried | Moment::Relieved => a.does(Bit::LowBattery),
             Moment::Music => a.music,
-            Moment::Curious | Moment::WakeUp => a.lingers,
-            Moment::Petted | Moment::Dizzy => a.petted,
-            Moment::OnCamera | Moment::OnMic => a.calls,
+            Moment::Curious => a.does(Bit::Stays),
+            Moment::WakeUp => a.does(Bit::WakesUp),
+            Moment::Petted => a.petted,
+            Moment::Dizzy => a.does(Bit::Dizzy),
+            Moment::OnCamera => a.does(Bit::Camera),
+            Moment::OnMic => a.does(Bit::Microphone),
             // Cosa de los ayudantes, que tienen sus ajustes.
             Moment::Work(_) => true,
         }
@@ -613,14 +619,15 @@ impl Visits {
         }
     }
 
-    /// Una caricia. Muchas seguidas marean; mareada, hay que esperar.
-    pub fn pet(&mut self, now: f64) {
+    /// Una caricia. Muchas seguidas marean, si es de las que se marean;
+    /// mareada, hay que esperar.
+    pub fn pet(&mut self, now: f64, does: Antics) {
         if self.showing.is_some_and(|v| v.moment == Moment::Dizzy && !v.done(now)) {
             return;
         }
         self.pets.retain(|t| now - t < PETS_S);
         self.pets.push(now);
-        let m = if self.pets.len() >= DIZZY_PETS {
+        let m = if self.pets.len() >= DIZZY_PETS && Moment::Dizzy.wanted(does) {
             self.pets.clear();
             Moment::Dizzy
         } else {
@@ -757,16 +764,16 @@ mod tests {
         let mut v = Visits::default();
         let mut seen = Vec::new();
         for i in 0..5 {
-            v.pet(i as f64 * 0.3);
+            v.pet(i as f64 * 0.3, Antics::default());
             seen.push(v.showing().unwrap().moment);
         }
         use Moment::*;
         assert_eq!(seen, [Petted, Petted, Petted, Dizzy, Dizzy]);
-        v.pet(20.0);
+        v.pet(20.0, Antics::default());
         assert_eq!(v.showing().unwrap().moment, Petted, "se le pasa");
         let mut slow = Visits::default();
         for i in 0..8 {
-            slow.pet(i as f64 * 1.0);
+            slow.pet(i as f64 * 1.0, Antics::default());
             assert_eq!(slow.showing().unwrap().moment, Petted, "despacio no");
         }
     }
@@ -862,7 +869,7 @@ mod tests {
         assert!(v.stay(Act::Run, 700.0));
         assert!((0..50).all(|i| hidden(&v, 700.0 + i as f64 / 50.0) == 0.0));
         // Una caricia pasa, y luego vuelve a lo suyo.
-        v.pet(800.0);
+        v.pet(800.0, Antics::default());
         // y sin agacharse.
         assert!(v.stay(Act::Run, 800.5));
         assert_eq!(v.showing().unwrap().moment, Moment::Petted, "termina la caricia");
@@ -894,7 +901,7 @@ mod tests {
         assert_eq!((codex.who, codex.pose(11.0, (0.0, 0.0)).hidden), (Some(Helper::Codex.into()), 1.0));
         // La caricia es para la que está.
         v.who = None;
-        v.pet(12.0);
+        v.pet(12.0, Antics::default());
         assert_eq!(v.showing().unwrap().who, Some(Helper::Codex.into()));
         // Y la que esperó su turno sigue siendo de quien la mandó.
         let mut v = Visits::default();
@@ -928,7 +935,7 @@ mod tests {
         let mut v = Visits::default();
         v.offer(Moment::Worried, Normal, true, 0.0);
         let before = v.showing().unwrap().pose(1.0, (0.0, 0.0));
-        v.pet(1.0);
+        v.pet(1.0, Antics::default());
         let after = v.showing().unwrap().pose(1.0, (0.0, 0.0));
         assert!(biggest_step(&before, &after) < 1e-5 && before.brow == after.brow);
     }
@@ -983,7 +990,7 @@ mod tests {
         assert!(!v.tick(10.0 + Moment::Sip.secs()));
         assert_eq!(v.showing().unwrap().moment, Moment::Work(Act::Write));
         // Acabó mientras tanto: se va.
-        v.pet(20.0);
+        v.pet(20.0, Antics::default());
         v.stay(Act::Write, 20.1);
         assert!(v.release(20.2) && v.tick(20.0 + Moment::Petted.secs() + DUCK_S));
         // Y la que se iba vuelve si hay más trabajo.

@@ -481,7 +481,7 @@ pub fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect, k: &HudKind) {
             let (icon, fill) = match k {
                 HudKind::Brightness(_) => (Icon::Sun, palette::YELLOW),
                 _ if muted => (Icon::VolumeMute, Color::white(0.35)),
-                _ if *level >= notchi_core::acting::LOUD && notchi_core::acting::plays_along(&st.settings) => {
+                _ if *level >= notchi_core::acting::LOUD && notchi_core::acting::Play::Blast.comes(&st.settings) => {
                     (Icon::Volume, palette::ORANGE)
                 }
                 _ => (Icon::Volume, Color::white(0.96)),

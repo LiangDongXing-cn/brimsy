@@ -31,13 +31,14 @@ struct Noted {
     title: String,
     detail: String,
     rect: Rect,
-    fold: Option<WidgetId>,
+    fold: Vec<WidgetId>,
 }
 
 thread_local! {
     static NOTED: RefCell<Option<Vec<Noted>>> = const { RefCell::new(None) };
-    /// La fila plegada de la que se dibuja lo de dentro, y dónde está.
-    static INSIDE: std::cell::Cell<Option<(WidgetId, Rect)>> = const { std::cell::Cell::new(None) };
+    /// Las filas plegadas de las que se dibuja lo de dentro, de fuera adentro,
+    /// y dónde está la de fuera.
+    static INSIDE: RefCell<(Vec<WidgetId>, Rect)> = const { RefCell::new((Vec::new(), Rect::new(0.0, 0.0, 0.0, 0.0))) };
 }
 
 /// Si se está buscando: las filas plegadas también se dibujan, para apuntarlas.
@@ -47,17 +48,22 @@ pub fn looking() -> bool {
 
 /// Dibuja lo de dentro de la fila `fold`: lo que se encuentre lleva a ella.
 pub fn inside(fold: WidgetId, head: Rect, body: impl FnOnce()) {
-    INSIDE.set(Some((fold, head)));
+    INSIDE.with_borrow_mut(|(folds, at)| {
+        if folds.is_empty() {
+            *at = head;
+        }
+        folds.push(fold);
+    });
     body();
-    INSIDE.set(None);
+    INSIDE.with_borrow_mut(|(folds, _)| folds.pop());
 }
 
 /// Una fila (o un rótulo) que se está dibujando. Solo se apunta al buscar.
 pub fn note(title: &str, detail: Option<&str>, rect: Rect) {
-    let (fold, rect) = match INSIDE.get() {
-        Some((id, head)) => (Some(id), head),
-        None => (None, rect),
-    };
+    let (fold, rect) = INSIDE.with_borrow(|(folds, head)| match folds.is_empty() {
+        true => (Vec::new(), rect),
+        false => (folds.clone(), *head),
+    });
     NOTED.with_borrow_mut(|n| {
         if let Some(n) = n {
             n.push(Noted {
@@ -75,7 +81,7 @@ struct Found {
     section: Section,
     title: String,
     rect: Rect,
-    fold: Option<WidgetId>,
+    fold: Vec<WidgetId>,
     content_h: f32,
 }
 
@@ -93,8 +99,8 @@ pub struct Page<'a> {
 pub struct Jump {
     pub section: Section,
     pub scroll: f32,
-    /// La fila que hay que desplegar para verlo.
-    pub fold: Option<WidgetId>,
+    /// Las filas que hay que desplegar para verlo, de fuera adentro.
+    pub fold: Vec<WidgetId>,
 }
 
 #[derive(Default)]
@@ -221,7 +227,7 @@ impl Search {
         Some(Jump {
             section,
             scroll: clamp_scroll(f.rect.y - page.view * 0.3, f.content_h, page.view),
-            fold: f.fold,
+            fold: f.fold.clone(),
         })
     }
 
@@ -279,7 +285,7 @@ impl Search {
                 title: section.title().to_string(),
                 detail: String::new(),
                 rect: Rect::new(SIDEBAR_W, 0.0, 0.0, 0.0),
-                fold: None,
+                fold: Vec::new(),
             };
             let from = found.len();
             for n in std::iter::once(whole).chain(noted) {
